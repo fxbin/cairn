@@ -32,14 +32,14 @@ func baseConfigFixture() config.Config {
 // TestSandboxScheduleAlternatesArmsWithinAdjacentPairs 锁定成对交错调度：
 // 任务升序、pair 相邻、奇数次尝试先基线后变体、偶数次尝试反向。
 func TestSandboxScheduleAlternatesArmsWithinAdjacentPairs(t *testing.T) {
-	steps, err := SandboxSchedule([]string{"TopicEye", "TokenTracker", "AgentScope"}, 3)
+	steps, err := SandboxSchedule([]string{"FixtureCharlie", "FixtureBravo", "FixtureAlpha"}, 3)
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
 	if len(steps) != 18 {
 		t.Fatalf("step count = %d, want 18", len(steps))
 	}
-	if steps[0].TaskID != "AgentScope" || steps[0].Arm != sandboxeval.ArmBaseline || steps[1].Arm != sandboxeval.ArmVariant {
+	if steps[0].TaskID != "FixtureAlpha" || steps[0].Arm != sandboxeval.ArmBaseline || steps[1].Arm != sandboxeval.ArmVariant {
 		t.Fatalf("first pair must be baseline then variant on the first task: %#v %#v", steps[0], steps[1])
 	}
 	// 不变量化校验：相同任务相邻两步构成一对；奇数次尝试先基线后变体，

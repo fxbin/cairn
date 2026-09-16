@@ -33,18 +33,18 @@ func validEvalSet(t *testing.T) EvalSet {
 	return EvalSet{
 		SchemaVersion:       evalSetSchemaV1,
 		TaskPackFingerprint: validProfileDigest,
-		TaskIDs:             []string{"AgentScope", "TokenTracker", "TopicEye"},
+		TaskIDs:             []string{"FixtureAlpha", "FixtureBravo", "FixtureCharlie"},
 		TaskContracts: []TaskContract{
-			{TaskID: "AgentScope", BaselineCommit: "def67890", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
-			{TaskID: "TokenTracker", BaselineCommit: "abc12345", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
-			{TaskID: "TopicEye", BaselineCommit: "2dfeb260", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
+			{TaskID: "FixtureAlpha", BaselineCommit: "def67890", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
+			{TaskID: "FixtureBravo", BaselineCommit: "abc12345", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
+			{TaskID: "FixtureCharlie", BaselineCommit: "fed12345", VerifierDigest: thirdDigest, DockerImageDigest: companionDigest, BootstrapContractDigest: validProfileDigest},
 		},
 		AttemptsPerTask:             3,
 		ExecutionSchedule:           ExecutionSchedule{ScheduleVersion: "first-generation", Concurrency: 1, PairOrder: PairOrderAlternating},
 		BaselineConfigFingerprint:   validProfileDigest,
 		VariantConfigFingerprint:    companionDigest,
 		ResolvedExecutionPlanDigest: thirdDigest,
-		BuildIdentity:               EvalBuildIdentity{Revision: "5e9007e", Dirty: buildIdentityCleanMarker, Flavor: "release", Fingerprint: thirdDigest},
+		BuildIdentity:               EvalBuildIdentity{Revision: "a1b2c3d", Dirty: buildIdentityCleanMarker, Flavor: "release", Fingerprint: thirdDigest},
 		ToolRegistryFingerprint:     companionDigest,
 		CredentialPolicyFingerprint: validProfileDigest,
 		ProviderRequestProfile:      profile,
@@ -59,10 +59,10 @@ func TestEvalSetValidationRejectsIncompleteContracts(t *testing.T) {
 	mutations := map[string]func(*EvalSet){
 		"bad schema": func(e *EvalSet) { e.SchemaVersion = 99 },
 		"unordered task ids": func(e *EvalSet) {
-			e.TaskIDs = []string{"TokenTracker", "TopicEye"}
+			e.TaskIDs = []string{"FixtureBravo", "FixtureCharlie"}
 			e.TaskContracts = []TaskContract{e.TaskContracts[1], e.TaskContracts[0]}
 		},
-		"duplicated task id":      func(e *EvalSet) { e.TaskIDs = []string{"TopicEye", "TopicEye"} },
+		"duplicated task id":      func(e *EvalSet) { e.TaskIDs = []string{"FixtureCharlie", "FixtureCharlie"} },
 		"contracts length drift":  func(e *EvalSet) { e.TaskContracts = e.TaskContracts[:1] },
 		"contract id mismatch":    func(e *EvalSet) { e.TaskContracts[0].TaskID = "OtherTask" },
 		"missing baseline commit": func(e *EvalSet) { e.TaskContracts[0].BaselineCommit = "" },

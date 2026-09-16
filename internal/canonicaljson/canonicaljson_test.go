@@ -110,7 +110,7 @@ func TestMarshalStableOutputAcrossRuns(t *testing.T) {
 // TestFingerprintUsesPrefixAndDeterminism 锁定指纹公式：域前缀参与摘要、
 // 输出携带算法标识、语义不同的输入不碰撞。
 func TestFingerprintUsesPrefixAndDeterminism(t *testing.T) {
-	value := map[string]any{"task_ids": []any{"TopicEye", "TokenTracker"}, "attempts": 3}
+	value := map[string]any{"task_ids": []any{"FixtureCharlie", "FixtureBravo"}, "attempts": 3}
 	first, err := Fingerprint("cairn-eval-set-v1", value)
 	if err != nil {
 		t.Fatalf("fingerprint: %v", err)
