@@ -146,11 +146,14 @@ func (SeatbeltRunner) Run(ctx context.Context, request ExecRunRequest) contract.
 		}
 		return contract.ToolFailure("sandbox_unavailable", err.Error())
 	}
-	// 受控 HOME 拿不到时不启动命令：临时 profile 与终止句柄在返回前回收。
+	// 受控 HOME 拿不到时不启动命令：临时 profile 与终止句柄在返回前回收。只有 macOS 的
+	// 包装会返回清理函数，bubblewrap 不需要临时文件、返回 nil。
 	environment, homeErr := commandEnvironment(request)
 	if homeErr != nil {
-		if cleanupErr := cleanup(); cleanupErr != nil {
-			homeErr = fmt.Errorf("%w; %v", homeErr, cleanupErr)
+		if cleanup != nil {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				homeErr = fmt.Errorf("%w; %v", homeErr, cleanupErr)
+			}
 		}
 		if termination != nil {
 			termination.close()
