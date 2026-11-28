@@ -12,6 +12,9 @@ apply_patch_test.go: 回归 ApplyPatch 执行绑定旧摘要的单文件原子�
 archive_preview.go: ArchivePreview 有界列举归档条目。不解压到工作区。
 archive_preview_test.go: 回归 ArchivePreview 有界列举归档条目。不解压到工作区。
 browser_tools.go: BrowserTool 消费显式浏览器驱动。工具动作仍受 Policy 约束。
+command_home.go: CommandHome 为命令子进程提供 Cairn 拥有的受控 HOME。每次装配一个，落在临时根下。
+command_home_regression_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
+command_home_test.go: 回归命令拿到受控 HOME、沙箱内可写，显式 HOME 不被覆盖。
 content_digest.go: ContentDigest 为文本生成稳定 SHA-256。会话与内容比较共用算法。
 content_primitives_test.go: 验证内容包名称边界与通用摘要格式。
 contract_aliases.go: ContractAlias 暴露既有纯数据合同。参数校验归共享合同层。
@@ -21,7 +24,7 @@ delegate_task_test.go: 回归 DelegateTask 提供静态工具声明。实际子�
 docker_sandbox.go: DockerSandboxBaseArgs 统一受限容器参数。基础沙箱与评测共用安全姿态。
 exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
 exec_command_unix_test.go: 回归 ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
-exec_runner.go: ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离。
+exec_runner.go: ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离；宿主与原生沙箱后端为命令补上受控 HOME，显式 HOME 优先。
 exec_runner_test.go: 回归 ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离。
 exec_session.go: ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
 exec_session_test.go: 回归 ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。

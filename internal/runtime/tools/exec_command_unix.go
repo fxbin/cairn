@@ -51,6 +51,8 @@ type ExecCommand struct {
 	HostWrite bool
 	// EnvResolver 按名解析凭证；nil 时 EnvRefs 失败关闭。
 	EnvResolver func(name string) (string, bool)
+	// Home 是装配为命令拥有的受控主目录；为 nil 时宿主与原生沙箱后端按工作区回退创建。
+	Home *CommandHome
 }
 
 // SideEffect 声明 ExecCommand 会产生进程级副作用。
@@ -115,6 +117,7 @@ func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contra
 		EnvAllow:         tool.EnvAllow,
 		HostWrite:        tool.HostWrite,
 		Grace:            tool.Grace,
+		Home:             tool.Home,
 	})
 }
 

@@ -1,12 +1,15 @@
 // exec_runner.go 定义执行边界策略（Strategy）：host、seatbelt、docker
 // 三种 Runner 共享同一 exec_command 合同；ExecCommand 只负责解析与选择。
+// 宿主与原生沙箱后端为命令补上 Cairn 拥有的受控 HOME，显式 HOME 优先。
 // Author: fxbin
 package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +28,8 @@ type ExecRunRequest struct {
 	HostWrite bool
 	// Grace 是取消后的终止宽限。
 	Grace time.Duration
+	// Home 是装配为命令拥有的受控主目录；为 nil 时宿主与原生沙箱后端按工作区回退创建。
+	Home *CommandHome
 }
 
 // sandboxTermination 描述 OS 沙箱包装层的取消投递方案。
@@ -63,10 +68,51 @@ func (HostRunner) ID() ExecBackend { return ExecBackendHost }
 
 // Run 启动宿主机进程。
 func (HostRunner) Run(ctx context.Context, request ExecRunRequest) contract.ToolResult {
+	environment, err := commandEnvironment(request)
+	if err != nil {
+		return contract.ToolFailure("command_home_unavailable", err.Error())
+	}
 	command := exec.Command(request.Arguments.Argv[0], request.Arguments.Argv[1:]...)
 	command.Dir = request.WorkingDirectory
-	command.Env = mergedEnvironment(request.EnvAllow, request.Arguments.Env)
+	command.Env = environment
 	return runProcess(ctx, request.Arguments, ExecBackendHost, command, nil, request.Grace, nil)
+}
+
+// commandEnvironment 构造宿主与原生沙箱后端的子进程环境：白名单继承与显式覆盖按
+// mergedEnvironment 合并；两者都没有给出 HOME 时补上 Cairn 拥有的受控 HOME。用户放进
+// 白名单或在命令里设置的 HOME 原样生效，不会被覆盖。
+func commandEnvironment(request ExecRunRequest) ([]string, error) {
+	environment := mergedEnvironment(request.EnvAllow, request.Arguments.Env)
+	for _, entry := range environment {
+		if strings.HasPrefix(entry, commandHomeEnv+"=") {
+			return environment, nil
+		}
+	}
+	dir, err := request.commandHomeDir()
+	if err != nil || dir == "" {
+		return environment, err
+	}
+	environment = append(environment, commandHomeEnv+"="+dir)
+	sort.Strings(environment)
+	return environment, nil
+}
+
+// commandHomeDir 返回本次命令应使用的受控 HOME。没有挂装配目录时按工作区回退，当前
+// 平台无法提供时返回空串、命令保持没有 HOME 的行为。挂有的目录被释放后再使用属于装配
+// 生命周期的误用，失败关闭而不是让命令悄悄退回没有主目录。
+func (request ExecRunRequest) commandHomeDir() (string, error) {
+	if request.Home == nil {
+		return processCommandHome(request.Workspace.Root)
+	}
+	dir := request.Home.Dir()
+	if dir == "" {
+		return "", errors.New("command home was already released")
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("command home %q is no longer available", dir)
+	}
+	return dir, nil
 }
 
 // SeatbeltRunner 在宿主机执行并套 OS 约束（macOS Seatbelt / Linux bubblewrap）。
@@ -100,9 +146,20 @@ func (SeatbeltRunner) Run(ctx context.Context, request ExecRunRequest) contract.
 		}
 		return contract.ToolFailure("sandbox_unavailable", err.Error())
 	}
+	// 受控 HOME 拿不到时不启动命令：临时 profile 与终止句柄在返回前回收。
+	environment, homeErr := commandEnvironment(request)
+	if homeErr != nil {
+		if cleanupErr := cleanup(); cleanupErr != nil {
+			homeErr = fmt.Errorf("%w; %v", homeErr, cleanupErr)
+		}
+		if termination != nil {
+			termination.close()
+		}
+		return contract.ToolFailure("command_home_unavailable", homeErr.Error())
+	}
 	command := exec.Command(wrapped[0], wrapped[1:]...)
 	command.Dir = request.WorkingDirectory
-	command.Env = mergedEnvironment(request.EnvAllow, request.Arguments.Env)
+	command.Env = environment
 	if termination != nil {
 		command.ExtraFiles = termination.extraFiles
 	}
