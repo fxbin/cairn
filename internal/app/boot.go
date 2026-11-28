@@ -86,9 +86,9 @@ func resolveProviderCard(configuration config.Config) (contract.ProviderCapabili
 }
 
 // assembleBoot 按固定顺序装配：workspace → execTool → journal → 工作区锁 →
-// provider → artifacts → 工具注册表 → 策略门 → 验证命令 → Loop。任一步失败都
-// 会关闭已完成初始化的资源并合并关闭错误（Journal 关闭期间继续持有工作区锁），
-// 不留下孤儿 Journal 或锁；装配只做纯构造，不产生事件或副作用。
+// 命令主目录 → provider → artifacts → 工具注册表 → 策略门 → 验证命令 → Loop。任一步
+// 失败都会关闭已完成初始化的资源并合并关闭错误（Journal 关闭期间继续持有工作区锁），
+// 不留下孤儿 Journal、锁或命令主目录；装配只做纯构造，不产生事件。
 func (service Service) assembleBoot(workspacePath, stateDir string, cfg config.Config, onEvent EventSink) (*Boot, error) {
 	return service.assembleBootWithLock(workspacePath, stateDir, cfg, onEvent, false)
 }
@@ -140,6 +140,14 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 	} else if !allowSharedLock || !errors.Is(lockErr, lock.ErrHeld) {
 		return nil, bootAssemblyFailure(boot, lockErr)
 	}
+	// 命令主目录是本次装配拥有的资源：在工作区锁取得之后创建，此后的装配失败都会经
+	// bootAssemblyFailure 关闭它，不留孤儿目录。它只挂到 exec 工具上；MCP 进程拿到的是
+	// 此前复制的 execTool 值，环境不随之改变。
+	commandHome, err := tools.NewCommandHome(workspace.Root)
+	if err != nil {
+		return nil, bootAssemblyFailure(boot, err)
+	}
+	boot.ExecTool.Home = commandHome
 	provider, err := service.provider(cfg, workspace.Root)
 	if err != nil {
 		return nil, bootAssemblyFailure(boot, err)
@@ -260,15 +268,18 @@ func bootAssemblyFailure(boot *Boot, cause error) error {
 	return errors.Join(cause, boot.Close())
 }
 
-// Close 在释放工作区锁前先关闭 Journal，并返回关闭错误；Loop、Provider、Registry
-// 与 Gate 无常驻句柄，Artifacts 无需显式回收。Close 幂等，重复调用安全；单个组件
-// 的关闭错误不阻止其余资源释放，全部错误合并返回供调用方上报。
+// Close 依次回收命令主目录、MCP、Journal，最后释放工作区锁，并返回关闭错误；
+// Loop、Provider、Registry 与 Gate 无常驻句柄，Artifacts 无需显式回收。Close 幂等，重复
+// 调用安全；单个组件的关闭错误不阻止其余资源释放，全部错误合并返回供调用方上报。
 func (boot *Boot) Close() error {
 	if boot == nil || boot.closed {
 		return nil
 	}
 	boot.closed = true
 	var closeErrors []error
+	if err := boot.ExecTool.Home.Release(); err != nil {
+		closeErrors = append(closeErrors, fmt.Errorf("release command home: %w", err))
+	}
 	if boot.MCP != nil {
 		if err := boot.MCP.Close(); err != nil {
 			closeErrors = append(closeErrors, fmt.Errorf("close MCP: %w", err))
