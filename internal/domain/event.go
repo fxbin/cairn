@@ -1,3 +1,8 @@
+// [INPUT]: 领域事件草稿与冻结的载荷字段约束。
+// [OUTPUT]: 事件哈希、信封校验与操作启动宿主字段校验。
+// [POS]: 校验 Journal 事实形状，不观测进程。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package domain
 
 import (
@@ -134,7 +139,7 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	EventApprovalGranted:   {"payload_version": {}, "fingerprint": {}, "actor": {}},
 	EventApprovalDenied:    {"payload_version": {}, "fingerprint": {}, "actor": {}, "reason": {}, "stop_cause": {}},
 	EventOperationStarted: {
-		"payload_version": {}, "tool_name": {}, "kind": {}, "side_effect_class": {}, "mutation_barrier": {}, "request_ref": {}, "planned_path": {}, "planned_before": {}, "planned_after": {}, "planned_before_ref": {},
+		"payload_version": {}, "tool_name": {}, "kind": {}, "side_effect_class": {}, "mutation_barrier": {}, "request_ref": {}, "planned_path": {}, "planned_before": {}, "planned_after": {}, "planned_before_ref": {}, "owner_pid": {}, "owner_scope": {},
 	},
 	EventOperationSucceeded: {"payload_version": {}, "tool_name": {}, "result": {}, "result_ref": {}, "result_storage_error": {}, "duration_ms": {}, "hook_actions": {}},
 	EventOperationFailed:    {"payload_version": {}, "tool_name": {}, "result": {}, "result_ref": {}, "result_storage_error": {}, "error_class": {}, "after_observation": {}, "duration_ms": {}, "hook_actions": {}},
@@ -702,6 +707,8 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 			PlannedBefore    *string         `json:"planned_before"`
 			PlannedAfter     *string         `json:"planned_after"`
 			PlannedBeforeRef json.RawMessage `json:"planned_before_ref"`
+			OwnerPID         *int            `json:"owner_pid"`
+			OwnerScope       *string         `json:"owner_scope"`
 		}
 		if err := json.Unmarshal(raw, &payload); err != nil {
 			return fmt.Errorf("decode operation_started payload semantics: %w", err)
@@ -711,6 +718,18 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		}
 		if payload.SideEffectClass != nil && !oneOf(*payload.SideEffectClass, "none", "workspace", "process") {
 			return fmt.Errorf("%s has invalid side_effect_class %q", eventType, *payload.SideEffectClass)
+		}
+		_, hasOwnerPID := object["owner_pid"]
+		_, hasOwnerScope := object["owner_scope"]
+		if hasOwnerPID || hasOwnerScope {
+			if *payload.ToolName != "exec_command" || payload.SideEffectClass == nil || *payload.SideEffectClass != "process" ||
+				payload.OwnerPID == nil || *payload.OwnerPID <= 0 || *payload.OwnerPID > 1<<31-1 || payload.OwnerScope == nil {
+				return fmt.Errorf("%s requires a valid host process owner for exec_command", eventType)
+			}
+			scope, ok := strings.CutPrefix(*payload.OwnerScope, "sha256:")
+			if _, err := hex.DecodeString(scope); !ok || len(scope) != sha256.Size*2 || err != nil {
+				return fmt.Errorf("%s owner_scope must be a SHA-256 digest", eventType)
+			}
 		}
 		for _, field := range []string{"request_ref", "planned_before_ref"} {
 			if err := validateOptionalPayloadObject(eventType, object, field); err != nil {

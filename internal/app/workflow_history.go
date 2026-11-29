@@ -1,5 +1,5 @@
 // [INPUT]: 依赖工作流实例重放、Run Journal 和冻结制品。
-// [OUTPUT]: 提供权威实例列表、步骤历史和活动审批投影。
+// [OUTPUT]: 提供实例、步骤、审批和当前命令存活视图。
 // [POS]: 只读应用用例。丢失的历史不由界面或缓存推断。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -22,7 +22,7 @@ import (
 )
 
 // WorkflowHistory 列出工作区的权威实例和尝试历史。
-func (Service) WorkflowHistory(ctx context.Context, scope WorkflowScope) ([]WorkflowStatusView, error) {
+func (service Service) WorkflowHistory(ctx context.Context, scope WorkflowScope) ([]WorkflowStatusView, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (Service) WorkflowHistory(ctx context.Context, scope WorkflowScope) ([]Work
 	if err != nil {
 		return nil, err
 	}
-	execution := workflowExecution{stateDir: scope.StateDir, workspaceHash: hash, store: store}
+	execution := workflowExecution{service: service, stateDir: scope.StateDir, workspaceHash: hash, store: store}
 	views := make([]WorkflowStatusView, 0, len(ids))
 	for _, id := range ids {
 		snapshot, err := execution.reload(ctx, id)
@@ -94,6 +94,8 @@ func (execution workflowExecution) workflowStatusViewForTask(ctx context.Context
 	switch {
 	case view.Finished:
 		view.Phase = view.FinishState
+	case view.PendingReconcile != nil && view.OperationLiveness == OperationLivenessUnknown:
+		view.Phase = "operation_unknown"
 	case view.PendingReconcile != nil:
 		view.Phase = "waiting_reconcile"
 	case view.Paused:
@@ -165,9 +167,14 @@ func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, 
 				}
 				view.Steps[index].RunPhase = run.Phase()
 				if index == view.ResumeIndex && run.Phase() == "waiting_reconcile" && run.PendingOperation != nil {
-					pending := run.PendingOperation
-					view.PendingReconcile = &WorkflowReconcileView{
-						RunID: run.ID, OperationID: pending.ID, ToolName: pending.ToolName, SideEffectClass: pending.SideEffectClass,
+					view.OperationLiveness = execution.service.liveness.stateFor(execution.stateDir, run)
+					if view.OperationLiveness == OperationInFlight {
+						view.Steps[index].RunPhase = "running"
+					} else {
+						pending := run.PendingOperation
+						view.PendingReconcile = &WorkflowReconcileView{
+							RunID: run.ID, OperationID: pending.ID, ToolName: pending.ToolName, SideEffectClass: pending.SideEffectClass,
+						}
 					}
 				}
 				if index == view.ResumeIndex && run.PendingApproval != nil {

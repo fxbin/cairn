@@ -1,5 +1,5 @@
 // [INPUT]: 工具提议、策略判定与不透明执行绑定。
-// [OUTPUT]: 按审批和 started 顺序执行并双落盘回执。
+// [OUTPUT]: 按审批和 started 顺序执行。授权命令携带观测锚点。
 // [POS]: 模型不能调用内部释放工具，必要审批前先释放。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -33,6 +33,8 @@ type operationPayload struct {
 	PlannedBefore      string        `json:"planned_before,omitempty"`
 	PlannedBeforeRef   *contract.Ref `json:"planned_before_ref,omitempty"`
 	PlannedAfter       string        `json:"planned_after,omitempty"`
+	OwnerPID           int           `json:"owner_pid,omitempty"`
+	OwnerScope         string        `json:"owner_scope,omitempty"`
 	Result             any           `json:"result,omitempty"`
 	ResultRef          *contract.Ref `json:"result_ref,omitempty"`
 	ResultStorageError string        `json:"result_storage_error,omitempty"`
@@ -197,7 +199,7 @@ func (loop *Loop) executeTool(ctx context.Context, projection *domain.RunProject
 	if call.Name == contract.DelegateTaskName {
 		result = loop.executeDelegateTask(ctx, projection, input, call)
 	} else {
-		result = loop.executeToolWithBinding(ctx, call.Name, call.Arguments, decision.ExecutionBinding)
+		result = loop.executeToolWithBinding(loop.withProcessStartObserver(ctx, projection), call.Name, call.Arguments, decision.ExecutionBinding)
 		result = redactToolResult(result)
 	}
 	if result.Code == contract.CodeTerminationUnconfirmed {
@@ -230,6 +232,20 @@ func (loop *Loop) executeTool(ctx context.Context, projection *domain.RunProject
 		return result, err
 	}
 	return result, nil
+}
+
+// withProcessStartObserver 将授权命令绑定到刚持久化的启动事件。
+func (loop *Loop) withProcessStartObserver(ctx context.Context, projection *domain.RunProjection) context.Context {
+	if loop.ObserveProcessStart == nil {
+		return ctx
+	}
+	anchor, ok := ports.PendingProcessStart(*projection)
+	if !ok {
+		return ctx
+	}
+	return ports.WithProcessStartObserver(ctx, func() func() {
+		return loop.ObserveProcessStart(anchor)
+	})
 }
 
 // policyFailureResult 将授权拒绝转换为工具与验证流程共用的结构化失败结果。
@@ -302,6 +318,15 @@ func freshApprovalDecision(projection domain.RunProjection, decision Authorizati
 	return decision
 }
 
+// startedOperationPayload 只为已授权宿主命令附上负责启动与结算的进程身份。
+func (loop *Loop) startedOperationPayload(toolName string, sideEffect contract.SideEffectClass, mutationBarrier bool) operationPayload {
+	payload := operationPayload{ToolName: toolName, SideEffectClass: string(sideEffect), MutationBarrier: mutationBarrier}
+	if toolName == "exec_command" && sideEffect == contract.SideEffectProcess && loop.ProcessOwner.PID > 0 && loop.ProcessOwner.Scope != "" {
+		payload.OwnerPID, payload.OwnerScope = loop.ProcessOwner.PID, loop.ProcessOwner.Scope
+	}
+	return payload
+}
+
 // plannedOperationPayload 为已授权的工具调用构造 operation_started 载荷：
 // 标注副作用类别，apply_patch 额外携带确定性改写计划（相对路径与前后摘要），
 // 并在改写现文件前生成可回退的 before 快照引用。
@@ -310,7 +335,7 @@ func (loop *Loop) plannedOperationPayload(call ports.ToolCall) (operationPayload
 		return operationPayload{}, err
 	}
 	sideEffect := loop.Tools.SideEffect(call.Name)
-	payload := operationPayload{ToolName: call.Name, SideEffectClass: string(sideEffect), MutationBarrier: sideEffect == contract.SideEffectProcess}
+	payload := loop.startedOperationPayload(call.Name, sideEffect, sideEffect == contract.SideEffectProcess)
 	if call.Name != "apply_patch" {
 		return payload, nil
 	}

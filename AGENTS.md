@@ -27,7 +27,7 @@ Cairn 是 Go 实现的事件溯源编码 Agent，模块为 `github.com/fxbin/cai
 | `internal/config/`、`internal/runtime/credential/` | 配置解析、指纹与来源；环境变量和本机凭据文件装载 |
 | `internal/runtime/provider/`、`internal/runtime/modelcatalog/`、`internal/ports/` | Provider 身份、证据与准入、模型目录建议、窄端口 |
 | `internal/adapters/` | Journal的SQLite存储与Provider/MCP协议适配 |
-| `internal/runtime/tools/`、`internal/runtime/policy/`、`internal/runtime/artifact/`、`internal/runtime/lock/` | 工具和路径边界、授权、内容寻址与脱敏、工作区排他锁 |
+| `internal/runtime/tools/`、`internal/runtime/policy/`、`internal/runtime/artifact/`、`internal/runtime/lock/`、`internal/runtime/processowner/` | 工具、授权、内容寻址、排他锁与宿主进程范围探测 |
 | `internal/capabilities/hooks/` | 工作区钩子校验、匹配与收紧候选；Runtime强制不得放宽，动作仅 `queue_followup` |
 | `internal/capabilities/memory/` | 可信记忆合同、受限召回工具与能力内SQLite存储；应用显式连接运行来源和受控演化 |
 | `internal/runtime/sandboxeval/`、`internal/benchmark/` | 冻结评测合同与带外隔离执行，不改变生产默认 |
@@ -54,6 +54,7 @@ Cairn 是 Go 实现的事件溯源编码 Agent，模块为 `github.com/fxbin/cai
 - 固定验证命令拒绝继承宿主的非空 `GOFLAGS`，由冻结 argv 或命令 env 指定 Go 参数。Runtime 在实际启动时排除未冻结的 `GOFLAGS`。普通命令沿用环境白名单。
 - `exec_session` 仅在显式启用时注册：提供受控 tmux 会话（open/write/read/close），会话独立 ID、工作目录与环境白名单；建会话与敏感动词需授权，取消用 SIGHUP+进程组回收；Journal 记录会话生命周期与输入摘要，不记录按键原文；默认禁用，不继承 `exec_command` 审批豁免。
 - Docker 使用本地已有镜像，无网络、只读根文件系统、最小能力、有限 PID 和唯一工作区挂载；不可用时失败关闭，禁止回退宿主机。
+- Studio 的命令存活观测来自同进程宿主执行句柄。状态目录、工作区、Run、操作与 Journal 启动摘要匹配才展示正在执行。相同启动及 PID 范围内，缺席才确证执行主体丢失。未知仍保留人工关注入口。Journal 结果优先；观测不改变授权或对账写入。
 - 悬而未决的已 started 操作必须经 `resume --resolve` 对账，禁止盲目重试；停在 created/cancelling 的运行经 `resume --abort-run` 收尾。`doctor` 保持只读；host 收紧档位下它只做沙箱规则推导，提前给出命令会在启动前被拒绝的稳定原因码（不含路径），与命令启动同源且不改变就绪判定。
 - 运行完成与验证可信分开；没有 verifier 证据不得宣称已验证。会话回退与文件回退语义分开，缺少无损 before 快照或工作区漂移时不能猜测旧内容，也不能将逐项回退宣称为整批原子事务。
 - 记忆保留来源、失效与撤销关系，不能授予权限或决定运行终态。演化候选、晋升、沙箱激活和显式试运行保持隔离，不把试运行变为生产默认行为。

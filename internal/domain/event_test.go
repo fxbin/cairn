@@ -236,3 +236,37 @@ func TestVerifyChainRejectsReorderedDeletedAndRelinkedEvents(t *testing.T) {
 		t.Fatalf("relinked chain err = %v", err)
 	}
 }
+
+// TestOperationStartedOwnerContract 校验宿主身份字段成对出现，且只属于进程命令。
+func TestOperationStartedOwnerContract(t *testing.T) {
+	scope := "sha256:" + strings.Repeat("a", 64)
+	fields := `"owner_pid":123,"owner_scope":"` + scope + `"`
+	for _, fixture := range []struct {
+		name    string
+		payload string
+		ok      bool
+	}{
+		{"legacy", `{"tool_name":"exec_command","side_effect_class":"process"}`, true},
+		{"host owner", `{"tool_name":"exec_command","side_effect_class":"process",` + fields + `}`, true},
+		{"half identity", `{"tool_name":"exec_command","side_effect_class":"process","owner_pid":123}`, false},
+		{"null identity", `{"tool_name":"exec_command","side_effect_class":"process","owner_pid":null,"owner_scope":null}`, false},
+		{"process group", `{"tool_name":"exec_command","side_effect_class":"process","owner_pid":0,"owner_scope":"` + scope + `"}`, false},
+		{"truncated pid", `{"tool_name":"exec_command","side_effect_class":"process","owner_pid":2147483648,"owner_scope":"` + scope + `"}`, false},
+		{"invalid digest", `{"tool_name":"exec_command","side_effect_class":"process","owner_pid":123,"owner_scope":"sha256:abc"}`, false},
+		{"other tool", `{"tool_name":"run_tests","side_effect_class":"process",` + fields + `}`, false},
+		{"other class", `{"tool_name":"exec_command","side_effect_class":"workspace",` + fields + `}`, false},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			event, err := NewEvent(EventDraft{
+				RunID: "run_test", WorkspaceHash: "workspace", Type: EventOperationStarted,
+				Payload: json.RawMessage(fixture.payload),
+			}, 1, GenesisHash)
+			if err == nil {
+				err = validatePayload(event.Type, event.Payload)
+			}
+			if (err == nil) != fixture.ok {
+				t.Fatalf("operation_started owner validity = %t, want %t: %v", err == nil, fixture.ok, err)
+			}
+		})
+	}
+}

@@ -68,6 +68,7 @@ export interface RunHistoryView {
   archived: boolean;
   waiting_approval: boolean;
   waiting_reconcile: boolean;
+  operation_liveness?: "in_flight" | "unknown" | "owner_lost";
   /** 阶段展示词，由 Go 侧统一词表下发；前端只渲染。 */
   phase_label?: string;
 }
@@ -538,6 +539,7 @@ export interface WorkflowInstanceView {
   paused?: boolean;
   retry_targets?: string[];
   pending_approval?: { run_id: string; operation_id: string; fingerprint: string; summary?: string };
+  operation_liveness?: "in_flight" | "unknown" | "owner_lost";
   pending_reconcile?: { run_id: string; operation_id: string; tool_name: string; side_effect_class: string };
   steps: WorkflowInstanceStep[];
 }

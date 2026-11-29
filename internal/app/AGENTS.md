@@ -7,7 +7,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 ## 成员
 
 AGENTS.md: 模块职责地图与文件成员入口。
-boot.go: Boot 统一资源所有权，含 Journal、工作区锁与命令主目录。钩子先校验，冻结规则分别注入约束与Core动作。
+boot.go: Boot 统一 Journal、工作区锁与命令主目录的所有权。钩子先校验。Studio 装配注入同进程命令观测。
 boot_test.go: 回归 Boot 唯一装配模型、工具、授权和存储。资源所有权覆盖运行与恢复。
 boot_tool_callbacks.go: 显式绑定能力召回工具与本次Journal。服务端强制工作区范围。
 boot_tool_callbacks_test.go: 回归 Boot 回调绑定本次记忆与消息资源。最小组合不构造可选回调。
@@ -37,6 +37,8 @@ memory_evolution_test.go: 回归 EvolutionCandidate 冻结评测引用与候选�
 memory_test.go: 回归 Memory 用例捕获结构化结果并生成召回证据。记忆不决定运行终态。
 minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝；固定验证命令的环境核对是唯一显式保留的可选端口。
 minimal_kernel_test.go: 回归 MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
+operation_liveness.go: 按状态目录与启动锚点确认执行中。只在同一系统范围内确认执行主体缺席。变更发出只读刷新信号。
+operation_liveness_test.go: 验证范围不匹配、旧记录、启动锚点和 Journal 终态覆盖规则。
 project_instructions.go: ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 project_instructions_test.go: 回归 ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 provider_admission.go: ProviderAdmission 将确认绑定到证据与请求画像。替换决定须匹配旧链头。
@@ -52,7 +54,7 @@ service.go: Service.Run 在观测前校验钩子并驱动 Boot；任务分配可
 service_admission.go: AdmissionGate 统一运行和诊断的准入检查。过期证据失败关闭。
 service_artifacts.go: ArtifactIntegrity 校验历史引用和摘要。损坏制品阻止恢复。
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
-service_control.go: 恢复与对账在观测前校验钩子。应急终止不激活钩子。
+service_control.go: 恢复与对账先校验钩子。对账所需执行资源被占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。缺失账本不生成虚构记录。
 service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
