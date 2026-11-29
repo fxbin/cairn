@@ -35,6 +35,12 @@ func SeatbeltAvailable() bool {
 	return err == nil && !info.IsDir()
 }
 
+// sandboxTempLayout 返回 macOS 上沙箱始终可写的固定临时根。Seatbelt 不自建任何路径，
+// 没有沙箱提供的临时根。
+func sandboxTempLayout() (fixed, provided []string) {
+	return seatbeltAlwaysWritableRoots, nil
+}
+
 // SeatbeltProfile 生成 sandbox-exec 配置文本：默认拒绝，按档位放行。
 func SeatbeltProfile(options SeatbeltOptions) (string, error) {
 	return seatbeltProfile(options, currentSandboxTempInput())

@@ -135,6 +135,12 @@ func OSSandboxConfinementReason(options SeatbeltOptions) SandboxConfinementReaso
 	return sandboxConfinementReasonOf(err)
 }
 
+// sandboxTempLayout 返回 bubblewrap 沙箱始终可写的固定临时根，以及沙箱自己重建、
+// 看不到宿主同名路径的临时根。
+func sandboxTempLayout() (fixed, provided []string) {
+	return sandboxFixedTempRoots, []string{sandboxProvidedTempRoot}
+}
+
 // ConfineArgv 用 bubblewrap 包装 argv；无独立临时文件。
 //
 // 沙箱根的 tmpfs 保持可写直到工作区挂载点建立完成，随后整体重挂为只读：

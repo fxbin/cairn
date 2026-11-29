@@ -6,7 +6,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -97,22 +96,15 @@ func commandEnvironment(request ExecRunRequest) ([]string, error) {
 	return environment, nil
 }
 
-// commandHomeDir 返回本次命令应使用的受控 HOME。没有挂装配目录时按工作区回退，当前
-// 平台无法提供时返回空串、命令保持没有 HOME 的行为。挂有的目录被释放后再使用属于装配
-// 生命周期的误用，失败关闭而不是让命令悄悄退回没有主目录。
+// commandHomeDir 返回本次命令应使用的受控 HOME，必要时创建目录。没有挂装配目录时走
+// 进程级回退；本平台提供不了位置时返回空串、命令保持没有 HOME 的行为。挂有的目录被
+// 释放或被外部删除后再使用属于装配生命周期的误用，失败关闭而不是让命令悄悄退回没有
+// 主目录。
 func (request ExecRunRequest) commandHomeDir() (string, error) {
 	if request.Home == nil {
 		return processCommandHome(request.Workspace.Root)
 	}
-	dir := request.Home.Dir()
-	if dir == "" {
-		return "", errors.New("command home was already released")
-	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return "", fmt.Errorf("command home %q is no longer available", dir)
-	}
-	return dir, nil
+	return request.Home.Ensure()
 }
 
 // SeatbeltRunner 在宿主机执行并套 OS 约束（macOS Seatbelt / Linux bubblewrap）。

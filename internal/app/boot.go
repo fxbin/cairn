@@ -140,14 +140,10 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 	} else if !allowSharedLock || !errors.Is(lockErr, lock.ErrHeld) {
 		return nil, bootAssemblyFailure(boot, lockErr)
 	}
-	// 命令主目录是本次装配拥有的资源：在工作区锁取得之后创建，此后的装配失败都会经
-	// bootAssemblyFailure 关闭它，不留孤儿目录。它只挂到 exec 工具上；MCP 进程拿到的是
-	// 此前复制的 execTool 值，环境不随之改变。
-	commandHome, err := tools.NewCommandHome(workspace.Root)
-	if err != nil {
-		return nil, bootAssemblyFailure(boot, err)
-	}
-	boot.ExecTool.Home = commandHome
+	// 命令主目录是本次装配拥有的资源：这里只选定位置，目录在第一条命令启动时才创建，
+	// 从不启动命令的装配不受影响；关闭时回收，不留孤儿目录。它只挂到 exec 工具上；MCP
+	// 进程拿到的是此前复制的 execTool 值，环境不随之改变。
+	boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
 	provider, err := service.provider(cfg, workspace.Root)
 	if err != nil {
 		return nil, bootAssemblyFailure(boot, err)
