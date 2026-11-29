@@ -21,12 +21,14 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, get, context, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
 	case "create":
 		return command.taskCreate(ctx, arguments[1:])
+	case "list":
+		return command.taskList(ctx, arguments[1:])
 	case "get":
 		return command.taskGet(ctx, arguments[1:])
 	case "context":
@@ -155,6 +157,43 @@ func (command Command) taskGet(ctx context.Context, arguments []string) int {
 	}
 	view, err := command.Service.GetTask(ctx, scope, app.TaskID(flags.Arg(0)))
 	return command.reportTask("task get", flags.jsonOutput, nil, &view, err)
+}
+
+// taskList 读取当前工作区分页目录，JSON 模式输出单行 NDJSON。
+func (command Command) taskList(ctx context.Context, arguments []string) int {
+	flags := command.appFlags("task list", "[--limit <n>] [--cursor <cursor>]")
+	limit := flags.Int("limit", 0, "page size (default 20, maximum 100)")
+	cursor := flags.String("cursor", "", "next_cursor from the prior page")
+	if !flags.parse(arguments, 0) {
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	page, err := command.Service.ListTasks(ctx, scope, app.TaskCatalogOptions{Limit: *limit, Cursor: *cursor})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "task list failed:", err)
+		if errors.Is(err, app.ErrTaskCatalogRequest) {
+			return ExitUsage
+		}
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput("task list", page)
+	}
+	for _, item := range page.Tasks {
+		if item.SourceState == contract.TaskFactBlocked {
+			fmt.Fprintf(command.Stdout, "%s\t%s\t%s\n", item.ID, item.SourceState, item.Reason)
+			continue
+		}
+		fmt.Fprintf(command.Stdout, "%s\t%s\tr%d\t%s\n", item.ID, item.State, item.Revision, item.Goal)
+	}
+	if page.NextCursor != "" {
+		fmt.Fprintln(command.Stdout, "next cursor:", page.NextCursor)
+	}
+	return ExitOK
 }
 
 // taskContext 以只读方式输出任务上下文：--json 输出一行 NDJSON，默认输出交接摘要。
