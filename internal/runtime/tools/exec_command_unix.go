@@ -67,35 +67,9 @@ func (tool ExecCommand) Spec() ports.ToolSpec {
 // 不可用或配置无效时失败关闭，绝不会降级为宿主机执行。
 // 执行边界由 ExecRunner 策略（host / seatbelt / docker）决定。
 func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contract.ToolResult {
-	arguments, err := ParseExecArguments(raw)
+	arguments, err := tool.resolveArguments(raw)
 	if err != nil {
 		return contract.ToolFailure("invalid", err.Error())
-	}
-	if err := tool.validateEnvironment(arguments.Env); err != nil {
-		return contract.ToolFailure("invalid", err.Error())
-	}
-	if len(arguments.EnvRefs) > 0 {
-		if tool.EnvResolver == nil {
-			return contract.ToolFailure("invalid", "env_refs require a configured credential resolver")
-		}
-		for envName, credName := range arguments.EnvRefs {
-			if strings.TrimSpace(envName) == "" || strings.TrimSpace(credName) == "" {
-				return contract.ToolFailure("invalid", "env_refs entries must be non-empty")
-			}
-			if !credential.Key(credName) {
-				return contract.ToolFailure("invalid", "env_refs credential name is not allowed")
-			}
-			if _, ok := tool.EnvResolver(credName); !ok {
-				return contract.ToolFailure("invalid", "credential not found for env_refs: "+credName)
-			}
-			arguments.Env[envName] = "" // 占位，真实值在 runner 合成
-		}
-		// 真实注入放到 request 合成：见 execute 调用 runner 前展开
-		for envName, credName := range arguments.EnvRefs {
-			if value, ok := tool.EnvResolver(credName); ok {
-				arguments.Env[envName] = value
-			}
-		}
 	}
 	workingDirectory, relativeCWD, err := tool.Workspace.Resolve(arguments.CWD)
 	if err != nil {
@@ -119,6 +93,48 @@ func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contra
 		Grace:            tool.Grace,
 		Home:             tool.Home,
 	})
+}
+
+// resolveArguments 解析并校验命令参数，把 env_refs 展开为真实取值。返回的错误都是
+// 参数问题，由调用方按 invalid 报告；返回的参数就是执行阶段交给运行器的参数，固定
+// 验证命令的环境核对据此判断命令实际会拿到的环境。
+func (tool ExecCommand) resolveArguments(raw json.RawMessage) (ExecArguments, error) {
+	arguments, err := ParseExecArguments(raw)
+	if err != nil {
+		return ExecArguments{}, err
+	}
+	if err := tool.validateEnvironment(arguments.Env); err != nil {
+		return ExecArguments{}, err
+	}
+	if len(arguments.EnvRefs) == 0 {
+		return arguments, nil
+	}
+	if tool.EnvResolver == nil {
+		return ExecArguments{}, errors.New("env_refs require a configured credential resolver")
+	}
+	// 命令可以只带 env_refs 而不带 env，此时映射尚未创建。
+	if arguments.Env == nil {
+		arguments.Env = make(map[string]string, len(arguments.EnvRefs))
+	}
+	for envName, credName := range arguments.EnvRefs {
+		if strings.TrimSpace(envName) == "" || strings.TrimSpace(credName) == "" {
+			return ExecArguments{}, errors.New("env_refs entries must be non-empty")
+		}
+		if !credential.Key(credName) {
+			return ExecArguments{}, errors.New("env_refs credential name is not allowed")
+		}
+		if _, ok := tool.EnvResolver(credName); !ok {
+			return ExecArguments{}, errors.New("credential not found for env_refs: " + credName)
+		}
+		arguments.Env[envName] = "" // 占位，真实值在 runner 合成
+	}
+	// 真实注入放到 request 合成：见 execute 调用 runner 前展开
+	for envName, credName := range arguments.EnvRefs {
+		if value, ok := tool.EnvResolver(credName); ok {
+			arguments.Env[envName] = value
+		}
+	}
+	return arguments, nil
 }
 
 // executionBackend 将零值工具保持为兼容的宿主机后端；实际配置必须在装配层严格校验。
