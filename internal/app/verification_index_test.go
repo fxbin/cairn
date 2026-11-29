@@ -8,14 +8,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/ports"
 )
 
+// addedGoTestMarker 是新增测试必然失败时输出的标记：运行的事件里出现它，说明这个测试
+// 文件真的被验证命令发现并执行了。
+const addedGoTestMarker = "ADDED_TEST_WAS_EXECUTED"
+
 // TestVerificationSeesGoTestFileAddedAfterFirstRun 验证两次运行共用构建缓存时，第二次
-// 运行里新增的失败测试必须被验证看到，并让验证不通过。
+// 运行里新增的失败测试必须被验证看到并执行，验证因此不通过。判断依据是运行事件里出现
+// 新增测试的标记，不是运行有没有报错：替身模型从不修复，第二次运行会以轮次预算耗尽
+// 结束，这本身不能证明验证执行过新增的测试。
 func TestVerificationSeesGoTestFileAddedAfterFirstRun(t *testing.T) {
 	goBinary, err := exec.LookPath("go")
 	if err != nil {
@@ -42,26 +49,38 @@ func TestVerificationSeesGoTestFileAddedAfterFirstRun(t *testing.T) {
 		Env:  map[string]string{"GOCACHE": cache, "GOENV": "off", "GOPROXY": "off", "GOSUMDB": "off", "GOTOOLCHAIN": "local", "CGO_ENABLED": "0"},
 	}}
 	service := Service{NewProvider: func(config.Config) (ports.Provider, error) { return finalProvider{}, nil }}
-	// verified 运行一次并报告验证是否通过；运行本身报错不算通过。
-	verified := func() bool {
+	// 替身模型只会给出最终答复、从不修复：验证持续不通过时运行会反复验证，直到轮次预算
+	// 耗尽。把上限调小，用例不必空转几十轮。
+	configuration.Budget.MaxTurns = 3
+	// run 执行一次真实运行，报告验证是否通过，以及运行的事件里是否出现新增测试的标记。
+	// 运行报错时结果仍带运行编号；读不到事件就让用例失败，断言不能空转。
+	run := func() (verified bool, markerSeen bool, runErr error) {
+		t.Helper()
 		result, err := service.Run(context.Background(), RunOptions{Task: "verify module", Workspace: workspace, StateDir: stateDir, Config: configuration})
-		if err != nil {
-			return false
+		if result.ID == "" {
+			t.Fatalf("运行没有返回运行编号，无法核对验证结果: %v", err)
 		}
-		inspected, err := service.Inspect(context.Background(), workspace, stateDir, configuration, result.ID, false)
+		inspected, err := service.Inspect(context.Background(), workspace, stateDir, configuration, result.ID, true)
 		if err != nil {
 			t.Fatalf("inspect: %v", err)
 		}
-		return inspected.Projection.VerificationSucceeded
+		for _, event := range inspected.Events {
+			if strings.Contains(string(event.Payload), addedGoTestMarker) {
+				markerSeen = true
+			}
+		}
+		return inspected.Projection.VerificationSucceeded, markerSeen, err
 	}
-	if !verified() {
-		t.Fatal("首次运行的验证没有通过")
+	verified, markerSeen, runErr := run()
+	if runErr != nil || !verified || markerSeen {
+		t.Fatalf("首次运行没有干净地通过验证: err=%v verified=%t marker=%t", runErr, verified, markerSeen)
 	}
-	added := "package m\n\nimport \"testing\"\n\nfunc TestAdded(t *testing.T) { t.Fatal(\"ADDED_TEST_WAS_EXECUTED\") }\n"
+	added := "package m\n\nimport \"testing\"\n\nfunc TestAdded(t *testing.T) { t.Fatal(\"" + addedGoTestMarker + "\") }\n"
 	if err := os.WriteFile(filepath.Join(workspace, "added_test.go"), []byte(added), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if verified() {
-		t.Fatal("新增的失败测试没有被执行，第二次运行的验证仍然通过")
+	verified, markerSeen, runErr = run()
+	if verified || !markerSeen {
+		t.Fatalf("新增的失败测试没有被验证执行: err=%v verified=%t marker=%t", runErr, verified, markerSeen)
 	}
 }
