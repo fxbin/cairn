@@ -61,7 +61,7 @@
 | `slash_trust.go` | 展示运行验证可信度。 |
 | `slash_undo.go` | 通过应用层请求逆转最近操作。 |
 | `slash_usage.go` | 展示用量、诊断和优化入口。 |
-| `slash_workload.go` | 持久任务和工作流接线。明确传递审批身份与实例链头 |
+| `slash_workload.go` | 持久任务、只读上下文和工作流接线。审批传递操作身份和实例链头。 |
 | `slash_workload_control.go` | 解析任务修订、实例链头和精确对账身份 |
 | `subagent_view.go` | 子运行只读展示投影 |
 | `theme.go` | 语义化文本样式与主题切换（会话内生效，不落盘） |

@@ -11,6 +11,7 @@ import { desktop } from "../desktop/client";
 import type { WorkflowControlRequest, WorkflowInstanceView } from "../desktop/types";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
+import { TaskContextPanel } from "./TaskContextPanel";
 import {
   STARTER_WORKFLOW_PROMPTS,
   resolveWorkflowExecution,
@@ -204,6 +205,9 @@ export default function WorkflowsView({
                     </span>
                     <span className="wb-hash-pill">{instance.task_id}</span>
                   </div>
+                  {instance.task_id && (
+                    <TaskContextPanel key={workspace + ":" + instance.task_id} workspace={workspace} taskId={instance.task_id} onOpenRun={onOpenRun} />
+                  )}
                   {instance.finish_reason && <p>{instance.finish_reason}</p>}
                   {instance.verification && <WorkflowVerificationSummary report={instance.verification} criteria={instance.verification_criteria} onOpenRun={onOpenRun} />}
                   {onControl && !historyError && instance.task_state === "active" && (
