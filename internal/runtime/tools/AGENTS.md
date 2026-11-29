@@ -12,9 +12,9 @@ apply_patch_test.go: 回归 ApplyPatch 执行绑定旧摘要的单文件原子�
 archive_preview.go: ArchivePreview 有界列举归档条目。不解压到工作区。
 archive_preview_test.go: 回归 ArchivePreview 有界列举归档条目。不解压到工作区。
 browser_tools.go: BrowserTool 消费显式浏览器驱动。工具动作仍受 Policy 约束。
-command_home.go: CommandHome 为命令子进程提供 Cairn 拥有的受控 HOME。第一条命令启动时创建，随装配释放；临时目录不合适时改用平台固定的临时根，显式 HOME 优先。
+command_home.go: CommandHome 为命令子进程提供 Cairn 拥有的受控 HOME。第一条命令启动时创建，随装配释放；临时目录不合适时改用平台固定的临时根，显式 HOME 优先；进程级回退按选定的位置登记。
 command_home_regression_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
-command_home_test.go: 回归命令拿到受控 HOME、沙箱内可写且不在工作区之内、位置选择的每条规则、首次使用时创建与释放；显式 HOME 不被覆盖。
+command_home_test.go: 回归命令拿到受控 HOME、沙箱内可写且不在工作区之内、位置选择的每条规则、首次使用时创建与释放、回退不复用落在调用者工作区之内的目录；显式 HOME 不被覆盖。
 content_digest.go: ContentDigest 为文本生成稳定 SHA-256。会话与内容比较共用算法。
 content_primitives_test.go: 验证内容包名称边界与通用摘要格式。
 contract_aliases.go: ContractAlias 暴露既有纯数据合同。参数校验归共享合同层。
