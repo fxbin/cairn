@@ -50,7 +50,7 @@ func NewCommandHome(workspaceRoot string) *CommandHome {
 
 // Ensure 返回受控 HOME 的绝对路径，首次调用时创建目录。目录被外部删除，或装配已经
 // 释放后再使用，都返回错误：这属于装配生命周期的误用，失败关闭而不是让命令悄悄退回
-// 没有主目录。
+// 没有主目录。唯一不报错的例外是没有选定位置的零值：它等同于不提供，返回空串。
 func (home *CommandHome) Ensure() (string, error) {
 	// nil 与没有选定位置的零值都表示不提供，命令保持没有 HOME 的行为。
 	if home == nil || home.base == "" {
@@ -177,7 +177,13 @@ func commandHomeBaseFor(tempDir, workspaceRoot string, fixed, provided []string,
 			return candidate
 		}
 	}
-	if len(fixed) == 0 || insideWorkspace(resolvedPath(fixed[0])) {
+	// 固定的临时根与进程的临时目录按同样的两项核对：不能落在工作区之内，也不能落在
+	// 沙箱自建、看不到宿主同名路径的位置。任一不满足就不提供。
+	if len(fixed) == 0 {
+		return ""
+	}
+	canonicalFixed := resolvedPath(fixed[0])
+	if insideWorkspace(canonicalFixed) || pathWithinAny(canonicalFixed, provided) {
 		return ""
 	}
 	return fixed[0]

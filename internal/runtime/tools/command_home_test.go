@@ -68,7 +68,7 @@ func TestExecCommandProvidesControlledHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 回退目录每个进程只建一个；先回收，让本用例看到的目录是在当前环境下新建的。
+	// 回退目录按选定的位置登记并在进程内复用；先回收，让本用例看到的目录是在当前环境下新建的。
 	releaseCommandHomes()
 	tool := ExecCommand{Workspace: workspace, EnvAllow: map[string]struct{}{}}
 	home := homeSeenByForTest(t, tool, nil)
@@ -186,6 +186,11 @@ func TestCommandHomeBaseFor(t *testing.T) {
 	if err := os.Symlink(workspace, alias); err != nil {
 		t.Fatal(err)
 	}
+	// fixedAlias 同样指向工作区，用来核对固定临时根那条路径。
+	fixedAlias := filepath.Join(root, "fixed-alias")
+	if err := os.Symlink(workspace, fixedAlias); err != nil {
+		t.Fatal(err)
+	}
 	fixed := []string{filepath.Join(root, "fixed-root")}
 	if err := os.Mkdir(fixed[0], 0o700); err != nil {
 		t.Fatal(err)
@@ -208,6 +213,9 @@ func TestCommandHomeBaseFor(t *testing.T) {
 		{name: "临时目录在沙箱自建的路径下", tempDir: filepath.Join(provided[0], "shm"), workspace: workspace, fixed: fixed, provided: provided, want: fixed[0], description: "沙箱里看不到宿主的同名路径，不用它"},
 		{name: "临时目录是相对路径", tempDir: "relative", workspace: workspace, fixed: fixed, want: fixed[0], description: "不是绝对路径就不用"},
 		{name: "固定临时根在工作区之内", tempDir: filepath.Join(provided[0], "shm"), workspace: fixed[0], fixed: fixed, provided: provided, want: "", description: "退回去的位置也不能落在工作区之内"},
+		{name: "固定临时根经符号链接落工作区之内", tempDir: filepath.Join(provided[0], "shm"), workspace: workspace, fixed: []string{fixedAlias}, provided: provided, want: "", description: "固定临时根同样按真实路径比较"},
+		{name: "固定临时根在沙箱自建的路径下", tempDir: filepath.Join(provided[0], "shm"), workspace: workspace, fixed: []string{filepath.Join(provided[0], "root")}, provided: provided, want: "", description: "两条路径的核对口径一致"},
+		{name: "固定临时根解析不了", tempDir: filepath.Join(provided[0], "shm"), workspace: workspace, fixed: []string{filepath.Join(root, "missing-fixed")}, provided: provided, want: filepath.Join(root, "missing-fixed"), description: "解析失败按原样比较，之后的创建会明确失败"},
 		{name: "工作区是文件系统根", tempDir: root, workspace: "/", fixed: fixed, want: "", description: "任何位置都在工作区之内，不提供"},
 		{name: "没有固定临时根", tempDir: nested, workspace: workspace, want: "", description: "本平台不提供受控 HOME"},
 		{name: "没有工作区", tempDir: nested, workspace: "", fixed: fixed, want: nested, description: "没有工作区就没有落入工作区的问题"},
