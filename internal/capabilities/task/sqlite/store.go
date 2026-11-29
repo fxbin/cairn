@@ -171,6 +171,31 @@ func (store *Store) Read(ctx context.Context, id task.ID) (task.Task, []task.Ass
 	return current, assignments, rows.Err()
 }
 
+// ListIDs 以稳定倒序读取不可变主键，游标取严格小于前页的条目。
+func (store *Store) ListIDs(ctx context.Context, before task.ID, limit int) ([]task.ID, error) {
+	query := "SELECT id FROM tasks"
+	var args []any
+	if before != "" {
+		query += " WHERE id < ?"
+		args = append(args, before)
+	}
+	query += " ORDER BY id DESC LIMIT ?"
+	rows, err := store.db.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]task.ID, 0, limit)
+	for rows.Next() {
+		var id task.ID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // Commit 按旧版本条件推进任务。分配与版本在单个事务内提交。
 func (store *Store) Commit(ctx context.Context, current task.Task, assignment *task.Assignment) error {
 	previous := current.Revision

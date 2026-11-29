@@ -544,6 +544,7 @@ Usage:
   cairn session fork --from <run-id> <task> [run flags] [--json]
   cairn session continue [--from <run-id>] <task> [run flags] [--json]
   cairn task create <goal> --accept <condition> [--check <id>] [--autonomous --rework-attempts <n>] [scope flags] [--json]
+  cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
   cairn task get <task-id> [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]

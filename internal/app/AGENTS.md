@@ -107,6 +107,7 @@ subagent_start.go: SubagentStart 校验先有委派事实再启动子运行。�
 subagent_start_test.go: 回归 SubagentStart 校验先有委派事实再启动子运行。工具与预算保持父授权子集。
 subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不能扩大父权限。
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
+task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情完整性核验。
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
 task_context_test.go: 回归任务上下文的确定性、只读、逐字段落状态、制品在位判定与返工期间证据不回退。
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
