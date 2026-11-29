@@ -3,7 +3,7 @@
 // 原因码；只有任务本身读不到才返回错误。
 //
 // [INPUT]: 任务库、工作流事件链、运行 Journal 与内容寻址制品库，全部只读打开。
-// [OUTPUT]: contract.TaskContextV1；任务不存在或任务库不可读时返回错误。
+// [OUTPUT]: 返回 TaskContextV1。验收决定需经对应路径的权威证据核验。
 // [POS]: 应用层只读读取器。不取工作区锁或实例锁，不写任何文件，不改任何运行事实；验证报告
 // 只取输出制品里的报告项，模型的最终回复不进入投影。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -89,12 +89,22 @@ func taskContextTaskInput(current task.Task) contract.TaskContextInput {
 	default:
 		input.Acceptance = &acceptance
 	}
-	if completion := current.Completion; completion != nil {
-		input.Completion = &contract.TaskCompletionInput{
-			RunID: string(completion.RunID), Sequence: completion.Sequence, EventHash: completion.EventHash, AcceptanceDigest: completion.AcceptanceDigest,
-		}
+	if current.State != task.Completed {
+		// 非完成状态出现完成记录属于矛盾，由合同层拒绝。
+		input.Completion = taskContextCompletionOf(current.Completion)
 	}
 	return input
+}
+
+// taskContextCompletionOf 把验收记录缩为合同层需要的身份和证据锚点。
+func taskContextCompletionOf(completion *task.Evidence) *contract.TaskCompletionInput {
+	if completion == nil {
+		return nil
+	}
+	return &contract.TaskCompletionInput{
+		RunID: string(completion.RunID), Sequence: completion.Sequence,
+		EventHash: completion.EventHash, AcceptanceDigest: completion.AcceptanceDigest,
+	}
 }
 
 // taskContextSources 加载任务库之外的三个来源：工作流链、运行 Journal 与制品库，以及
@@ -107,12 +117,16 @@ func taskContextSources(ctx context.Context, stateDir, hash string, current task
 		for index := range assignments {
 			refs = append(refs, taskContextRunRef{runID: assignments[index].RunID, role: contract.TaskRoleAssignment, assignment: &assignments[index]})
 		}
-		taskContextRuns(ctx, stateDir, hash, refs, input)
+		taskContextRuns(ctx, stateDir, hash, current, refs, input)
 		input.Artifacts = taskContextArtifacts(stateDir, hash, taskContextCompletionArtifact(current))
 		return
 	}
 	input.WorkflowBound = true
 	if !binding.Attached {
+		if current.State == task.Completed {
+			input.WorkflowFailure = taskContextBlocked(contract.TaskReasonBindingMismatch)
+			return
+		}
 		// 已绑定未挂接时没有可读的实例，也没有手工分配：由工作流派生的事实尚不存在。
 		input.WorkflowFailure = &contract.TaskSourceFailure{Status: contract.TaskFactUnknown, Reason: contract.TaskReasonBindingNotAttached}
 		return
@@ -140,6 +154,9 @@ func taskContextSources(ctx context.Context, stateDir, hash string, current task
 		}
 		input.Workflow, input.Runs, input.RunsFailure, input.Artifacts = nil, nil, nil, nil
 		input.Reference, input.ReferenceFailure = nil, nil
+		if current.State == task.Completed {
+			input.Completion = nil
+		}
 	}
 }
 
@@ -172,7 +189,7 @@ func taskContextBoundSources(ctx context.Context, stateDir, hash string, current
 	}
 	workflowInput, refs, artifacts := taskContextWorkflow(current, snapshot)
 	input.Workflow = workflowInput
-	taskContextRuns(ctx, stateDir, hash, refs, input)
+	taskContextRuns(ctx, stateDir, hash, current, refs, input)
 	input.Artifacts = taskContextArtifacts(stateDir, hash, artifacts)
 	execution := workflowExecution{stateDir: stateDir, workspaceHash: hash, definition: &definition}
 	view, err := execution.workflowStatusViewForTask(ctx, snapshot, &current)
@@ -180,6 +197,9 @@ func taskContextBoundSources(ctx context.Context, stateDir, hash string, current
 		// 参考视图无法生成时阶段留空；由它派生的证据与发现失败关闭，运行事实不受影响。
 		input.ReferenceFailure = taskContextBlocked(contract.TaskReasonReferenceViewInvalid)
 		return
+	}
+	if view.TaskState == string(task.Completed) {
+		input.Completion = taskContextCompletionOf(current.Completion)
 	}
 	workflowInput.Phase = view.Phase
 	// 工作流链上的“需对账步骤”要等对账动作发生后才会写入；进程在副作用操作进行中被杀
@@ -325,7 +345,7 @@ type taskContextRunRef struct {
 // taskContextRuns 只读打开 Journal，按任务引用的运行逐个加载并回放验链。不用整库
 // 检查：同一状态目录下无关运行的损坏不应连累这个任务的上下文。正在执行的尝试可能
 // 还没落下创建事件，这是可观察的创建窗口，按尚未出现处理。
-func taskContextRuns(ctx context.Context, stateDir, hash string, refs []taskContextRunRef, input *contract.TaskContextInput) {
+func taskContextRuns(ctx context.Context, stateDir, hash string, current task.Task, refs []taskContextRunRef, input *contract.TaskContextInput) {
 	if len(refs) == 0 {
 		input.Runs = []contract.TaskRunInput{}
 		return
@@ -337,7 +357,7 @@ func taskContextRuns(ctx context.Context, stateDir, hash string, refs []taskCont
 	}
 	defer journal.Close()
 	runs := make([]contract.TaskRunInput, 0, len(refs))
-	for _, ref := range refs {
+	for index, ref := range refs {
 		events, err := journal.Load(ctx, ref.runID)
 		if err != nil {
 			input.RunsFailure = taskContextBlocked(contract.TaskReasonJournalChainInvalid)
@@ -370,10 +390,28 @@ func taskContextRuns(ctx context.Context, stateDir, hash string, refs []taskCont
 			input.RunsFailure = taskContextBlocked(contract.TaskReasonBindingMismatch)
 			return
 		}
+		if index == len(refs)-1 && ref.assignment != nil && current.State == task.Completed {
+			input.Completion = taskContextAssignmentCompletion(current, *ref.assignment, run, events, stateDir, hash)
+		}
 		runs = append(runs, taskRunContextInput(ref.role, run, events))
 	}
 	sort.Slice(runs, func(left, right int) bool { return runs[left].RunID < runs[right].RunID })
 	input.Runs = runs
+}
+
+// taskContextAssignmentCompletion 核对最新手工分配的可信验证结论和完整证据引用。
+func taskContextAssignmentCompletion(current task.Task, assignment task.Assignment, run domain.RunProjection, events []domain.Event, stateDir, hash string) *contract.TaskCompletionInput {
+	if current.Completion == nil || current.Completion.RunID != run.ID {
+		return nil
+	}
+	view, err := projectTaskAssignmentRun(TaskAssignmentView{Assignment: assignment}, run, events, stateDir, hash, current.Definition)
+	if err != nil || !view.settled() || !view.Verification.Trusted || view.Evidence == nil || !view.Evidence.Equal(*current.Completion) {
+		return nil
+	}
+	if current.Definition.AcceptanceDigest != "" && (view.Evaluation == nil || view.Evaluation.Verdict != contract.VerdictPassed) {
+		return nil
+	}
+	return taskContextCompletionOf(current.Completion)
 }
 
 // taskContextAttemptBindingMismatch 核对工作流尝试绑定的运行与尝试记录的身份、来源会话、

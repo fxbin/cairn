@@ -403,7 +403,7 @@ type TaskReferenceInput struct {
 	Report   *TaskReportInput
 }
 
-// TaskCompletionInput 是任务的完成记录：显式验收后才有。
+// TaskCompletionInput 是应用层核验过的验收记录。合同层再核对状态、摘要和事件锚点。
 type TaskCompletionInput struct {
 	RunID            string
 	Sequence         uint64
@@ -650,10 +650,22 @@ func taskTerminalAnchorMismatch(heads map[string]TaskRunInput, bound bool, workf
 // 任务已标记完成却没有完成记录，同样视为不一致。
 func taskCompletionConsistent(input TaskContextInput, frozen TaskFact[TaskFrozenAcceptance], heads map[string]TaskRunInput) bool {
 	completion := input.Completion
-	if completion == nil {
-		return input.State != "completed"
+	if input.State != "completed" {
+		return completion == nil
 	}
-	if completion.AcceptanceDigest != "" && (frozen.Status != TaskFactKnown || completion.AcceptanceDigest != frozen.Value.AcceptanceDigest) {
+	if completion == nil || len(input.Remaining) != 0 {
+		return false
+	}
+	switch frozen.Status {
+	case TaskFactKnown:
+		if completion.AcceptanceDigest != frozen.Value.AcceptanceDigest {
+			return false
+		}
+	case TaskFactUnknown:
+		if completion.AcceptanceDigest != "" {
+			return false
+		}
+	default:
 		return false
 	}
 	run, found := heads[completion.RunID]
