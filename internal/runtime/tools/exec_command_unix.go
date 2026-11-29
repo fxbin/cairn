@@ -396,6 +396,12 @@ func runCommandShared(ctx context.Context, arguments ExecArguments, backend Exec
 		return contract.ToolFailure("start", groupErr.Error())
 	}
 	defer releaseProcessGroup(group)
+	if commandContext.Err() != nil {
+		if termination != nil {
+			termination.close()
+		}
+		return contract.ToolFailure("cancelled", "command cancelled before start")
+	}
 	started := time.Now()
 	if err := command.Start(); err != nil {
 		if termination != nil {
