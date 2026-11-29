@@ -1,19 +1,26 @@
 // exec_runner.go 定义执行边界策略（Strategy）：host、seatbelt、docker
 // 三种 Runner 共享同一 exec_command 合同；ExecCommand 只负责解析与选择。
 // 宿主与原生沙箱后端为命令补上 Cairn 拥有的受控 HOME，显式 HOME 优先。
+// [INPUT]: 已解析 argv、工作区、白名单、HOME 与诊断运行要求。
+// [OUTPUT]: 受控启动和回收。可按工具合同投影已结束的进程输出。
+// [POS]: 普通命令、测试与语言诊断共享进程边界。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
 // Author: fxbin
 package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/fxbin/cairn/internal/contract"
-	"os/exec"
 )
 
 // ExecRunRequest 是 Runner 的统一执行输入。
@@ -28,8 +35,19 @@ type ExecRunRequest struct {
 	// Grace 是取消后的终止宽限。
 	Grace time.Duration
 	// Home 是装配为命令拥有的受控主目录；为 nil 时宿主与原生沙箱后端按工作区回退创建。
-	Home *CommandHome
+	Home    *CommandHome
+	options execRunOptions
 }
+
+// execRunOptions 携带内部调用方的环境、挂载权限和结果投影要求。
+type execRunOptions struct {
+	requireHome       bool
+	workspaceReadOnly bool
+	format            processOutputFormatter
+}
+
+// processOutputFormatter 将已终止的进程事实和合并输出投影为工具结果。
+type processOutputFormatter func(execCommandOutput, string, int64) contract.ToolResult
 
 // sandboxTermination 描述 OS 沙箱包装层的取消投递方案。
 //
@@ -74,7 +92,7 @@ func (HostRunner) Run(ctx context.Context, request ExecRunRequest) contract.Tool
 	command := exec.Command(request.Arguments.Argv[0], request.Arguments.Argv[1:]...)
 	command.Dir = request.WorkingDirectory
 	command.Env = environment
-	return runProcess(ctx, request.Arguments, ExecBackendHost, command, nil, request.Grace, nil)
+	return runProcess(ctx, request, ExecBackendHost, command, nil, nil)
 }
 
 // commandEnvironment 构造宿主与原生沙箱后端的子进程环境：白名单继承与显式覆盖按
@@ -82,14 +100,24 @@ func (HostRunner) Run(ctx context.Context, request ExecRunRequest) contract.Tool
 // 白名单或在命令里设置的 HOME 原样生效，不会被覆盖。
 func commandEnvironment(request ExecRunRequest) ([]string, error) {
 	environment := mergedEnvironment(request.EnvAllow, request.Arguments.Env)
+	requireHome := request.options.requireHome && runtime.GOOS != "windows"
 	for _, entry := range environment {
-		if strings.HasPrefix(entry, commandHomeEnv+"=") {
+		if value, ok := strings.CutPrefix(entry, commandHomeEnv+"="); ok {
+			if requireHome && value == "" {
+				return nil, errors.New("diagnostic command requires a non-empty HOME")
+			}
 			return environment, nil
 		}
 	}
 	dir, err := request.commandHomeDir()
-	if err != nil || dir == "" {
-		return environment, err
+	if err != nil {
+		return nil, err
+	}
+	if dir == "" {
+		if requireHome {
+			return nil, errors.New("no controlled HOME is available for diagnostic command")
+		}
+		return environment, nil
 	}
 	environment = append(environment, commandHomeEnv+"="+dir)
 	sort.Strings(environment)
@@ -116,7 +144,7 @@ func (SeatbeltRunner) ID() ExecBackend { return ExecBackendSeatbeltHost }
 // Run 包装 argv 后执行；缺少 OS 沙箱时失败关闭。
 func (SeatbeltRunner) Run(ctx context.Context, request ExecRunRequest) contract.ToolResult {
 	writeMode := SeatbeltWriteWorkspace
-	if !request.HostWrite {
+	if !request.HostWrite || request.options.workspaceReadOnly {
 		writeMode = SeatbeltWriteNone
 	}
 	termination, terminationErr := newSandboxTermination()
@@ -124,9 +152,13 @@ func (SeatbeltRunner) Run(ctx context.Context, request ExecRunRequest) contract.
 		return contract.ToolFailure("sandbox_unavailable", terminationErr.Error())
 	}
 	options := SeatbeltOptions{
-		WorkspaceRoot: request.Workspace.Root,
-		WriteMode:     writeMode,
-		AllowNetwork:  false,
+		WorkspaceRoot:     request.Workspace.Root,
+		WriteMode:         writeMode,
+		AllowNetwork:      false,
+		WorkspaceReadOnly: request.options.workspaceReadOnly,
+	}
+	if request.options.format != nil {
+		options.RelativeCWD = request.RelativeCWD
 	}
 	if termination != nil {
 		options.ChildPIDFd = termination.childPIDFd
@@ -158,7 +190,30 @@ func (SeatbeltRunner) Run(ctx context.Context, request ExecRunRequest) contract.
 	if termination != nil {
 		command.ExtraFiles = termination.extraFiles
 	}
-	return runProcess(ctx, request.Arguments, ExecBackendSeatbeltHost, command, cleanup, request.Grace, termination)
+	if cleanup != nil {
+		defer func() { _ = cleanup() }()
+	}
+	return runProcess(ctx, request, ExecBackendSeatbeltHost, command, nil, termination)
+}
+
+const (
+	dockerRunFailedExit       = 125
+	dockerCommandDeniedExit   = 126
+	dockerCommandNotFoundExit = 127
+)
+
+// isDockerLaunchExit 识别 Docker 自身报告的启动失败退出码。
+func isDockerLaunchExit(exit int) bool {
+	return exit == dockerRunFailedExit || exit == dockerCommandDeniedExit || exit == dockerCommandNotFoundExit
+}
+
+// incompleteCommandPreview 只从已经脱敏的输出提取失败原因。
+func incompleteCommandPreview(exit int, redacted string) string {
+	preview := fmt.Sprintf("command did not produce a reliable result (exit %d)", exit)
+	if output := tailText(redacted, 1024); output != "" {
+		preview += ": " + output
+	}
+	return preview
 }
 
 // DockerRunner 在显式镜像容器内执行（无网络、只读根）。
@@ -188,10 +243,10 @@ func (runner DockerRunner) Run(ctx context.Context, request ExecRunRequest) cont
 	if runner.ContainerID != nil {
 		name = runner.ContainerID()
 	}
-	command := dockerRunCommand(dockerBinary, runner.Workspace, runner.Image, runner.MaxPIDs, request.Arguments, request.RelativeCWD, name)
-	return runProcess(ctx, request.Arguments, ExecBackendDocker, command, func() error {
+	command := dockerRunCommand(dockerBinary, runner.Workspace, runner.Image, runner.MaxPIDs, request.Arguments, request.RelativeCWD, name, request.options.workspaceReadOnly)
+	return runProcess(ctx, request, ExecBackendDocker, command, func() error {
 		return removeDockerContainerByID(dockerBinary, name)
-	}, request.Grace, nil)
+	}, nil)
 }
 
 // runnerFor 按后端与是否收紧 host 选择策略；未知后端失败关闭。
@@ -217,6 +272,6 @@ func runnerFor(backend ExecBackend, workspace Workspace, hostConfined, hostWrite
 }
 
 // runProcess 是 Runner 共享的进程生命周期实现（超时、进程组、清理）。
-func runProcess(ctx context.Context, arguments ExecArguments, backend ExecBackend, command *exec.Cmd, cleanup func() error, grace time.Duration, termination *sandboxTermination) contract.ToolResult {
-	return runCommandShared(ctx, arguments, backend, command, cleanup, grace, termination)
+func runProcess(ctx context.Context, request ExecRunRequest, backend ExecBackend, command *exec.Cmd, cleanup func() error, termination *sandboxTermination) contract.ToolResult {
+	return runCommandShared(ctx, request.Arguments, backend, command, cleanup, request.Grace, termination, request.options.format)
 }

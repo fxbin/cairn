@@ -1,5 +1,8 @@
-// lsp_diagnostics.go 提供 lsp_diagnostics 只读工具：优先调用 gopls check，
-// 否则回退 go vet / tsc；无可用诊断器时失败关闭，不伪造空诊断。
+// [INPUT]: 已解析的工作区目标、语言诊断器和装配的执行边界。
+// [OUTPUT]: 返回可定位的诊断项。诊断器未运行或异常时返回失败。
+// [POS]: 复用 ExecRunner 的 HOME、只读挂载和终止处理。诊断器禁止联网安装。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
 // Author: fxbin
 package tools
 
@@ -12,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -26,8 +30,14 @@ const diagnosticsTimeout = 60 * time.Second
 // diagnosticsMaxItems 限制返回的诊断条数。
 const diagnosticsMaxItems = 200
 
+// diagnosticsMaxOutput 限制只读诊断器捕获的合并输出。
+const diagnosticsMaxOutput = 256 * 1024
+
 // LspDiagnostics 在工作区读取语言诊断（只读，不改文件）。
-type LspDiagnostics struct{ Workspace Workspace }
+type LspDiagnostics struct {
+	Workspace Workspace
+	Command   ExecCommand
+}
 
 // SideEffect 声明诊断命令无工作区副作用。
 func (LspDiagnostics) SideEffect() contract.SideEffectClass { return contract.SideEffectNone }
@@ -81,130 +91,148 @@ func (tool LspDiagnostics) Execute(ctx context.Context, raw json.RawMessage) con
 		}
 	}
 	root := tool.Workspace.Root
-	target := root
-	if strings.TrimSpace(args.Path) != "" {
-		resolved, relative, err := tool.Workspace.Resolve(args.Path)
-		if err != nil {
-			return contract.ToolFailure("invalid_path", err.Error())
-		}
-		target = resolved
-		_ = relative
+	if strings.TrimSpace(args.Path) == "" {
+		args.Path = ""
+	}
+	target, relative, err := tool.Workspace.Resolve(args.Path)
+	if err != nil {
+		return contract.ToolFailure("invalid_path", err.Error())
 	}
 	engine := strings.TrimSpace(args.Engine)
-	if engine == "" {
-		engine = "auto"
-	}
+	command := tool.Command
+	command.Workspace = tool.Workspace
+	command.HostConfined, command.HostWrite = true, false
+	docker := command.executionBackend() == ExecBackendDocker
+	var engines []string
 	switch engine {
-	case "auto", "gopls", "go_vet", "tsc":
+	case "", "auto":
+		if hasGoModule(root) {
+			engines = append(engines, "gopls", "go_vet")
+		}
+		engines = append(engines, "tsc")
+	case "gopls", "go_vet", "tsc":
+		engines = []string{engine}
 	default:
 		return contract.ToolFailure("invalid_arguments", "engine must be auto|gopls|go_vet|tsc")
 	}
-
-	picked, binary, argv, err := planDiagnostics(engine, root, target)
-	if err != nil {
-		return contract.ToolFailure("diagnostics_unavailable", err.Error())
+	project := target
+	relativeProject := relative
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		project = filepath.Dir(target)
+		relativeProject = filepath.Dir(relative)
 	}
-	output, err := runDiagnosticsCommand(ctx, root, diagnosticsTimeout, argv)
-	if err != nil {
-		// 诊断器自身崩溃与「有诊断」不同：有输出时仍解析，无输出则失败关闭。
-		if strings.TrimSpace(output) == "" {
-			return contract.ToolFailure("diagnostics_failed", err.Error())
+	if docker || runtime.GOOS == "linux" {
+		// Docker 和 bubblewrap 将工作区绑定到 /workspace。同名宿主路径可能被覆盖。
+		target = "./" + filepath.ToSlash(relative)
+		project = "./" + filepath.ToSlash(relativeProject)
+	}
+	result := contract.ToolFailure("diagnostics_unavailable", "no diagnostic engine available (gopls/go/tsc)")
+	for _, picked := range engines {
+		attempts, err := planDiagnostics(picked, target, project, docker)
+		if err != nil {
+			result = contract.ToolFailure("diagnostics_unavailable", err.Error())
+			continue
 		}
-	}
-	items := parseDiagnostics(picked, output)
-	if len(items) > diagnosticsMaxItems {
-		items = items[:diagnosticsMaxItems]
-	}
-	data := diagnosticsResult{
-		Engine:       picked,
-		Items:        items,
-		ItemCount:    len(items),
-		OutputTail:   tailText(output, 4*1024),
-		EngineBinary: binary,
-	}
-	if strings.TrimSpace(args.Path) != "" {
-		data.Path = args.Path
-	}
-	preview := fmt.Sprintf("%s · %d diagnostic(s)", picked, len(items))
-	if len(items) > 0 {
-		preview += " · " + items[0].File
-	}
-	return contract.ToolSuccess(data, preview, int64(len(output)), "", false)
-}
-
-// planDiagnostics 按引擎偏好解析可执行文件与 argv；找不到时返回可读错误。
-func planDiagnostics(engine, root, target string) (string, string, []string, error) {
-	try := func(names ...string) (string, error) {
-		for _, name := range names {
-			if path, err := exec.LookPath(name); err == nil {
-				return path, nil
+		for _, argv := range attempts {
+			result = command.executeArgv(ctx, ExecArguments{
+				Argv: argv, TimeoutMS: int(diagnosticsTimeout.Milliseconds()), MaxOutputBytes: diagnosticsMaxOutput,
+			}, execRunOptions{
+				requireHome: true, workspaceReadOnly: true,
+				format: func(data execCommandOutput, code string, outputBytes int64) contract.ToolResult {
+					return formatDiagnostics(picked, args.Path, data, code, outputBytes)
+				},
+			})
+			switch result.Code {
+			case "sandbox_unavailable":
+				return contract.ToolFailure("diagnostics_unavailable", result.Preview)
+			case contract.CodeTerminationUnconfirmed:
+				// 只读沙箱没有可提交对账的副作用。报告未确认终止并关闭工具回执。
+				return contract.ToolFailure("diagnostics_failed", result.Preview)
+			case "diagnostics_unavailable":
+				continue
+			default:
+				return result
 			}
 		}
-		return "", fmt.Errorf("executable not found: %s", strings.Join(names, ", "))
 	}
+	return result
+}
+
+// planDiagnostics 只选择既有诊断器。容器内仅在可执行文件缺失时换用另一个候选。
+func planDiagnostics(engine, target, project string, docker bool) ([][]string, error) {
 	switch engine {
 	case "gopls":
-		bin, err := try("gopls")
-		if err != nil {
-			return "", "", nil, err
-		}
-		return "gopls", bin, []string{bin, "check", target}, nil
+		binary, err := diagnosticsBinary("gopls", docker)
+		return [][]string{{binary, "check", target}}, err
 	case "go_vet":
-		bin, err := try("go")
-		if err != nil {
-			return "", "", nil, err
-		}
-		return "go_vet", bin, []string{bin, "vet", "./..."}, nil
+		binary, err := diagnosticsBinary("go", docker)
+		return [][]string{{binary, "vet", "./..."}}, err
 	case "tsc":
-		bin, err := try("npx", "tsc")
-		if err != nil {
-			return "", "", nil, err
+		flags := []string{"--noEmit", "--pretty", "false", "-p", project}
+		if docker {
+			return [][]string{
+				append([]string{"npx", "--no-install", "tsc"}, flags...),
+				append([]string{"tsc"}, flags...),
+			}, nil
 		}
-		return "tsc", bin, []string{bin, "--noEmit", "-p", filepath.Dir(target)}, nil
+		binary, err := diagnosticsBinary("npx", false)
+		if err == nil {
+			return [][]string{append([]string{binary, "--no-install", "tsc"}, flags...)}, nil
+		}
+		binary, err = diagnosticsBinary("tsc", false)
+		return [][]string{append([]string{binary}, flags...)}, err
 	default:
-		// auto：Go 仓库优先 gopls，其次 go vet；存在 tsconfig 时补 tsc 不在此层叠加。
-		if hasGoModule(root) {
-			if bin, err := try("gopls"); err == nil {
-				return "gopls", bin, []string{bin, "check", target}, nil
-			}
-			if bin, err := try("go"); err == nil {
-				return "go_vet", bin, []string{bin, "vet", "./..."}, nil
-			}
-		}
-		if bin, err := try("npx"); err == nil {
-			return "tsc", bin, []string{bin, "--noEmit", "-p", root}, nil
-		}
-		return "", "", nil, errors.New("no diagnostic engine available (gopls/go/tsc)")
+		return nil, errors.New("invalid diagnostic engine")
 	}
 }
 
-// hasGoModule 判断目录是否为 Go 模块根。
-func hasGoModule(root string) bool {
-	if _, err := exec.LookPath("go"); err != nil {
-		return false
+// diagnosticsBinary 查找当前执行边界使用的命令名。
+func diagnosticsBinary(name string, docker bool) (string, error) {
+	if docker {
+		return name, nil
 	}
+	binary, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("executable not found: %s", name)
+	}
+	return binary, nil
+}
+
+// hasGoModule 只判断目录是否含 Go 模块根。
+func hasGoModule(root string) bool {
 	info, err := os.Stat(filepath.Join(root, "go.mod"))
 	return err == nil && !info.IsDir()
 }
 
-// runDiagnosticsCommand 执行诊断器并收集输出。
-func runDiagnosticsCommand(ctx context.Context, dir string, timeout time.Duration, argv []string) (string, error) {
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	command.Dir = dir
-	var combined limitedBuffer
-	combined.limit = 256 * 1024
-	command.Stdout = &combined
-	command.Stderr = &combined
-	err := command.Run()
-	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return string(contract.Redact([]byte(combined.String()))), fmt.Errorf("diagnostics timed out after %s", timeout)
+// formatDiagnostics 区分可定位的诊断与诊断器自身故障。
+func formatDiagnostics(engine, path string, data execCommandOutput, code string, outputBytes int64) contract.ToolResult {
+	if code == "cancelled" {
+		return contract.ToolFailure(code, "diagnostics did not finish before cancellation or timeout")
 	}
-	if err != nil {
-		return string(contract.Redact([]byte(combined.String()))), err
+	output := string(contract.Redact([]byte(data.Stdout)))
+	if data.Backend == string(ExecBackendDocker) && isDockerLaunchExit(data.ExitCode) {
+		if data.ExitCode == dockerCommandNotFoundExit {
+			return contract.ToolFailure("diagnostics_unavailable", incompleteCommandPreview(data.ExitCode, output))
+		}
+		return contract.ToolFailure("diagnostics_failed", incompleteCommandPreview(data.ExitCode, output))
 	}
-	return string(contract.Redact([]byte(combined.String()))), nil
+	items := parseDiagnostics(engine, output)
+	if data.Signal != "" || code != "ok" && len(items) == 0 {
+		return contract.ToolFailure("diagnostics_failed", incompleteCommandPreview(data.ExitCode, output))
+	}
+	truncated := data.OutputCapped || len(items) > diagnosticsMaxItems
+	if len(items) > diagnosticsMaxItems {
+		items = items[:diagnosticsMaxItems]
+	}
+	result := diagnosticsResult{
+		Engine: engine, Path: path, EngineBinary: data.Argv[0],
+		Items: items, ItemCount: len(items), OutputTail: tailText(output, 4*1024),
+	}
+	preview := fmt.Sprintf("%s · %d diagnostic(s)", engine, len(items))
+	if len(items) > 0 {
+		preview += " · " + items[0].File
+	}
+	return contract.ToolSuccess(result, preview, outputBytes, "", truncated)
 }
 
 // parseDiagnostics 按引擎解析诊断行。

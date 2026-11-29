@@ -1,5 +1,5 @@
 // [INPUT]: 依赖配置、记忆及遥测能力与只读环境探测。
-// [OUTPUT]: 提供Doctor报告与显式预设工具组合。
+// [OUTPUT]: 提供 Doctor 报告和预设工具组合。测试与语言诊断共用已装配的执行配置。
 // [POS]: 应用装配门面，保持工具规格顺序和只读诊断。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -422,7 +422,7 @@ func presetToolsWithCallbacks(workspace tools.Workspace, execTool tools.ExecComm
 	}
 	// run_tests / lsp_diagnostics 为开发辅助面，read-only 仍允许只读诊断。
 	if options.RunTests && config.PresetReadOnly != preset {
-		available = append(available, tools.RunTests{Workspace: workspace})
+		available = append(available, tools.RunTests{Workspace: workspace, Command: execTool})
 	}
 	if options.Browser && config.PresetReadOnly != preset {
 		available = append(available, tools.Browser{Driver: &tools.LazyBrowserDriver{}})
@@ -434,12 +434,12 @@ func presetToolsWithCallbacks(workspace tools.Workspace, execTool tools.ExecComm
 		readOnly := append([]tools.Tool(nil), available[:7]...)
 		readOnly = append(readOnly, memory.MemoryRecall{Explain: explain})
 		if options.LspDiagnostics {
-			readOnly = append(readOnly, tools.LspDiagnostics{Workspace: workspace})
+			readOnly = append(readOnly, tools.LspDiagnostics{Workspace: workspace, Command: execTool})
 		}
 		return readOnly
 	}
 	if options.LspDiagnostics {
-		available = append(available, tools.LspDiagnostics{Workspace: workspace})
+		available = append(available, tools.LspDiagnostics{Workspace: workspace, Command: execTool})
 	}
 	available = append(available, memory.MemoryRecall{Explain: explain})
 	return available
