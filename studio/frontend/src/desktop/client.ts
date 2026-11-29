@@ -44,6 +44,11 @@ import type {
   WorkflowRunAck,
   WorkflowInstanceView,
   TaskContextReadRequest,
+  TaskControlRequest,
+  TaskControlResult,
+  TaskDetail,
+  TaskListPage,
+  TaskListRequest,
   TaskContextResponse,
   WorkflowControlRequest,
   WorkflowControlResult,
@@ -84,6 +89,12 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const desktop = {
+  listTasks: (request: TaskListRequest): Promise<TaskListPage> =>
+    call(() => DesktopAPI.ListTasks(request)),
+  getTask: (request: TaskContextReadRequest): Promise<TaskDetail> =>
+    call(() => DesktopAPI.GetTask(request)),
+  controlTask: (request: TaskControlRequest): Promise<TaskControlResult> =>
+    call(() => DesktopAPI.ControlTask(request)),
   taskContext: (request: TaskContextReadRequest): Promise<TaskContextResponse> =>
     call(() => DesktopAPI.TaskContext(request)),
   health: (): Promise<HealthResult> => call(() => DesktopAPI.Health()),

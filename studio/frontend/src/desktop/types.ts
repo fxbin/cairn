@@ -520,6 +520,61 @@ interface WorkflowFindingView {
   description: string;
 }
 
+export type TaskState = "active" | "paused" | "completed" | "cancelled";
+
+export interface TaskListRequest extends WorkspaceRequest {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface TaskListItem {
+  id: string;
+  goal?: string;
+  state?: TaskState;
+  revision?: number;
+  source_state: "known" | "unknown" | "blocked";
+  reason?: string;
+  latest_run?: { run_id: string; state?: string; verification_failed?: boolean };
+  workflow_id?: string;
+}
+
+export interface TaskListPage {
+  tasks: TaskListItem[];
+  next_cursor?: string;
+}
+
+export interface TaskAssignment {
+  run_id: string;
+  session_id: string;
+  run_state?: string;
+  phase: string;
+  verification: { trusted?: boolean; verification_seq?: number; verification_ok?: boolean };
+  evidence?: { run_id: string; evidence_ref?: { sha256: string } };
+}
+
+export interface TaskDetail {
+  id: string;
+  state: TaskState;
+  revision: number;
+  definition: { goal: string; acceptance: string[] };
+  assignments: TaskAssignment[];
+  workflow_binding?: { workflow_id: string; attached: boolean };
+  workflow?: WorkflowInstanceView;
+  completion?: { run_id: string; evidence_ref?: { sha256: string } };
+}
+
+export interface TaskControlRequest extends TaskContextReadRequest {
+  action: "run" | "pause" | "resume" | "complete";
+  revision: number;
+  run_id?: string;
+  assignment_id?: string;
+  session_id?: string;
+}
+
+export interface TaskControlResult {
+  error?: ErrorBody;
+}
+
 export interface TaskContextReadRequest {
   workspace: string;
   task_id: string;
