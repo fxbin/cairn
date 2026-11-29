@@ -245,6 +245,11 @@ func (service *Service) CreateTask(ctx context.Context, request TaskCreateReques
 	return service.api.CreateTask(ctx, request)
 }
 
+// ListTasks 读取工作区任务分页。
+func (service *Service) ListTasks(ctx context.Context, request TaskListRequest) (app.TaskCatalogPage, error) {
+	return service.api.ListTasks(ctx, request)
+}
+
 // GetTask 查询任务事实及已分配运行。
 func (service *Service) GetTask(ctx context.Context, request TaskGetRequest) (app.TaskView, error) {
 	return service.api.GetTask(ctx, request)
