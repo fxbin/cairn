@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 工作区任务目录、人工关注、证据链接与显式控制。
+ * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、证据与显式控制。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -19,6 +19,8 @@ import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
 import { workflowPhaseLabel } from "./workflowConversation";
+
+const catalogRefreshMs = 5_000;
 
 const filters = [
   ["all", "全部"],
@@ -97,12 +99,26 @@ export default function TaskCenter(props: TaskCenterProps) {
 
   useEffect(() => {
     let live = true;
-    setCatalogError("");
-    void readCatalog(workspace, () => live).then(
-      (tasks) => { if (live) setCatalog(tasks); },
-      (error: unknown) => { if (live) { setCatalog(null); setCatalogError(errorMessage(error)); } },
-    );
-    return () => { live = false; };
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const tasks = await readCatalog(workspace, () => live);
+        if (!live) return;
+        setCatalog(tasks);
+        setCatalogError("");
+      } catch (error) {
+        if (!live) return;
+        setCatalog(null);
+        setCatalogError(errorMessage(error));
+      }
+      if (live) timer = window.setTimeout(poll, catalogRefreshMs);
+    };
+
+    void poll();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [workspace, refresh]);
 
   const byWorkflow = new Map(instances.map((instance) => [instance.workflow_id, instance]));
