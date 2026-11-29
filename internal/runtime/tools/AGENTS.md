@@ -12,9 +12,9 @@ apply_patch_test.go: 回归 ApplyPatch 执行绑定旧摘要的单文件原子�
 archive_preview.go: ArchivePreview 有界列举归档条目。不解压到工作区。
 archive_preview_test.go: 回归 ArchivePreview 有界列举归档条目。不解压到工作区。
 browser_tools.go: BrowserTool 消费显式浏览器驱动。工具动作仍受 Policy 约束。
-command_home.go: CommandHome 为命令子进程提供 Cairn 拥有的受控 HOME。每次装配一个，落在临时根下。
+command_home.go: CommandHome 为命令子进程提供 Cairn 拥有的受控 HOME。第一条命令启动时创建，随装配释放；临时目录不合适时改用平台固定的临时根，显式 HOME 优先。
 command_home_regression_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
-command_home_test.go: 回归命令拿到受控 HOME、沙箱内可写，显式 HOME 不被覆盖。
+command_home_test.go: 回归命令拿到受控 HOME、沙箱内可写且不在工作区之内、位置选择的每条规则、首次使用时创建与释放；显式 HOME 不被覆盖。
 content_digest.go: ContentDigest 为文本生成稳定 SHA-256。会话与内容比较共用算法。
 content_primitives_test.go: 验证内容包名称边界与通用摘要格式。
 contract_aliases.go: ContractAlias 暴露既有纯数据合同。参数校验归共享合同层。
@@ -39,9 +39,9 @@ model_search_test.go: 回归 ModelSearch 本地筛选模型目录并限制结果
 observation_parallel_test.go: 验证并行观察摘要稳定且覆盖工具忽略文件。
 ossandbox_darwin.go: OSSandbox 在 macOS 使用 Seatbelt。写范围由宿主策略收窄；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码。
 ossandbox_errors.go: OSSandbox 错误标记缺少原生隔离能力。调用方据此失败关闭。
-ossandbox_linux.go: OSSandbox 在 Linux 使用 bubblewrap。宿主只读，临时根与工作区有界可写，保留路径下的临时根拒绝；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码。
+ossandbox_linux.go: OSSandbox 在 Linux 使用 bubblewrap。宿主只读，临时根与工作区有界可写，保留路径下的临时根拒绝；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码；sandboxTempLayout 返回固定临时根与沙箱自建的 /dev。
 ossandbox_linux_test.go: 回归 OSSandbox 在 Linux 使用 bubblewrap。宿主只读，临时根与工作区有界可写。
-ossandbox_other.go: OSSandbox 在不支持的平台拒绝宿主约束请求。不伪造隔离。
+ossandbox_other.go: OSSandbox 在不支持的平台拒绝宿主约束请求。不伪造隔离，也没有固定临时根。
 ossandbox_types.go: SeatbeltOptions 表达原生沙箱的写档位。数据合同不执行进程。
 package_store.go: PackageStore 校验清单与资源摘要后原子安装。不执行内容包脚本。
 package_store_test.go: 回归 PackageStore 校验清单与资源摘要后原子安装。不执行内容包脚本。
@@ -66,7 +66,7 @@ sandbox_temp.go: 决定沙箱始终可写的临时根。固定系统临时根加
 sandbox_temp_exec_test.go: 验证真实 OS 沙箱下自定义临时目录可写，过宽或只读档下覆盖工作区时启动前失败。
 sandbox_temp_profile_test.go: 验证写范围只多出当前临时目录，过宽时 profile 生成失败。
 sandbox_temp_test.go: 验证可写临时根的追加、保持与失败关闭规则。
-seatbelt_darwin.go: SeatbeltProfile 生成默认拒绝写的原生规则。临时根含当前进程的临时目录，网络与写权限由策略决定。
+seatbelt_darwin.go: SeatbeltProfile 生成默认拒绝写的原生规则。临时根含当前进程的临时目录，网络与写权限由策略决定；sandboxTempLayout 返回 macOS 的固定临时根。
 seatbelt_darwin_test.go: 回归 SeatbeltProfile 生成默认拒绝写的原生规则。网络与写权限由策略决定。
 seatbelt_other.go: Seatbelt 在非 macOS 返回不支持。不提供伪隔离实现。
 seatbelt_profile_temp_test.go: 验证临时目录的符号链接与规范路径写规则。
