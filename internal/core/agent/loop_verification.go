@@ -1380,7 +1380,7 @@ func (loop *Loop) executeVerificationCommand(ctx context.Context, projection *do
 	if err := loop.verificationEnvironmentReady(ctx, command.Arguments); err != nil {
 		return err
 	}
-	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(operationPayload{ToolName: "exec_command", SideEffectClass: string(contract.SideEffectProcess), MutationBarrier: false})}); err != nil {
+	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(loop.startedOperationPayload("exec_command", contract.SideEffectProcess, false))}); err != nil {
 		return err
 	}
 	commandContext := loop.withProcessStartObserver(ports.WithFixedVerificationCommand(ctx), projection)

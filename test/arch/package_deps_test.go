@@ -70,6 +70,7 @@ var packageLayers = map[string]packageLayer{
 	// Runtime 基础能力与适配器（已归位 internal/runtime）。
 	"internal/runtime/userdir":      layerRuntime,
 	"internal/runtime/lock":         layerRuntime,
+	"internal/runtime/processowner": layerRuntime,
 	"internal/runtime/credential":   layerRuntime,
 	"internal/runtime/artifact":     layerRuntime,
 	"internal/runtime/provider":     layerRuntime,

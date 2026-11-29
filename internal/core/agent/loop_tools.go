@@ -33,6 +33,8 @@ type operationPayload struct {
 	PlannedBefore      string        `json:"planned_before,omitempty"`
 	PlannedBeforeRef   *contract.Ref `json:"planned_before_ref,omitempty"`
 	PlannedAfter       string        `json:"planned_after,omitempty"`
+	OwnerPID           int           `json:"owner_pid,omitempty"`
+	OwnerScope         string        `json:"owner_scope,omitempty"`
 	Result             any           `json:"result,omitempty"`
 	ResultRef          *contract.Ref `json:"result_ref,omitempty"`
 	ResultStorageError string        `json:"result_storage_error,omitempty"`
@@ -316,6 +318,15 @@ func freshApprovalDecision(projection domain.RunProjection, decision Authorizati
 	return decision
 }
 
+// startedOperationPayload 只为已授权宿主命令附上负责启动与结算的进程身份。
+func (loop *Loop) startedOperationPayload(toolName string, sideEffect contract.SideEffectClass, mutationBarrier bool) operationPayload {
+	payload := operationPayload{ToolName: toolName, SideEffectClass: string(sideEffect), MutationBarrier: mutationBarrier}
+	if toolName == "exec_command" && sideEffect == contract.SideEffectProcess && loop.ProcessOwner.PID > 0 && loop.ProcessOwner.Scope != "" {
+		payload.OwnerPID, payload.OwnerScope = loop.ProcessOwner.PID, loop.ProcessOwner.Scope
+	}
+	return payload
+}
+
 // plannedOperationPayload 为已授权的工具调用构造 operation_started 载荷：
 // 标注副作用类别，apply_patch 额外携带确定性改写计划（相对路径与前后摘要），
 // 并在改写现文件前生成可回退的 before 快照引用。
@@ -324,7 +335,7 @@ func (loop *Loop) plannedOperationPayload(call ports.ToolCall) (operationPayload
 		return operationPayload{}, err
 	}
 	sideEffect := loop.Tools.SideEffect(call.Name)
-	payload := operationPayload{ToolName: call.Name, SideEffectClass: string(sideEffect), MutationBarrier: sideEffect == contract.SideEffectProcess}
+	payload := loop.startedOperationPayload(call.Name, sideEffect, sideEffect == contract.SideEffectProcess)
 	if call.Name != "apply_patch" {
 		return payload, nil
 	}

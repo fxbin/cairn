@@ -1,5 +1,5 @@
 // [INPUT]: 已回放的命令启动锚点与执行器实际建立的进程句柄通知。
-// [OUTPUT]: 同进程的操作存活投影与只读刷新信号。
+// [OUTPUT]: 操作执行中、宿主失联或未知的视图与只读刷新信号。
 // [POS]: App 的瞬态观测。Journal 结果和原对账授权保留优先级。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
@@ -12,6 +12,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/processowner"
 )
 
 // OperationLivenessState 描述已启动命令是否有匹配的进程句柄观测。
@@ -22,6 +23,8 @@ const (
 	OperationInFlight OperationLivenessState = "in_flight"
 	// OperationLivenessUnknown 表示无法核对执行主体或具体操作是否存活。
 	OperationLivenessUnknown OperationLivenessState = "unknown"
+	// OperationOwnerLost 表示已核验该操作的负责进程缺席，命令结果尚未结算。
+	OperationOwnerLost OperationLivenessState = "owner_lost"
 )
 
 // observedProcess 绑定启动锚点与 App 打开的状态目录。
@@ -34,6 +37,7 @@ type observedProcess struct {
 type operationLiveness struct {
 	mu       sync.RWMutex
 	active   map[observedProcess]struct{}
+	scope    string
 	onChange func(string, domain.RunID)
 }
 
@@ -41,6 +45,7 @@ type operationLiveness struct {
 func (service Service) WithOperationLiveness(onChange func(string, domain.RunID)) Service {
 	service.liveness = &operationLiveness{
 		active:   make(map[observedProcess]struct{}),
+		scope:    processowner.Scope(),
 		onChange: onChange,
 	}
 	return service
@@ -87,6 +92,10 @@ func (liveness *operationLiveness) stateFor(stateDir string, projection domain.R
 	liveness.mu.RUnlock()
 	if active {
 		return OperationInFlight
+	}
+	owner := projection.PendingOperation.Owner
+	if owner.Scope != "" && owner.Scope == liveness.scope && processowner.Absent(owner.PID) {
+		return OperationOwnerLost
 	}
 	return OperationLivenessUnknown
 }

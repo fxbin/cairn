@@ -486,9 +486,9 @@ function formatLocalDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-/** 仅将已确定的授权或对账停点计入需要我。 */
+/** 未决且无法确认仍在执行的操作保留人工关注入口。 */
 function runNeedsAttention(run: RunHistoryView): boolean {
-  return !run.archived && (run.waiting_approval || (run.waiting_reconcile && run.operation_liveness !== "unknown"));
+  return !run.archived && (run.waiting_approval || (run.waiting_reconcile && run.operation_liveness !== "in_flight"));
 }
 
 /**

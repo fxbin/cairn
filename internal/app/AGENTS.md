@@ -37,7 +37,8 @@ memory_evolution_test.go: 回归 EvolutionCandidate 冻结评测引用与候选�
 memory_test.go: 回归 Memory 用例捕获结构化结果并生成召回证据。记忆不决定运行终态。
 minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝；固定验证命令的环境核对是唯一显式保留的可选端口。
 minimal_kernel_test.go: 回归 MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
-operation_liveness.go: 按状态目录和 Journal 启动锚点记录同进程宿主命令存活。只读视图消费，变更发出刷新信号。
+operation_liveness.go: 按状态目录与启动锚点确认执行中。只在同一系统范围内确认执行主体缺席。变更发出只读刷新信号。
+operation_liveness_test.go: 验证范围不匹配、旧记录、启动锚点和 Journal 终态覆盖规则。
 project_instructions.go: ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 project_instructions_test.go: 回归 ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 provider_admission.go: ProviderAdmission 将确认绑定到证据与请求画像。替换决定须匹配旧链头。

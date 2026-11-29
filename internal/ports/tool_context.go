@@ -37,7 +37,7 @@ type OperationStart struct {
 // PendingProcessStart 从未结算的 exec_command 投影提取可观测锚点。
 func PendingProcessStart(projection domain.RunProjection) (OperationStart, bool) {
 	pending := projection.PendingOperation
-	if pending == nil || pending.ToolName != "exec_command" || pending.StartedEventHash == "" {
+	if projection.Terminal() || pending == nil || pending.ToolName != "exec_command" || pending.StartedEventHash == "" {
 		return OperationStart{}, false
 	}
 	return OperationStart{
