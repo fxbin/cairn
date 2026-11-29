@@ -11,7 +11,7 @@ api_files.go: 桌面文件选择、查看与受控操作入口。
 api_hooks.go: 桌面生命周期与轻量钩子偏好。
 api_provider_review.go: Provider 配置与审阅绑定入口。
 api_runs.go: Run 发起、恢复、对账和证据绑定。
-api_task.go: 查询任务目录及详情。映射宿主任务生命周期与运行分配。
+api_task.go: 映射持久任务的目录、详情、分配和只读上下文。摘要沿用 CLI 词表。
 api_workflow.go: 保存、预演和读取 App 模板修订。旧偏好只供导入。
 api_workflow_memory.go: 项目规约与记忆绑定入口。
 bridge_contract_test.go: 回归桥接调用和兼容字段。
