@@ -35,7 +35,7 @@ memory_consolidate_test.go: 回归 MemoryConsolidation 校验来源后写入派�
 memory_evolution.go: EvolutionCandidate 冻结评测引用与候选状态。试运行不改变生产默认。
 memory_evolution_test.go: 回归 EvolutionCandidate 冻结评测引用与候选状态。试运行不改变生产默认。
 memory_test.go: 回归 Memory 用例捕获结构化结果并生成召回证据。记忆不决定运行终态。
-minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
+minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝；固定验证命令的环境核对是唯一显式保留的可选端口。
 minimal_kernel_test.go: 回归 MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
 project_instructions.go: ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 project_instructions_test.go: 回归 ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
@@ -88,6 +88,7 @@ subagent_progress_test.go: 回归 SubagentProgress 投影父子进展与细节�
 subagent_resume.go: SubagentResume 重建已分派子运行。历史关联阻止重复委派。
 subagent_resume_test.go: 回归 SubagentResume 重建已分派子运行。历史关联阻止重复委派。
 subagent_review.go: SubagentReview 区分产出与独立验收来源。角色标签不能授予权限。
+verification_environment_test.go: 验证默认装配与最小预设交给 Loop 的注册表都保留固定验证命令的环境核对端口，结论原样到达。
 verification_index_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
 verifier.go: 派生隔离文件工具。冻结标准选择与结构化输出共用同一合同。
 verifier_test.go: 回归只读配置、标准选择与结构化输出失败关闭。

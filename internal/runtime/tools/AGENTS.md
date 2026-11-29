@@ -22,8 +22,9 @@ delegate_task.go: DelegateTask 提供静态工具声明。实际子运行由宿�
 delegate_task_async_test.go: 验证委派工具的显式异步参数声明。
 delegate_task_test.go: 回归 DelegateTask 提供静态工具声明。实际子运行由宿主回调启动。
 docker_sandbox.go: DockerSandboxBaseArgs 统一受限容器参数。基础沙箱与评测共用安全姿态。
-exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
+exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收；参数解析与 env_refs 展开收拢在 resolveArguments，固定验证命令启动前核对其拿到的 HOME，没有可用的主目录时不启动。
 exec_command_unix_test.go: 回归 ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
+exec_env_refs_test.go: 验证 env_refs 可不带 env 单独使用并进入命令环境，引用解析不了时按参数错误拒绝。
 exec_runner.go: ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离；宿主与原生沙箱后端为命令补上受控 HOME，显式 HOME 优先。
 exec_runner_test.go: 回归 ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离。
 exec_session.go: ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
@@ -54,7 +55,7 @@ project_instructions_local_material_test.go: 验证规约发现排除 Git 忽略
 project_instructions_test.go: 回归 ProjectInstructions 从受限来源读取并脱敏规约。快照由合同层绑定和校验。
 read_only.go: ListFiles、ReadFile 和 SearchText 共享工作区边界。输出保持有界。
 read_only_test.go: 回归 ListFiles、ReadFile 和 SearchText 共享工作区边界。输出保持有界。
-registry.go: Registry 静态注册工具并消费通用模型视图。能力投影由工具元数据声明。
+registry.go: Registry 静态注册工具并消费通用模型视图。能力投影由工具元数据声明；固定验证命令的环境核对只落到 exec_command，其余工具恒为就绪。
 registry_model_result_test.go: 验证注册工具的模型视图认领与原始回执。
 registry_test.go: 回归 Registry 静态注册工具并消费通用模型视图。能力投影由工具元数据声明。
 review_regression_test.go: 验证内容发布、模板读取和禁用标记的路径边界。
@@ -84,6 +85,7 @@ web_fetch.go: WebFetch 限制网络目标、大小和时限。网络副作用仍
 web_fetch_test.go: 回归 WebFetch 限制网络目标、大小和时限。网络副作用仍走授权链。
 web_search.go: WebSearch 使用显式受限端点查询。结果数量与响应大小均有界。
 web_search_test.go: 回归 WebSearch 使用显式受限端点查询。结果数量与响应大小均有界。
+verification_environment_test.go: 回归固定验证命令的环境核对：非空的显式 HOME 与 Docker 放行，显式空值、受控目录被释放或没有可用位置时失败关闭；普通命令的环境行为不变。
 worker_pool.go: WorkerPool 有界并发执行已规划任务。返回顺序与提交顺序一致。
 worker_pool_test.go: 回归 WorkerPool 有界并发执行已规划任务。返回顺序与提交顺序一致。
 workspace.go: Workspace 统一路径解析和观察摘要。忽略规则不缩小 verifier 视图。
