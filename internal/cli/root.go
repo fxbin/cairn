@@ -547,6 +547,8 @@ Usage:
   cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
   cairn task get <task-id> [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]
+  cairn task plan <task-id> [--expected-revision <n>] [scope flags] [--json]
+  cairn task save-plan <task-id> --task-revision <n> --plan-digest <sha256:...> [--expected-revision <n>] [scope flags] [--json]
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]
