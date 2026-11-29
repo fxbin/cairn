@@ -136,7 +136,8 @@ func OSSandboxConfinementReason(options SeatbeltOptions) SandboxConfinementReaso
 }
 
 // sandboxTempLayout 返回 bubblewrap 沙箱始终可写的固定临时根，以及沙箱自己重建、
-// 看不到宿主同名路径的临时根。
+// 看不到宿主同名路径的临时根。固定临时根的第一个必须是规范的真实路径：受控 HOME 退
+// 回到它时直接使用这个拼写。
 func sandboxTempLayout() (fixed, provided []string) {
 	return sandboxFixedTempRoots, []string{sandboxProvidedTempRoot}
 }

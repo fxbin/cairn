@@ -187,6 +187,9 @@ func TestCommandHomeBaseFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixed := []string{filepath.Join(root, "fixed-root")}
+	if err := os.Mkdir(fixed[0], 0o700); err != nil {
+		t.Fatal(err)
+	}
 	provided := []string{filepath.Join(root, "sandbox-dev")}
 	for _, test := range []struct {
 		name        string
@@ -198,10 +201,14 @@ func TestCommandHomeBaseFor(t *testing.T) {
 		description string
 	}{
 		{name: "临时目录可用", tempDir: root, workspace: workspace, fixed: fixed, want: root, description: "原样使用进程的临时目录"},
+		{name: "临时目录为空", tempDir: "", workspace: workspace, fixed: fixed, want: fixed[0], description: "没有临时目录就退回到固定临时根"},
+		{name: "临时目录解析不了且不在工作区内", tempDir: filepath.Join(root, "missing-tmp"), workspace: workspace, fixed: fixed, want: filepath.Join(root, "missing-tmp"), description: "解析失败按原样比较，不在工作区内就照常使用"},
 		{name: "临时目录在工作区之内", tempDir: nested, workspace: workspace, fixed: fixed, want: fixed[0], description: "退回到第一个固定临时根"},
 		{name: "经符号链接落工作区之内", tempDir: filepath.Join(alias, "tmp"), workspace: workspace, fixed: fixed, want: fixed[0], description: "按真实路径比较，符号链接拼写不能绕过"},
 		{name: "临时目录在沙箱自建的路径下", tempDir: filepath.Join(provided[0], "shm"), workspace: workspace, fixed: fixed, provided: provided, want: fixed[0], description: "沙箱里看不到宿主的同名路径，不用它"},
 		{name: "临时目录是相对路径", tempDir: "relative", workspace: workspace, fixed: fixed, want: fixed[0], description: "不是绝对路径就不用"},
+		{name: "固定临时根在工作区之内", tempDir: filepath.Join(provided[0], "shm"), workspace: fixed[0], fixed: fixed, provided: provided, want: "", description: "退回去的位置也不能落在工作区之内"},
+		{name: "工作区是文件系统根", tempDir: root, workspace: "/", fixed: fixed, want: "", description: "任何位置都在工作区之内，不提供"},
 		{name: "没有固定临时根", tempDir: nested, workspace: workspace, want: "", description: "本平台不提供受控 HOME"},
 		{name: "没有工作区", tempDir: nested, workspace: "", fixed: fixed, want: nested, description: "没有工作区就没有落入工作区的问题"},
 	} {
@@ -210,6 +217,49 @@ func TestCommandHomeBaseFor(t *testing.T) {
 				t.Fatalf("%s：得到 %q，期望 %q", test.description, got, test.want)
 			}
 		})
+	}
+}
+
+// TestProcessCommandHomeDoesNotReuseDirectoryInsideCallerWorkspace 验证进程级回退按
+// 选定的位置登记目录：后来者的工作区如果包含先前建目录的位置，它拿不到那个目录，
+// 而是为自己的工作区另选位置。受控 HOME 永远不能成为调用者工作区的内容。
+func TestProcessCommandHomeDoesNotReuseDirectoryInsideCallerWorkspace(t *testing.T) {
+	fixed, _ := sandboxTempLayout()
+	if len(fixed) == 0 {
+		t.Skip("当前平台没有固定的可写临时根")
+	}
+	releaseCommandHomes()
+	// 进程的临时目录在 caller 之外：第一个调用者拿到它下面的回退目录。
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	first, err := processCommandHome(t.TempDir())
+	if err != nil || first == "" || filepath.Dir(filepath.Clean(first)) != filepath.Clean(tempDir) {
+		t.Fatalf("第一个调用者没有拿到临时目录下的回退目录: %q %v", first, err)
+	}
+	// 进程的临时目录落进 caller 的工作区：caller 不能复用 first，改用固定的临时根。
+	caller := t.TempDir()
+	nested := filepath.Join(caller, "tmp")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", nested)
+	second, err := processCommandHome(caller)
+	if err != nil || second == "" || second == first || pathWithin(second, caller) {
+		t.Fatalf("后来的调用者复用了落在自己工作区之内的目录: %q（先前 %q），%v", second, first, err)
+	}
+	if parent := filepath.Dir(filepath.Clean(second)); parent != filepath.Clean(fixed[0]) {
+		t.Fatalf("回退目录 %q 不在平台固定的临时根 %q 下", second, fixed[0])
+	}
+	// 同一个位置仍然复用，不会每次调用都新建目录。
+	again, err := processCommandHome(caller)
+	if err != nil || again != second {
+		t.Fatalf("同一位置的回退目录不稳定: %q 与 %q，%v", second, again, err)
+	}
+	// 临时目录不在其工作区内的调用者，照常拿到临时目录下的位置，不受上一个调用者影响。
+	otherWorkspace := t.TempDir()
+	other, err := processCommandHome(otherWorkspace)
+	if err != nil || other == "" || pathWithin(other, otherWorkspace) || filepath.Dir(filepath.Clean(other)) != filepath.Clean(nested) {
+		t.Fatalf("其他调用者没有拿到自己工作区之外的回退目录: %q，%v", other, err)
 	}
 }
 
@@ -252,5 +302,12 @@ func TestCommandHomeIsCreatedOnFirstUseAndReleased(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(base); len(entries) != 0 {
 		t.Fatalf("释放后留下了目录: %v", entries)
+	}
+	// 没有选定位置的零值等同于不提供：不能绕过位置规则直接用系统临时目录。
+	if dir, err := (&CommandHome{}).Ensure(); dir != "" || err != nil {
+		t.Fatalf("零值的 CommandHome 绕过了位置规则: %q %v", dir, err)
+	}
+	if entries, _ := os.ReadDir(base); len(entries) != 0 {
+		t.Fatalf("零值使用后留下了目录: %v", entries)
 	}
 }

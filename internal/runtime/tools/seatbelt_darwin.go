@@ -36,7 +36,8 @@ func SeatbeltAvailable() bool {
 }
 
 // sandboxTempLayout 返回 macOS 上沙箱始终可写的固定临时根。Seatbelt 不自建任何路径，
-// 没有沙箱提供的临时根。
+// 没有沙箱提供的临时根。固定临时根的第一个必须是规范的真实路径：受控 HOME 退回到
+// 它时直接使用这个拼写。
 func sandboxTempLayout() (fixed, provided []string) {
 	return seatbeltAlwaysWritableRoots, nil
 }
