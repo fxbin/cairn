@@ -1,5 +1,5 @@
 // [INPUT]: 冻结验证计划、工作区观察与资源释放端口。
-// [OUTPUT]: 执行独立验证并记录可信证据。
+// [OUTPUT]: 派发带固定验证标记的命令并记录可信证据。
 // [POS]: 验证前先确认资源释放，执行成功与可信分开。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -1383,7 +1383,7 @@ func (loop *Loop) executeVerificationCommand(ctx context.Context, projection *do
 	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(operationPayload{ToolName: "exec_command", SideEffectClass: string(contract.SideEffectProcess), MutationBarrier: false})}); err != nil {
 		return err
 	}
-	result := redactToolResult(loop.Tools.Execute(ctx, "exec_command", command.Arguments))
+	result := redactToolResult(loop.Tools.Execute(ports.WithFixedVerificationCommand(ctx), "exec_command", command.Arguments))
 	if result.Code == contract.CodeTerminationUnconfirmed {
 		return &ports.WaitingReconcileError{RunID: input.RunID, OperationID: operationID, Reason: result.Preview}
 	}

@@ -22,7 +22,7 @@ delegate_task.go: DelegateTask 提供静态工具声明。实际子运行由宿�
 delegate_task_async_test.go: 验证委派工具的显式异步参数声明。
 delegate_task_test.go: 回归 DelegateTask 提供静态工具声明。实际子运行由宿主回调启动。
 docker_sandbox.go: DockerSandboxBaseArgs 统一受限容器参数。基础沙箱与评测共用安全姿态。
-exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收；参数解析与 env_refs 展开收拢在 resolveArguments，固定验证命令启动前核对其拿到的 HOME，没有可用的主目录时不启动。
+exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收；参数解析与 env_refs 展开收拢在 resolveArguments，固定验证核对 HOME，且拒绝继承非空 GOFLAGS。固定派发从进程环境中排除未冻结的 GOFLAGS。
 exec_command_unix_test.go: 回归 ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
 exec_env_refs_test.go: 验证 env_refs 可不带 env 单独使用并进入命令环境，引用解析不了时按参数错误拒绝。
 exec_runner.go: ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离；宿主与原生沙箱后端为命令补上受控 HOME，显式 HOME 优先。
