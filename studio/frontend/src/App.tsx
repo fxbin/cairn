@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
- * [OUTPUT]: 工作区、对话、显式工作流控制和证据导航。
+ * [OUTPUT]: 工作区、对话、显式工作流控制和证据导航。审批提交状态跨视图共享。
  * [POS]: Studio 主工作台入口。流程状态由 App 提供。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -1080,6 +1080,7 @@ export default function App() {
   const [focusedWorkflowId, setFocusedWorkflowId] = useState<string | null>(null);
   const [workflowInstances, setWorkflowInstances] = useState<WorkflowInstanceView[]>([]);
   const [workflowHistoryError, setWorkflowHistoryError] = useState("");
+  const [workflowApprovalsInFlight, setWorkflowApprovalsInFlight] = useState<WorkflowControlRequest[]>([]);
   const workflowHistoryRequest = useRef(0);
   const workflowEditTargets = useRef(new Map<string, WorkflowDefinitionItem>());
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -1387,6 +1388,7 @@ export default function App() {
       setWorkflows([]);
       setWorkflowInstances([]);
       setWorkflowHistoryError("");
+      setWorkflowApprovalsInFlight([]);
       workflowEditTargets.current.clear();
       followWorkflowId.current = null;
       autoFollowRef.current = true;
@@ -1569,6 +1571,7 @@ export default function App() {
   useEffect(() => {
     if (!workspace || (page !== "workflow" && !followWorkflowId.current && !hasLiveWorkflow)) return;
     const generation = generationRef.current;
+    if (page === "workflow") void refreshWorkflowInstances(workspace, generation);
     const timer = window.setInterval(() => void refreshWorkflowInstances(workspace, generation), 2000);
     return () => window.clearInterval(timer);
   }, [workspace, page, hasLiveWorkflow, refreshWorkflowInstances]);
@@ -2018,13 +2021,30 @@ export default function App() {
 
   const controlWorkflow = async (request: WorkflowControlRequest) => {
     const generation = generationRef.current;
+    const toolApproval = Boolean(request.operation_id) && (request.action === "approve" || request.action === "reject");
+    if (toolApproval) setWorkflowApprovalsInFlight((current) => [...current, request]);
     try {
       const result = await desktop.controlWorkflow(request);
       if (generation !== generationRef.current) return;
       if (result.error) setNotice(result.error.message);
+      const view = result.view;
+      if (toolApproval && view?.workflow_id === request.workflow_id) {
+        setWorkflowInstances((current) => current.map((instance) => (
+          instance.workflow_id === view.workflow_id &&
+          instance.pending_approval?.operation_id === request.operation_id &&
+          (instance.sequence ?? 0) <= (view.sequence ?? 0) ? view : instance
+        )));
+      }
       await Promise.all([refreshRuns(request.workspace, generation), refreshWorkflowInstances(request.workspace, generation)]);
     } catch (err) {
-      if (generation === generationRef.current) setNotice(textError(err));
+      if (generation === generationRef.current) {
+        setNotice(textError(err));
+        if (toolApproval) await refreshWorkflowInstances(request.workspace, generation);
+      }
+    } finally {
+      if (toolApproval && generation === generationRef.current) {
+        setWorkflowApprovalsInFlight((current) => current.filter((approval) => approval !== request));
+      }
     }
   };
 
@@ -2035,7 +2055,8 @@ export default function App() {
     if (instance?.sequence) {
       const pending = instance.pending_approval;
       if (pending?.run_id !== requestedRunId || pending.fingerprint !== fingerprint) {
-        setNotice("工作流审批已变化，请刷新后使用当前提议。");
+        setNotice("工作流审批已变化，请查看当前审批。");
+        void refreshWorkflowInstances(workspace, generationRef.current);
         return;
       }
       await controlWorkflow({
@@ -4947,6 +4968,7 @@ export default function App() {
                   notify={onQueueError}
                   instances={workflowInstances}
                   historyError={workflowHistoryError}
+                  approvalsInFlight={workflowApprovalsInFlight}
                   onControl={controlWorkflow}
                   focusedWorkflowId={focusedWorkflowId}
                   onConverseCreate={startConversationalWorkflowCreate}

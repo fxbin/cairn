@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前工作流尝试、Run 审批及副作用控制。
-// [OUTPUT]: 将显式审批和对账委托给已绑定 Run 的原有入口。
+// [OUTPUT]: 将精确审批和对账委托给绑定 Run。审批过期时返回稳定错误。
 // [POS]: 工作流只校验关联与操作身份，不解释工具授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -15,6 +15,12 @@ import (
 	"github.com/fxbin/cairn/internal/ports"
 )
 
+// ErrWorkflowApprovalStale 表示客户端看到的工具审批已过期或不存在。
+var ErrWorkflowApprovalStale = errors.New("workflow tool approval is stale or no longer pending")
+
+// ErrWorkflowApprovalBusy 表示实例正在处理操作，无法核验新的工具审批。
+var ErrWorkflowApprovalBusy = errors.New("workflow is already processing an operation")
+
 // decideWorkflowRunApproval 仅授予当前实例及尝试内的精确审批提议。
 func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context, snapshot *workflow.Snapshot, options WorkflowDecisionOptions, approve bool, reason string) (WorkflowOutcome, error) {
 	node, attempt, err := execution.workflowActionAttempt(snapshot, options.StepID)
@@ -28,7 +34,7 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 	pending := run.PendingApproval
 	if pending == nil || run.Phase() != "waiting_approval" || run.ID != options.RunID ||
 		pending.OperationID != options.OperationID || pending.Fingerprint != options.Fingerprint {
-		return WorkflowOutcome{}, errors.New("workflow decision does not match the current run approval")
+		return WorkflowOutcome{}, ErrWorkflowApprovalStale
 	}
 	configuration, err := workflowConfiguredNode(execution.configuration, execution.definition, node)
 	if err != nil {

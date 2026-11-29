@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 当前工作区、App 定义和实例、显式对话及控制回调。
+ * [INPUT]: 工作区、App 实例、审批提交状态和控制回调。
  * [OUTPUT]: 定义目录、运行历史和显式控制。创建与编辑从对话入口确认。
  * [POS]: studio/frontend/src/workbench 工作流导航页视图，不越权绕过对话审查与后端执行边界。
  *
@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { WorkflowInstanceView } from "../desktop/types";
+import type { WorkflowControlRequest, WorkflowInstanceView } from "../desktop/types";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
 import {
@@ -27,6 +27,7 @@ export interface WorkflowsViewProps {
   instances?: WorkflowInstanceView[];
   onControl?: WorkflowControl;
   historyError?: string;
+  approvalsInFlight?: readonly WorkflowControlRequest[];
   focusedWorkflowId?: string | null;
   onConverseCreate?: (initialPrompt?: string) => void;
   onConverseEdit?: (wf: WorkflowDefinitionItem, note?: string) => void;
@@ -84,6 +85,7 @@ export default function WorkflowsView({
   instances = [],
   onControl,
   historyError,
+  approvalsInFlight = [],
   focusedWorkflowId,
   onConverseCreate,
   onConverseEdit,
@@ -155,6 +157,9 @@ export default function WorkflowsView({
   };
 
   if (portalMode) {
+    const approvalInFlight = (instance: WorkflowInstanceView) => approvalsInFlight.some((request) => (
+      request.workflow_id === instance.workflow_id && request.operation_id === instance.pending_approval?.operation_id
+    ));
     const selected = items.find((w) => w.id === selectedId) ?? items[0];
     const selectedExecs = selected ? resolvedExecutions.get(selected.id) ?? [] : [];
     const taskInstances = instances.filter((instance) => instance.task_id);
@@ -188,28 +193,32 @@ export default function WorkflowsView({
         {taskInstances.length > 0 && (
           <section className="wb-wf-history-list" aria-label="自主任务">
             <h3>自主任务</h3>
-            {taskInstances.map((instance) => (
-              <article className="wb-wf-history-record" key={instance.workflow_id}>
-                <div className="wb-wf-history-top">
-                  <strong>{instance.definition_name || instance.task_id}</strong>
-                  <span className="wb-badge">
-                    {historyError ? "上次读取 · " : ""}{taskWorkflowStatus(instance)}
-                  </span>
-                  <span className="wb-hash-pill">{instance.task_id}</span>
-                </div>
-                {instance.finish_reason && <p>{instance.finish_reason}</p>}
-                {instance.verification && <WorkflowVerificationSummary report={instance.verification} criteria={instance.verification_criteria} onOpenRun={onOpenRun} />}
-                {onControl && !historyError && instance.task_state === "active" && (
-                  <WorkflowInstanceControls
-                    key={instance.sequence}
-                    workspace={workspace}
-                    instance={instance}
-                    onControl={onControl}
-                    onOpenRun={onOpenRun}
-                  />
-                )}
-              </article>
-            ))}
+            {taskInstances.map((instance) => {
+              const submittingApproval = approvalInFlight(instance);
+              return (
+                <article className="wb-wf-history-record" key={instance.workflow_id}>
+                  <div className="wb-wf-history-top">
+                    <strong>{instance.definition_name || instance.task_id}</strong>
+                    <span className="wb-badge">
+                      {historyError ? "上次读取 · " : ""}{submittingApproval ? "正在处理审批" : taskWorkflowStatus(instance)}
+                    </span>
+                    <span className="wb-hash-pill">{instance.task_id}</span>
+                  </div>
+                  {instance.finish_reason && <p>{instance.finish_reason}</p>}
+                  {instance.verification && <WorkflowVerificationSummary report={instance.verification} criteria={instance.verification_criteria} onOpenRun={onOpenRun} />}
+                  {onControl && !historyError && instance.task_state === "active" && (
+                    <WorkflowInstanceControls
+                      key={[instance.sequence, instance.pending_approval?.operation_id].join(":")}
+                      approvalInFlight={submittingApproval}
+                      workspace={workspace}
+                      instance={instance}
+                      onControl={onControl}
+                      onOpenRun={onOpenRun}
+                    />
+                  )}
+                </article>
+              );
+            })}
           </section>
         )}
 
@@ -412,7 +421,8 @@ export default function WorkflowsView({
                     ) : (
                       selectedExecs.map((exec) => {
                         const tone = exec.status === "completed" ? "is-ok" : exec.status === "running" ? "is-accent" : "is-warn";
-                        const label = workflowPhaseLabel(exec.status);
+                        const submittingApproval = approvalInFlight(exec.instance);
+                        const label = submittingApproval ? "正在处理审批" : workflowPhaseLabel(exec.status);
                         return (
                           <div className="wb-wf-history-record" key={exec.instance.workflow_id}>
                           <div className="wb-wf-history-row">
@@ -471,6 +481,7 @@ export default function WorkflowsView({
                                   exec.instance.pending_approval?.operation_id,
                                   exec.instance.pending_reconcile?.operation_id,
                                 ].join(":")}
+                                approvalInFlight={submittingApproval}
                                 workspace={workspace}
                                 instance={exec.instance}
                                 onControl={onControl}

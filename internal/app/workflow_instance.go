@@ -1,6 +1,7 @@
 // [INPUT]: 依赖版本化定义、工作流 SQLite 与既有 Run 应用入口。
 // [OUTPUT]: 提供普通实例创建、任务实例追加、人工门决策与实例推进锁。
 // [POS]: 普通实例读取保存的修订。任务实例使用任务先行持久化的身份。
+// 过期工具审批和实例锁冲突保留可识别原因。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件装配版本化工作流实例。
@@ -208,18 +209,29 @@ func (service Service) RejectStep(ctx context.Context, options WorkflowDecisionO
 	return service.decideWorkflowGate(ctx, options, workflow.GateRejected)
 }
 
-// decideWorkflowGate 重验期望链头、当前步骤及产物后，以一个事件绑定人工决定。
+// decideWorkflowGate 重验期望链头、当前步骤及产物后绑定人工决定。
+// 过期或因实例正在处理而无法提交的工具审批返回明确的拒绝原因。
 func (service Service) decideWorkflowGate(ctx context.Context, options WorkflowDecisionOptions, decision string) (WorkflowOutcome, error) {
 	reason, err := validWorkflowReason(options.Reason)
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
+	toolApproval := options.OperationID != ""
 	execution, snapshot, release, err := service.openWorkflowMutation(ctx, options.Scope, options.WorkflowID, options.OnEvent)
 	if err != nil {
+		switch {
+		case toolApproval && errors.Is(err, lock.ErrHeld):
+			err = fmt.Errorf("%w: %w", ErrWorkflowApprovalBusy, err)
+		case toolApproval && errors.Is(err, ErrWorkflowFinished):
+			err = fmt.Errorf("%w: %w", ErrWorkflowApprovalStale, err)
+		}
 		return WorkflowOutcome{}, err
 	}
 	defer release()
 	if snapshot.LastSeq != options.Sequence {
+		if toolApproval {
+			return WorkflowOutcome{}, fmt.Errorf("%w: %w", ErrWorkflowApprovalStale, workflow.ErrConflict)
+		}
 		return WorkflowOutcome{}, workflow.ErrConflict
 	}
 	if snapshot.Paused {
@@ -227,12 +239,18 @@ func (service Service) decideWorkflowGate(ctx context.Context, options WorkflowD
 	}
 	index := snapshot.ResumeIndex
 	if index < 0 || index >= len(snapshot.Steps) || snapshot.Steps[index].ID != options.StepID {
+		if toolApproval {
+			return WorkflowOutcome{}, ErrWorkflowApprovalStale
+		}
 		return WorkflowOutcome{}, errors.New("workflow decision requires the current step")
 	}
 	if snapshot.Specs[index].Kind != workflow.StepKindAccept {
 		return execution.decideWorkflowRunApproval(ctx, snapshot, options, decision == workflow.GateApproved, reason)
 	}
-	if snapshot.Steps[index].State != workflow.StepPending || options.RunID != "" || options.OperationID != "" || options.Fingerprint != "" {
+	if toolApproval {
+		return WorkflowOutcome{}, ErrWorkflowApprovalStale
+	}
+	if snapshot.Steps[index].State != workflow.StepPending || options.RunID != "" || options.Fingerprint != "" {
 		return WorkflowOutcome{}, errors.New("workflow is not waiting for this human decision")
 	}
 	dependencies, err := snapshot.Dependencies(index)
