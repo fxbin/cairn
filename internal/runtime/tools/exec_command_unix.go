@@ -171,7 +171,7 @@ func (tool ExecCommand) verificationEnvironmentReady(raw json.RawMessage) error 
 		return nil
 	}
 	if tool.verificationInheritsGoFlags(arguments.Env) {
-		return &ports.VerificationEnvironmentError{Reason: "fixed verification cannot inherit GOFLAGS; unset it or pin the verification command arguments or env"}
+		return &ports.VerificationEnvironmentError{Reason: "fixed verification cannot inherit GOFLAGS; unset it or set GOFLAGS explicitly in the frozen verification environment"}
 	}
 	environment, err := commandEnvironment(ExecRunRequest{Arguments: arguments, Workspace: tool.Workspace, EnvAllow: tool.EnvAllow, Home: tool.Home})
 	if err != nil {
