@@ -21,11 +21,11 @@ contract_aliases.go: ContractAlias 暴露既有纯数据合同。参数校验归
 delegate_task.go: DelegateTask 提供静态工具声明。实际子运行由宿主回调启动。
 delegate_task_async_test.go: 验证委派工具的显式异步参数声明。
 delegate_task_test.go: 回归 DelegateTask 提供静态工具声明。实际子运行由宿主回调启动。
-docker_sandbox.go: DockerSandboxBaseArgs 统一受限容器参数。基础沙箱与评测共用安全姿态。
+docker_sandbox.go: 工具与评测共用 Docker 隔离参数。只读诊断使用递归只读工作区挂载。
 exec_command_unix.go: ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收；参数解析与 env_refs 展开收拢在 resolveArguments，固定验证核对 HOME，且拒绝继承非空 GOFLAGS。固定派发从进程环境中排除未冻结的 GOFLAGS。
 exec_command_unix_test.go: 回归 ExecCommand 只接收 argv 并限制环境、输出和时限。取消须确认执行边界回收。
 exec_env_refs_test.go: 验证 env_refs 可不带 env 单独使用并进入命令环境，引用解析不了时按参数错误拒绝。
-exec_runner.go: ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离；宿主与原生沙箱后端为命令补上受控 HOME，显式 HOME 优先。
+exec_runner.go: 普通命令与诊断共用 host、原生沙箱或 Docker。诊断需要可用 HOME，并从有界合并输出生成结果。
 exec_runner_test.go: 回归 ExecRunner 选择 host、Seatbelt 或 Docker 边界。失败不回退弱隔离。
 exec_session.go: ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
 exec_session_test.go: 回归 ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
@@ -33,17 +33,17 @@ exec_workspace_boundary_test.go: 验证进程只能写入工作区与合法临�
 git_read.go: GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
 git_read_test.go: 回归 GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
 git_write.go: GitCommit 只暂存明确路径并创建提交。不接受任意 Git 命令。
-lsp_diagnostics.go: LspDiagnostics 选择已有语言诊断器。缺少诊断器时失败关闭。
+lsp_diagnostics.go: 在只读沙箱调用已有诊断器。异常退出且没有可定位诊断时返回失败。
 mcp_process_unix.go: MCPProcess 复用受控双向 stdio 和沙箱。关闭须确认进程与容器退出。
 model_search.go: ModelSearch 本地筛选模型目录并限制结果数。不发网络请求。
 model_search_test.go: 回归 ModelSearch 本地筛选模型目录并限制结果数。不发网络请求。
 observation_parallel_test.go: 验证并行观察摘要稳定且覆盖工具忽略文件。
 ossandbox_darwin.go: OSSandbox 在 macOS 使用 Seatbelt。写范围由宿主策略收窄；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码。
 ossandbox_errors.go: OSSandbox 错误标记缺少原生隔离能力。调用方据此失败关闭。
-ossandbox_linux.go: OSSandbox 在 Linux 使用 bubblewrap。宿主只读，临时根与工作区有界可写，保留路径下的临时根拒绝；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码；sandboxTempLayout 返回固定临时根与沙箱自建的 /dev。
+ossandbox_linux.go: OSSandbox 在 Linux 使用 bubblewrap。只读诊断将工作区及原路径都只读挂载；OSSandboxConfinementReason 只做推导，供诊断提前给出规则无法生成的原因码；sandboxTempLayout 返回固定临时根与沙箱自建的 /dev。
 ossandbox_linux_test.go: 回归 OSSandbox 在 Linux 使用 bubblewrap。宿主只读，临时根与工作区有界可写。
 ossandbox_other.go: OSSandbox 在不支持的平台拒绝宿主约束请求。不伪造隔离，也没有固定临时根。
-ossandbox_types.go: SeatbeltOptions 表达原生沙箱的写档位。数据合同不执行进程。
+ossandbox_types.go: SeatbeltOptions 绑定写档位、只读工作区约束和已校验相对目录。
 package_store.go: PackageStore 校验清单与资源摘要后原子安装。不执行内容包脚本。
 package_store_test.go: 回归 PackageStore 校验清单与资源摘要后原子安装。不执行内容包脚本。
 package_sync.go: PackageSync 通过根句柄有界遍历临时包。目录由深到浅同步后发布。
@@ -59,7 +59,7 @@ registry.go: Registry 静态注册工具并消费通用模型视图。能力投�
 registry_model_result_test.go: 验证注册工具的模型视图认领与原始回执。
 registry_test.go: 回归 Registry 静态注册工具并消费通用模型视图。能力投影由工具元数据声明。
 review_regression_test.go: 验证内容发布、模板读取和禁用标记的路径边界。
-run_tests.go: RunTests 通过受控执行器运行测试 argv。结果汇总保持结构化。
+run_tests.go: 经执行审批后复用已装配的执行器。保留测试退出码与结构化计数。
 run_tests_diagnostics_test.go: 验证测试输出和语言诊断的结构化解析。
 sandbox_confinement.go: 给沙箱规则无法生成的失败关闭错误附上稳定原因码。错误文本原样给命令结果，原因码不含路径，供只读诊断使用。
 sandbox_confinement_test.go: 验证规则无法生成的错误带原因码，只读推导与真实启动同源。
@@ -67,7 +67,7 @@ sandbox_temp.go: 决定沙箱始终可写的临时根。固定系统临时根加
 sandbox_temp_exec_test.go: 验证真实 OS 沙箱下自定义临时目录可写，过宽或只读档下覆盖工作区时启动前失败。
 sandbox_temp_profile_test.go: 验证写范围只多出当前临时目录，过宽时 profile 生成失败。
 sandbox_temp_test.go: 验证可写临时根的追加、保持与失败关闭规则。
-seatbelt_darwin.go: SeatbeltProfile 生成默认拒绝写的原生规则。临时根含当前进程的临时目录，网络与写权限由策略决定；sandboxTempLayout 返回 macOS 的固定临时根。
+seatbelt_darwin.go: SeatbeltProfile 生成默认拒绝写的原生规则。只读诊断从临时写入范围排除工作区；sandboxTempLayout 返回 macOS 的固定临时根。
 seatbelt_darwin_test.go: 回归 SeatbeltProfile 生成默认拒绝写的原生规则。网络与写权限由策略决定。
 seatbelt_other.go: Seatbelt 在非 macOS 返回不支持。不提供伪隔离实现。
 seatbelt_profile_temp_test.go: 验证临时目录的符号链接与规范路径写规则。
