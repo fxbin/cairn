@@ -19,7 +19,7 @@ bridge_event_test.go: 回归跨运行事件路由与隔离。
 desktop_test.go: 回归桌面绑定、状态和权限。
 display_test.go: 回归终态、时间和内容展示投影。
 doc.go: 桌面包的信任与依赖边界。
-errors.go: 将 App 和端口异常映射为稳定错误码。
+errors.go: 将 App 和端口异常映射为稳定错误码。区分过期审批与实例占用。
 file_tree_bfs_test.go: 回归文件树遍历边界。
 files.go: 工作区文件视图、编辑与 Diff 操作。
 helpers.go: 配置装载、作用域和审批请求映射。

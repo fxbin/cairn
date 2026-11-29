@@ -1,5 +1,5 @@
 /**
- * [INPUT]: App 实例、活动审批、对账与返工投影。
+ * [INPUT]: App 实例、审批提交状态、对账与返工投影。
  * [OUTPUT]: 从显式用户输入提交实例控制请求。
  * [POS]: 工作流目录使用同一请求和权威状态，界面不执行步骤。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,11 +16,13 @@ export function WorkflowInstanceControls({
   instance,
   onControl,
   onOpenRun,
+  approvalInFlight = false,
 }: {
   workspace: string;
   instance: WorkflowInstanceView;
   onControl: WorkflowControl;
   onOpenRun?: (runID: string) => void;
+  approvalInFlight?: boolean;
 }) {
   const [reason, setReason] = useState("");
   const [target, setTarget] = useState("");
@@ -34,7 +36,7 @@ export function WorkflowInstanceControls({
   const canDecide = gate || (!instance.paused && Boolean(approval));
   const retryTargets = instance.retry_targets ?? [];
   const retryTarget = retryTargets.includes(target) ? target : retryTargets[0];
-  const canControl = Boolean(instance.sequence && !instance.finished && node && instance.phase !== "binding_unconfirmed");
+  const canControl = Boolean(!approvalInFlight && instance.sequence && !instance.finished && node && instance.phase !== "binding_unconfirmed");
 
   const submit = async (action: WorkflowAction) => {
     if (!instance.sequence || busy || !canControl || (action !== "advance" && !reason.trim())) return;

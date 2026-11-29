@@ -123,10 +123,10 @@ user_directory_test.go: 验证用户根 OAuth 存储、权限与按身份退出�
 workflow_definition.go: 校验宿主草案并冻结制品。查询验证修订与工作区归属。
 workflow_exec.go: 工作流写入前校验钩子。执行、恢复与人工验收分别持久化。
 workflow_exec_test.go: 回归 WorkflowExecution 持久化执行、验证和人工验收步骤。恢复遵循已有步骤事实。
-workflow_instance.go: 装配不可变定义实例。实例锁内校验版本、配置和人工门决定。
+workflow_instance.go: 装配不可变定义实例。实例锁内核对人工决定。区分过期工具审批与实例锁冲突。
 workflow_instance_run.go: 在既有 Run 锁内绑定 Agent、Script 和 Verify 尝试。按 Journal 核验并输出制品。
 workflow_control.go: 按实例链头追加暂停、继续、取消及有界返工授权。
-workflow_operation.go: 复用已绑定 Run 的指纹审批和对账。版本漂移保留原审批。
+workflow_operation.go: 复用绑定 Run 的指纹审批和对账。身份过期直接拒绝。验证目标漂移保留待决审批。
 workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
 workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告。

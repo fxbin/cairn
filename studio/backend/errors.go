@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 App 用例错误与端口审批错误。
-// [OUTPUT]: 提供稳定前端错误体，不附带内部状态。
+// [OUTPUT]: 提供稳定前端错误体。明确区分过期审批与实例正在处理。
 // [POS]: GUI 错误分类为展示与动作回执服务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -35,6 +35,9 @@ const (
 	CodeProvider            = "provider"
 	CodeBudget              = "budget"
 	CodeInternal            = "internal"
+
+	CodeWorkflowApprovalStale = "workflow_approval_stale"
+	CodeWorkflowApprovalBusy  = "workflow_approval_busy"
 )
 
 // MapError 将任意错误转换为可序列化 ErrorBody；未知错误收敛为 internal。
@@ -86,6 +89,10 @@ func MapError(err error) ErrorBody {
 		return ErrorBody{Code: CodeCancelled, Message: "运行已取消"}
 	case errors.Is(err, app.ErrWorkflowRunControlled):
 		return ErrorBody{Code: CodeWorkflowControl, Message: "请在对应工作流的实例历史中审批、对账或终止"}
+	case errors.Is(err, app.ErrWorkflowApprovalStale):
+		return ErrorBody{Code: CodeWorkflowApprovalStale, Message: "工作流审批已过期或不存在，请查看当前审批"}
+	case errors.Is(err, app.ErrWorkflowApprovalBusy):
+		return ErrorBody{Code: CodeWorkflowApprovalBusy, Message: "工作流正在处理操作，请等待当前状态更新"}
 	case errors.Is(err, app.ErrWorkflowDefinitionConflict), errors.Is(err, app.ErrTaskConflict):
 		return ErrorBody{Code: CodeConflict, Message: "状态已更新，请重新加载后提交"}
 	case errors.Is(err, app.ErrWorkflowDisabled), errors.Is(err, app.ErrTaskDisabled):
