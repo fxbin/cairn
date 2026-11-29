@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -114,60 +115,72 @@ func (tool LspDiagnostics) Execute(ctx context.Context, raw json.RawMessage) con
 	default:
 		return contract.ToolFailure("invalid_arguments", "engine must be auto|gopls|go_vet|tsc")
 	}
-	info, err := os.Stat(target)
-	targetIsDir := err == nil && info.IsDir()
-	if docker {
+	project := target
+	relativeProject := relative
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		project = filepath.Dir(target)
+		relativeProject = filepath.Dir(relative)
+	}
+	if docker || runtime.GOOS == "linux" {
+		// Docker 和 bubblewrap 将工作区绑定到 /workspace。同名宿主路径可能被覆盖。
 		target = "./" + filepath.ToSlash(relative)
+		project = "./" + filepath.ToSlash(relativeProject)
 	}
 	result := contract.ToolFailure("diagnostics_unavailable", "no diagnostic engine available (gopls/go/tsc)")
 	for _, picked := range engines {
-		argv, err := planDiagnostics(picked, target, targetIsDir, docker)
+		attempts, err := planDiagnostics(picked, target, project, docker)
 		if err != nil {
 			result = contract.ToolFailure("diagnostics_unavailable", err.Error())
 			continue
 		}
-		result = command.executeArgv(ctx, ExecArguments{
-			Argv: argv, TimeoutMS: int(diagnosticsTimeout.Milliseconds()), MaxOutputBytes: diagnosticsMaxOutput,
-		}, execRunOptions{
-			requireHome: true, workspaceReadOnly: true,
-			format: func(data execCommandOutput, code string, outputBytes int64) contract.ToolResult {
-				return formatDiagnostics(picked, args.Path, data, code, outputBytes)
-			},
-		})
-		switch result.Code {
-		case "sandbox_unavailable":
-			return contract.ToolFailure("diagnostics_unavailable", result.Preview)
-		case contract.CodeTerminationUnconfirmed:
-			// 只读沙箱没有可提交对账的副作用。报告未确认终止并关闭工具回执。
-			return contract.ToolFailure("diagnostics_failed", result.Preview)
-		}
-		if result.Code != "diagnostics_unavailable" {
-			break
+		for _, argv := range attempts {
+			result = command.executeArgv(ctx, ExecArguments{
+				Argv: argv, TimeoutMS: int(diagnosticsTimeout.Milliseconds()), MaxOutputBytes: diagnosticsMaxOutput,
+			}, execRunOptions{
+				requireHome: true, workspaceReadOnly: true,
+				format: func(data execCommandOutput, code string, outputBytes int64) contract.ToolResult {
+					return formatDiagnostics(picked, args.Path, data, code, outputBytes)
+				},
+			})
+			switch result.Code {
+			case "sandbox_unavailable":
+				return contract.ToolFailure("diagnostics_unavailable", result.Preview)
+			case contract.CodeTerminationUnconfirmed:
+				// 只读沙箱没有可提交对账的副作用。报告未确认终止并关闭工具回执。
+				return contract.ToolFailure("diagnostics_failed", result.Preview)
+			case "diagnostics_unavailable":
+				continue
+			default:
+				return result
+			}
 		}
 	}
 	return result
 }
 
-// planDiagnostics 只选择既有诊断器。容器内用镜像的 PATH，不解析宿主机工具路径。
-func planDiagnostics(engine, target string, targetIsDir, docker bool) ([]string, error) {
+// planDiagnostics 只选择既有诊断器。容器内仅在可执行文件缺失时换用另一个候选。
+func planDiagnostics(engine, target, project string, docker bool) ([][]string, error) {
 	switch engine {
 	case "gopls":
 		binary, err := diagnosticsBinary("gopls", docker)
-		return []string{binary, "check", target}, err
+		return [][]string{{binary, "check", target}}, err
 	case "go_vet":
 		binary, err := diagnosticsBinary("go", docker)
-		return []string{binary, "vet", "./..."}, err
+		return [][]string{{binary, "vet", "./..."}}, err
 	case "tsc":
-		if !targetIsDir {
-			target = filepath.Dir(target)
+		flags := []string{"--noEmit", "--pretty", "false", "-p", project}
+		if docker {
+			return [][]string{
+				append([]string{"npx", "--no-install", "tsc"}, flags...),
+				append([]string{"tsc"}, flags...),
+			}, nil
 		}
-		flags := []string{"--noEmit", "--pretty", "false", "-p", target}
-		binary, err := diagnosticsBinary("npx", docker)
+		binary, err := diagnosticsBinary("npx", false)
 		if err == nil {
-			return append([]string{binary, "--no-install", "tsc"}, flags...), nil
+			return [][]string{append([]string{binary, "--no-install", "tsc"}, flags...)}, nil
 		}
-		binary, err = diagnosticsBinary("tsc", docker)
-		return append([]string{binary}, flags...), err
+		binary, err = diagnosticsBinary("tsc", false)
+		return [][]string{append([]string{binary}, flags...)}, err
 	default:
 		return nil, errors.New("invalid diagnostic engine")
 	}
