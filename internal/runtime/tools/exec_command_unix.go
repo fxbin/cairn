@@ -137,6 +137,39 @@ func (tool ExecCommand) resolveArguments(raw json.RawMessage) (ExecArguments, er
 	return arguments, nil
 }
 
+// verificationEnvironmentReady 在固定验证命令启动前核对该命令将拿到的环境：验证不能
+// 在已知可能给出错误结论的环境里静默执行。Docker 后端的命令在容器里自带 HOME；白名单
+// 继承、命令里设置或经 env_refs 引用的 HOME 原样生效，但取值为空等于没有主目录，
+// 命令会按无 HOME 运行。其余情况命令必须拿到受控 HOME，提供不了就返回错误。参数
+// 不合法时交由执行阶段按原有方式报告。普通命令不经过这里，行为不变。
+func (tool ExecCommand) verificationEnvironmentReady(raw json.RawMessage) error {
+	arguments, err := tool.resolveArguments(raw)
+	if err != nil {
+		return nil
+	}
+	if tool.executionBackend() == ExecBackendDocker {
+		return nil
+	}
+	environment, err := commandEnvironment(ExecRunRequest{Arguments: arguments, Workspace: tool.Workspace, EnvAllow: tool.EnvAllow, Home: tool.Home})
+	if err != nil {
+		return &ports.VerificationEnvironmentError{Reason: err.Error()}
+	}
+	present := false
+	for _, entry := range environment {
+		if value, ok := strings.CutPrefix(entry, commandHomeEnv+"="); ok {
+			present = true
+			if value != "" {
+				return nil
+			}
+		}
+	}
+	reason := "no controlled HOME is available for this command; allow HOME explicitly or use a temp directory outside the workspace"
+	if present {
+		reason = "HOME is set to an empty value, which commands treat as having no home directory"
+	}
+	return &ports.VerificationEnvironmentError{Reason: reason}
+}
+
 // executionBackend 将零值工具保持为兼容的宿主机后端；实际配置必须在装配层严格校验。
 func (tool ExecCommand) executionBackend() ExecBackend {
 	if tool.Backend == "" {

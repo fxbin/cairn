@@ -3,6 +3,9 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/core/agent"
 	"github.com/fxbin/cairn/internal/runtime/tools"
@@ -12,6 +15,19 @@ import (
 // 方法被 Loop 的可选能力识别；所有执行仍交给同一静态注册表。
 type minimalToolRegistry struct {
 	agent.ToolRegistry
+}
+
+// VerificationEnvironmentReady 是最小工具面唯一显式保留的可选端口：固定验证命令的环境
+// 核对关系到验证结论是否可信，不随其它可选能力一起隐藏。被包装的注册表没有实现该
+// 端口时不做额外核对，与内核的默认行为一致。
+func (registry minimalToolRegistry) VerificationEnvironmentReady(ctx context.Context, name string, arguments json.RawMessage) error {
+	guard, ok := registry.ToolRegistry.(interface {
+		VerificationEnvironmentReady(context.Context, string, json.RawMessage) error
+	})
+	if !ok {
+		return nil
+	}
+	return guard.VerificationEnvironmentReady(ctx, name, arguments)
 }
 
 // minimalTools 构造基础读、文件名检索、内容检索、确定性补丁与 argv 命令工具；
