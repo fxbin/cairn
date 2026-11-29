@@ -1,6 +1,7 @@
 // [INPUT]: 依赖任务分配存储、普通 Run 创建入口与 Journal 只读投影。
 // [OUTPUT]: 提供幂等任务分配、关联工作流、执行历史及证据引用。
 // [POS]: 在 Run 的排他锁内先提交任务绑定，再允许写 Run 创建事实。
+// 已核对绑定的 Run 证据投影由任务详情与 Task Context 共用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接任务分配与既有 Run 生命周期。
@@ -305,33 +306,38 @@ func projectTaskAssignment(ctx context.Context, journal ports.Journal, assignmen
 		events[0].EventID != assignment.CreationEventID {
 		return view, fmt.Errorf("%w: task run %s binding mismatch", ErrStateCorrupt, assignment.RunID)
 	}
+	return projectTaskAssignmentRun(view, run, events, stateDir, hash, definition)
+}
+
+// projectTaskAssignmentRun 从已核对绑定的 Run 和同一组事件读取验证结果与验收证据。
+func projectTaskAssignmentRun(view TaskAssignmentView, run domain.RunProjection, events []domain.Event, stateDir, hash string, definition task.Definition) (TaskAssignmentView, error) {
 	if err := checkRunArtifactReferences(events, stateDir, hash); err != nil {
-		return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, err)
+		return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, run.ID, err)
 	}
 	result, err := runResultFromEvents(events, run, stateDir, hash)
 	if err != nil {
-		return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, err)
+		return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, run.ID, err)
 	}
 	view.Phase, view.State, view.Verification = run.Phase(), run.State, result.Evidence
 	if seq := result.Evidence.VerificationSeq; seq > 0 {
 		if seq > uint64(len(events)) || events[seq-1].Type != domain.EventVerificationFinished {
-			return view, fmt.Errorf("%w: task run %s invalid verification anchor", ErrStateCorrupt, assignment.RunID)
+			return view, fmt.Errorf("%w: task run %s invalid verification anchor", ErrStateCorrupt, run.ID)
 		}
-		view.Evidence = &task.Evidence{RunID: assignment.RunID, Sequence: seq, EventHash: events[seq-1].EventHash}
+		view.Evidence = &task.Evidence{RunID: run.ID, Sequence: seq, EventHash: events[seq-1].EventHash}
 		acceptance, hasAcceptance, err := definition.Contract()
 		if err != nil {
-			return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, err)
+			return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, run.ID, err)
 		}
 		if hasAcceptance {
 			evidence, err := acceptanceEvidenceFromRun(events, seq, stateDir, hash, acceptance)
 			if err != nil {
-				return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, err)
+				return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, run.ID, err)
 			}
 			if evidence != nil {
 				view.Acceptance = evidence
 				evaluation, evalErr := evaluationFromEvidence(acceptance, evidence)
 				if evalErr != nil {
-					return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, evalErr)
+					return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, run.ID, evalErr)
 				}
 				view.Evaluation = &evaluation
 				view.Evidence.AcceptanceDigest = acceptance.Digest
