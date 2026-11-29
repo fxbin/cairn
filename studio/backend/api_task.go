@@ -42,6 +42,12 @@ type TaskGetRequest struct {
 	TaskID    string `json:"task_id"`
 }
 
+// TaskContextResponse 返回权威只读投影与 CLI 共用的有界摘要。
+type TaskContextResponse struct {
+	Context contract.TaskContextV1 `json:"context"`
+	Summary string                 `json:"summary"`
+}
+
 // TaskControlRequest 按客户端观察的修订提交一个显式动作。
 type TaskControlRequest struct {
 	Workspace     string   `json:"workspace"`
@@ -96,6 +102,22 @@ func (api *API) GetTask(ctx context.Context, request TaskGetRequest) (app.TaskVi
 		return app.TaskView{}, err
 	}
 	return api.service.GetTask(ctx, app.TaskScope(scope), app.TaskID(request.TaskID))
+}
+
+// TaskContext 按任务标识读取权威投影。
+func (api *API) TaskContext(ctx context.Context, request TaskGetRequest) (TaskContextResponse, error) {
+	if strings.TrimSpace(request.TaskID) == "" {
+		return TaskContextResponse{}, errInvalid("task_id is required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return TaskContextResponse{}, err
+	}
+	view, err := api.service.TaskContext(ctx, app.TaskScope(scope), app.TaskID(request.TaskID))
+	if err != nil {
+		return TaskContextResponse{}, err
+	}
+	return TaskContextResponse{Context: view, Summary: contract.RenderTaskHandoff(view)}, nil
 }
 
 // ControlTask 将显式修改或执行分配交给 App。

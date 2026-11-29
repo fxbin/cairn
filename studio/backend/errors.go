@@ -100,7 +100,7 @@ func MapError(err error) ErrorBody {
 		return ErrorBody{Code: CodeConflict, Message: "状态已更新，请重新加载后提交"}
 	case errors.Is(err, app.ErrWorkflowDisabled), errors.Is(err, app.ErrTaskDisabled):
 		return ErrorBody{Code: CodeUnavailable, Message: "当前配置未启用对应能力"}
-	case errors.Is(err, os.ErrNotExist), errors.Is(err, app.ErrWorkflowNotFound), errors.Is(err, app.ErrWorkflowDefinitionNotFound):
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, app.ErrWorkflowNotFound), errors.Is(err, app.ErrWorkflowDefinitionNotFound), errors.Is(err, app.ErrTaskNotFound):
 		return ErrorBody{Code: CodeNotFound, Message: "未找到请求的资源"}
 	}
 	return ErrorBody{Code: CodeInternal, Message: "内部错误，请通过诊断面板查看详细信息"}
