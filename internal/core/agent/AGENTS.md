@@ -54,7 +54,7 @@ loop_snapshot_test.go: 验证补丁 before 快照完整且可供回退。
 loop_terminal.go: RunTerminal 记录取消、预算耗尽和失败。外部清理先于终态；验证环境不可用带独立失败分类。
 loop_test.go: 回归 Loop 串行推进模型、工具和 Journal。终态与可信验证证据分别记录。
 loop_tools.go: ToolOperation 保持提议、策略、审批与 started 顺序。结果双落盘后通知观察器。
-loop_verification.go: Verification 执行冻结命令并校验工作区观察。成功执行不自动等于可信验收；固定命令启动前经注册表的可选端口核对执行环境，不可用时不写 operation_started。
+loop_verification.go: Verification 执行冻结命令并校验工作区观察。成功执行不自动等于可信验收；经注册表核对固定命令环境。不合格时不写 operation_started。启动时将固定验证标记传给 Runtime。
 loop_verification_recovery_test.go: 验证验证命令各中断点的恢复与工作区漂移拒绝。
 lifecycle_contract_test.go: 验证通用资源释放及缺失参与者和授权执行端口的阻断。
 lifecycle.go: LifecycleParticipant 提供固定释放提议。Core 保留审计与待对账链。
