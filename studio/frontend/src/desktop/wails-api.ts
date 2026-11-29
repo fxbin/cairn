@@ -42,6 +42,11 @@ import type {
   WorkflowRunAck,
   WorkflowInstanceView,
   TaskContextReadRequest,
+  TaskControlRequest,
+  TaskControlResult,
+  TaskDetail,
+  TaskListPage,
+  TaskListRequest,
   TaskContextResponse,
   WorkflowControlRequest,
   WorkflowControlResult,
@@ -93,6 +98,9 @@ interface DesktopBindings {
   RunWorkflow(workspace: string, workflowID: string, dryRun: boolean): Promise<WorkflowRunAck>;
   StartWorkflowInstance(request: WorkflowStartRequest): Promise<WorkflowRunAck>;
   ListWorkflowInstances(request: WorkspaceRequest): Promise<WorkflowInstanceView[]>;
+  ListTasks(request: TaskListRequest): Promise<TaskListPage>;
+  GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;
+  ControlTask(request: TaskControlRequest): Promise<TaskControlResult>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
   ControlWorkflow(request: WorkflowControlRequest): Promise<WorkflowControlResult>;
   ListMemories(request: WorkspaceRequest): Promise<Array<{ id: string; kind: string; run_id?: string; outcome: string; status: string; trusted_verification: boolean; created_at?: string }>>;

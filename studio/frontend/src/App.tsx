@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
- * [OUTPUT]: 工作区、对话、显式工作流控制和证据导航。审批提交状态跨视图共享。
+ * [OUTPUT]: 工作区、Task Center、对话、工作流控制和证据导航。审批提交状态跨视图共享。
  * [POS]: Studio 主工作台入口。流程状态由 App 提供。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -40,6 +40,7 @@ import SidecarWorkbench, {
   type SidecarTabKind,
 } from "./workbench/SidecarWorkbench";
 import WorkflowsView from "./workbench/WorkflowsView";
+import TaskCenter from "./workbench/TaskCenter";
 import { WorkflowInstanceControls } from "./workbench/WorkflowInstanceControls";
 import {
   WorkflowBlueprintCard,
@@ -98,7 +99,7 @@ import type {
 } from "./desktop/types";
 
 type Panel = "closed" | SidecarTabKind;
-type Page = "home" | "workflow" | "settings";
+type Page = "home" | "tasks" | "workflow" | "settings";
 type HeroPopover = "none" | "workspace" | "model";
 type ActivityTab = "heatmap" | "overview";
 type OpenLocationItem = {
@@ -1583,9 +1584,10 @@ export default function App() {
 
   const hasLiveWorkflow = workflowInstances.some((item) => !item.finished);
   useEffect(() => {
-    if (!workspace || (page !== "workflow" && !followWorkflowId.current && !hasLiveWorkflow)) return;
+    const workflowPage = page === "workflow" || page === "tasks";
+    if (!workspace || (!workflowPage && !followWorkflowId.current && !hasLiveWorkflow)) return;
     const generation = generationRef.current;
-    if (page === "workflow") void refreshWorkflowInstances(workspace, generation);
+    if (workflowPage) void refreshWorkflowInstances(workspace, generation);
     const timer = window.setInterval(() => void refreshWorkflowInstances(workspace, generation), 2000);
     return () => window.clearInterval(timer);
   }, [workspace, page, hasLiveWorkflow, refreshWorkflowInstances]);
@@ -4224,6 +4226,21 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={page === "tasks" ? "active" : ""}
+            onClick={() => {
+              setPage("tasks");
+              setPanel("closed");
+              closeSmallNav();
+            }}
+          >
+            <svg className="wb-nav-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="3" y="2.5" width="10" height="11" rx="1.2" />
+              <path d="M5 6h6M5 9h6" />
+            </svg>
+            <span>任务中心</span>
+          </button>
+          <button
+            type="button"
             className={page === "workflow" ? "active" : ""}
             onClick={() => void openWorkflow()}
           >
@@ -4392,9 +4409,9 @@ export default function App() {
                   </span>
                 )}
               </span>
-              {(runId || page === "workflow") && <span className="wb-divider">/</span>}
+              {(runId || page === "workflow" || page === "tasks") && <span className="wb-divider">/</span>}
               <strong>
-                {page === "workflow"
+                {page === "tasks" ? "任务中心" : page === "workflow"
                   ? "工作流"
                   : runId
                     ? selected?.title || "当前会话"
@@ -4970,6 +4987,31 @@ export default function App() {
                 <div className="wb-session-composer">{compose}</div>
               </div>
             ))}
+          {page === "tasks" && (
+            <section className="wb-content-page">
+              <div className="wb-page-head"><h1>任务中心</h1></div>
+              {workspace ? (
+                <TaskCenter
+                  key={workspace}
+                  workspace={workspace}
+                  runs={runs}
+                  instances={workflowInstances}
+                  historyError={workflowHistoryError}
+                  approvalsInFlight={workflowApprovalsInFlight}
+                  onControlWorkflow={controlWorkflow}
+                  onOpenRun={(targetRunId) => {
+                    followWorkflowId.current = null;
+                    selectRun(targetRunId);
+                  }}
+                  onOpenEvidence={(targetRunId) => {
+                    followWorkflowId.current = null;
+                    selectRun(targetRunId);
+                    void activateBuiltinTab("evidence");
+                  }}
+                />
+              ) : <p>请先选择工作区。</p>}
+            </section>
+          )}
           {page === "workflow" && (
             <section className="wb-content-page">
               <div className="wb-page-head">

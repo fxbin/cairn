@@ -1,5 +1,5 @@
 // [INPUT]: 工作区任务库、只读任务投影与工作区绑定游标。
-// [OUTPUT]: 返回有界的任务摘要，保留不可核实记录。
+// [OUTPUT]: 返回任务摘要及已核验的运行和工作流身份。保留不可核实记录。
 // [POS]: CLI 与 Studio 共用的发现入口。Task 与 Journal 保持权威。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
@@ -43,6 +43,15 @@ type TaskCatalogItem struct {
 	Revision    uint64                     `json:"revision,omitempty"`
 	SourceState contract.TaskFactStatus    `json:"source_state"`
 	Reason      contract.TaskContextReason `json:"reason,omitempty"`
+	LatestRun   *TaskCatalogRun            `json:"latest_run,omitempty"`
+	WorkflowID  string                     `json:"workflow_id,omitempty"`
+}
+
+// TaskCatalogRun 保留最近手工分配的运行身份和最后一次程序验证结果。
+type TaskCatalogRun struct {
+	RunID              string `json:"run_id"`
+	State              string `json:"state,omitempty"`
+	VerificationFailed bool   `json:"verification_failed,omitempty"`
 }
 
 // TaskCatalogPage 按不可变任务 ID 倒序返回摘要。不同页面是独立的只读查询。
@@ -100,9 +109,21 @@ func (Service) ListTasks(ctx context.Context, scope TaskScope, options TaskCatal
 			continue
 		}
 		goal, _, _ := strings.Cut(view.Definition.Goal, "\n")
-		page.Tasks = append(page.Tasks, TaskCatalogItem{
+		item := TaskCatalogItem{
 			ID: view.ID, Goal: goal, State: view.State, Revision: view.Revision, SourceState: contract.TaskFactKnown,
-		})
+		}
+		if view.WorkflowBinding != nil {
+			item.WorkflowID = view.WorkflowBinding.WorkflowID
+		}
+		if n := len(view.Assignments); n > 0 {
+			latest := view.Assignments[n-1]
+			item.LatestRun = &TaskCatalogRun{
+				RunID:              string(latest.RunID),
+				State:              string(latest.State),
+				VerificationFailed: latest.Verification.VerificationSeq > 0 && !latest.Verification.VerificationOK,
+			}
+		}
+		page.Tasks = append(page.Tasks, item)
 	}
 	return page, nil
 }
