@@ -4,6 +4,10 @@
 // 映射，写权限只放开工作区与临时目录根，与 macOS seatbelt 的
 // 「默认拒绝写、读不收紧」保持同一合同。
 // Author: fxbin
+// [INPUT]: 规范工作区、临时目录范围与命令约束。
+// [OUTPUT]: 平台沙箱规则只允许对应档位的文件访问。
+// [POS]: 受控命令与只读诊断复用的原生沙箱。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 package tools
 
 import (
@@ -12,6 +16,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -181,11 +186,20 @@ func ConfineArgv(options SeatbeltOptions, argv []string) (wrapped []string, clea
 	if options.AllowNetwork {
 		args = append(args, "--share-net")
 	}
-	args = append(args, "--bind", options.WorkspaceRoot, "/workspace")
-	if options.WriteMode == SeatbeltWriteNone {
-		args = append(args, "--remount-ro", "/workspace")
+	if options.WorkspaceReadOnly {
+		args = append(args, "--ro-bind", options.WorkspaceRoot, options.WorkspaceRoot,
+			"--ro-bind", options.WorkspaceRoot, "/workspace")
+	} else {
+		args = append(args, "--bind", options.WorkspaceRoot, "/workspace")
+		if options.WriteMode == SeatbeltWriteNone {
+			args = append(args, "--remount-ro", "/workspace")
+		}
 	}
-	args = append(args, "--remount-ro", "/", "--chdir", "/workspace", "--")
+	cwd := filepath.Join("/workspace", options.RelativeCWD)
+	if filepath.IsAbs(options.RelativeCWD) || !pathWithin(cwd, "/workspace") {
+		return nil, nil, fmt.Errorf("bubblewrap working directory must stay within the workspace")
+	}
+	args = append(args, "--remount-ro", "/", "--chdir", cwd, "--")
 	wrapped = append([]string{binary}, args...)
 	return append(wrapped, argv...), nil, nil
 }

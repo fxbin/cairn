@@ -4,6 +4,10 @@
 // 默认拒绝网络与工作区外写入，写权限跟随 Policy.Write 档位。
 // 与 Codex/DSH 同构：OS 原生沙箱 + 工作区写 + 越界审批。
 // Author: fxbin
+// [INPUT]: 规范工作区、临时目录范围与命令约束。
+// [OUTPUT]: 平台沙箱规则只允许对应档位的文件访问。
+// [POS]: 受控命令与只读诊断复用的原生沙箱。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 package tools
 
 import (
@@ -87,18 +91,17 @@ func seatbeltProfile(options SeatbeltOptions, input sandboxTempInput) (string, e
 	if err != nil {
 		return "", err
 	}
-	for _, tempRoot := range seatbeltAlwaysWritableRoots {
-		fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", tempRoot)
-	}
-	// 额外放行的临时目录与工作区根同为用户提供的路径：先按同一口径拒绝无法安全引用的
-	// 字符，再原样写入 profile 字符串。
-	for _, extra := range tempRoots[len(seatbeltAlwaysWritableRoots):] {
-		if strings.ContainsAny(extra, seatbeltUnquotableChars) {
+	for _, tempRoot := range tempRoots {
+		if strings.ContainsAny(tempRoot, seatbeltUnquotableChars) {
 			return "", newSandboxConfinementError(SandboxConfinementTempDir, "sandbox temp dir %q must not contain whitespace or quotes", input.TempDir())
 		}
-		fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", extra)
+		if options.WorkspaceReadOnly {
+			fmt.Fprintf(&b, "(allow file-write* (require-all (subpath %q) (require-not (subpath %q))))\n", tempRoot, root)
+		} else {
+			fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", tempRoot)
+		}
 	}
-	if options.WriteMode == SeatbeltWriteWorkspace {
+	if options.WriteMode == SeatbeltWriteWorkspace && !options.WorkspaceReadOnly {
 		fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\"))\n", root)
 	}
 	if options.AllowNetwork {
