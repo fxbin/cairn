@@ -1,0 +1,18 @@
+# internal/ports/
+
+> L2 | Parent: ../../AGENTS.md
+
+Core 通过窄端口调用适配器。Runtime 读取当前工具调用的约束。
+
+AGENTS.md: 模块职责与成员入口。
+errors.go: 定义跨 Core 与适配器的稳定错误。
+heartbeat.go: 描述 Provider 探测与重试事实。
+journal.go: 定义事件追加、恢复读取及完整性核验。
+provider.go: 定义模型流、工具规格与调用参数。
+session_identity.go: 将会话身份转换为 Provider 请求元数据。
+session_identity_test.go: 验证身份元数据与空值语义。
+tool_context.go: Core 为固定验证标记单次工具派发。Runtime 读取标记并限制进程环境。
+workspace_backend.go: 定义工作区后端、版本与受控执行端口。
+workspace_observation.go: 定义工作区验证观察端口。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

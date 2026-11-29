@@ -1,6 +1,11 @@
 // exec_command.go 定义 ExecCommand 的跨平台合同与执行链；进程组/整树终止
 // 由 process_unix.go / process_windows.go 提供平台实现。
 //
+// [INPUT]: 工具参数、工作区、环境白名单和固定验证标记。
+// [OUTPUT]: 按指定执行边界运行命令。固定验证排除未冻结的 GOFLAGS。
+// [POS]: 工具注册表通过该入口连接启动前核对与 ExecRunner。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
 // Author: fxbin
 package tools
 
@@ -10,10 +15,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +30,9 @@ import (
 	"github.com/fxbin/cairn/internal/ports"
 	"github.com/fxbin/cairn/internal/runtime/credential"
 )
+
+// verificationGoFlagsEnv 是影响 Go 子进程测试选择的环境变量。
+const verificationGoFlagsEnv = "GOFLAGS"
 
 // ExecBackend 标识 exec_command 的实际进程执行边界。
 type ExecBackend string
@@ -83,12 +93,22 @@ func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contra
 	if err != nil {
 		return contract.ToolFailure("invalid_backend", err.Error())
 	}
+	envAllow := tool.EnvAllow
+	if ports.IsFixedVerificationCommand(ctx) {
+		// 启动时也排除宿主 GOFLAGS，防止核对之后出现新的继承值。
+		envAllow = maps.Clone(envAllow)
+		for name := range envAllow {
+			if isVerificationGoFlagsEnv(name) {
+				delete(envAllow, name)
+			}
+		}
+	}
 	return runner.Run(ctx, ExecRunRequest{
 		Arguments:        arguments,
 		WorkingDirectory: workingDirectory,
 		RelativeCWD:      relativeCWD,
 		Workspace:        tool.Workspace,
-		EnvAllow:         tool.EnvAllow,
+		EnvAllow:         envAllow,
 		HostWrite:        tool.HostWrite,
 		Grace:            tool.Grace,
 		Home:             tool.Home,
@@ -141,7 +161,7 @@ func (tool ExecCommand) resolveArguments(raw json.RawMessage) (ExecArguments, er
 // 在已知可能给出错误结论的环境里静默执行。Docker 后端的命令在容器里自带 HOME；白名单
 // 继承、命令里设置或经 env_refs 引用的 HOME 原样生效，但取值为空等于没有主目录，
 // 命令会按无 HOME 运行。其余情况命令必须拿到受控 HOME，提供不了就返回错误。参数
-// 不合法时交由执行阶段按原有方式报告。普通命令不经过这里，行为不变。
+// 不合法时交由执行阶段报告。宿主的非空 GOFLAGS 必须由冻结参数显式覆盖。普通命令不经过核对。
 func (tool ExecCommand) verificationEnvironmentReady(raw json.RawMessage) error {
 	arguments, err := tool.resolveArguments(raw)
 	if err != nil {
@@ -149,6 +169,9 @@ func (tool ExecCommand) verificationEnvironmentReady(raw json.RawMessage) error 
 	}
 	if tool.executionBackend() == ExecBackendDocker {
 		return nil
+	}
+	if tool.verificationInheritsGoFlags(arguments.Env) {
+		return &ports.VerificationEnvironmentError{Reason: "fixed verification cannot inherit GOFLAGS; unset it or set GOFLAGS explicitly in the frozen verification environment"}
 	}
 	environment, err := commandEnvironment(ExecRunRequest{Arguments: arguments, Workspace: tool.Workspace, EnvAllow: tool.EnvAllow, Home: tool.Home})
 	if err != nil {
@@ -168,6 +191,26 @@ func (tool ExecCommand) verificationEnvironmentReady(raw json.RawMessage) error 
 		reason = "HOME is set to an empty value, which commands treat as having no home directory"
 	}
 	return &ports.VerificationEnvironmentError{Reason: reason}
+}
+
+// verificationInheritsGoFlags 判断未冻结的 GOFLAGS 会否进入宿主命令。
+func (tool ExecCommand) verificationInheritsGoFlags(explicit map[string]string) bool {
+	for name := range explicit {
+		if isVerificationGoFlagsEnv(name) {
+			return false
+		}
+	}
+	for name := range tool.EnvAllow {
+		if isVerificationGoFlagsEnv(name) && os.Getenv(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// isVerificationGoFlagsEnv 按宿主平台的环境变量名称规则识别 GOFLAGS。
+func isVerificationGoFlagsEnv(name string) bool {
+	return name == verificationGoFlagsEnv || runtime.GOOS == "windows" && strings.EqualFold(name, verificationGoFlagsEnv)
 }
 
 // executionBackend 将零值工具保持为兼容的宿主机后端；实际配置必须在装配层严格校验。

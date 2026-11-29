@@ -3,13 +3,20 @@
 # 并断言用例真实执行：bwrap 缺失或无法建立命名空间、输出出现 SKIP、
 # 目标用例缺少 PASS 记录，任一情况都让作业失败，而不是绿着通过。
 # CI 的 bwrap-e2e job 调用本脚本；本地 privileged 容器可用同一脚本复现。
+# [INPUT]: 从 CI 或本机容器读取当前检出目录及可用的 bwrap。
+# [OUTPUT]: 执行沙箱与信号用例，检查真实通过的记录。
+# [POS]: CI 的 bwrap 作业入口。Git 信任只作用于此脚本及其子进程。
+# [PROTOCOL]: Update this header on change, then check AGENTS.md
 # Author: fxbin
 set -euo pipefail
 
-# 容器内以 root 运行，挂载仓库的 .git 归宿主用户所有，git 会以 dubious
-# ownership 拒绝读取，导致 go build 的 VCS 标记失败并掩盖真实用例结果。
-# 这里禁用 VCS 标记；门禁只关心用例行为，不依赖构建标记。
-export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-buildvcs=false"
+# 容器以 root 运行。只信任当前挂载的检出目录，让构建可以读取 VCS 信息。
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=safe.directory
+GIT_CONFIG_VALUE_0="$(pwd -P)"
+export GIT_CONFIG_VALUE_0
+# 固定验证用例从 Cairn 的环境白名单启动，不能继承宿主的 Go 参数。
+unset GOFLAGS
 
 sandbox_tests="TestExecCommandRejectsWriteToWorkspaceParent TestExecCommandAllowsWriteInsideWorkspace TestExecCommandAllowsReadOutsideWorkspace"
 signal_test="TestSecondInterruptPreemptsCancellation"
