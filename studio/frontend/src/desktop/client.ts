@@ -43,6 +43,8 @@ import type {
   WorkflowStartRequest,
   WorkflowRunAck,
   WorkflowInstanceView,
+  TaskContextReadRequest,
+  TaskContextResponse,
   WorkflowControlRequest,
   WorkflowControlResult,
   WorkspaceRequest,
@@ -82,6 +84,8 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const desktop = {
+  taskContext: (request: TaskContextReadRequest): Promise<TaskContextResponse> =>
+    call(() => DesktopAPI.TaskContext(request)),
   health: (): Promise<HealthResult> => call(() => DesktopAPI.Health()),
   observeWorkspace: (workspace: string): Promise<WorkspaceStatus> =>
     call(() => DesktopAPI.ObserveWorkspace(workspace)),

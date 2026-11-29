@@ -28,6 +28,7 @@ type workloadResultMsg struct {
 	generation  uint64
 	foreground  bool
 	task        *app.TaskView
+	taskContext *contract.TaskContextV1
 	instances   []app.WorkflowStatusView
 	definitions []app.WorkflowDefinition
 	next        string
@@ -42,6 +43,14 @@ func (console *RunConsole) taskSlash(argument string) tea.Cmd {
 	if len(words) > 0 {
 		var cmd tea.Cmd
 		switch words[0] {
+		case "context":
+			if len(words) == 2 {
+				ctx := console.rootCtx
+				return func() tea.Msg {
+					view, err := service.TaskContext(ctx, scope, app.TaskID(words[1]))
+					return workloadResultMsg{taskContext: &view, err: err}
+				}
+			}
 		case "create":
 			cmd = console.createTaskSlash(scope, argument)
 		case "progress", "pause", "resume", "cancel", "complete":
@@ -76,6 +85,7 @@ func (console *RunConsole) taskSlash(argument string) tea.Cmd {
 		}
 	}
 	console.appendLine(warnStyle.Render("查询 /task <任务ID>"))
+	console.appendLine(dimStyle.Render("上下文 /task context <任务ID>"))
 	console.appendLine(dimStyle.Render("创建 /task create <目标> | <验收项> [| <其他验收项>]"))
 	console.appendLine(dimStyle.Render("执行 /task run <任务ID> <修订> <分配ID> <会话ID> [前序RunID]"))
 	console.appendLine(dimStyle.Render("进度 /task progress <任务ID> <修订> <摘要> [| <剩余事项> ...]（省略剩余事项即清空）"))
@@ -238,6 +248,11 @@ func (console RunConsole) receiveWorkload(result workloadResultMsg) (tea.Model, 
 	}
 	if result.task != nil && result.task.ID != "" {
 		console.appendTaskState(*result.task)
+	}
+	if result.taskContext != nil && result.err == nil {
+		for _, line := range strings.Split(strings.TrimSuffix(contract.RenderTaskHandoff(*result.taskContext), "\n"), "\n") {
+			console.appendLine(dimStyle.Render(line))
+		}
 	}
 	if result.instances != nil {
 		if len(result.instances) == 0 {

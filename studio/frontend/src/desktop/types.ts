@@ -520,6 +520,23 @@ interface WorkflowFindingView {
   description: string;
 }
 
+export interface TaskContextReadRequest {
+  workspace: string;
+  task_id: string;
+  state_dir?: string;
+}
+
+export interface TaskContextResponse {
+  context: {
+    digest: string;
+    runs: {
+      status: "known" | "unknown" | "blocked";
+      value?: Array<{ run_id: string; role: string }>;
+    };
+  };
+  summary: string;
+}
+
 export interface WorkflowInstanceView {
   workflow_id: string;
   task_id?: string;

@@ -16,6 +16,7 @@ RecoveryPanel.tsx: 普通 Run 的另行对账及终止表单。
 SessionRecallRail.tsx: 会话召回导航与当前锚点。
 SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
 SidecarWorkbench.tsx: 侧栏标签与证据视图。
+TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳转。
 UsageView.tsx: 从宿主读取用量并展示。
 WorkflowChatCards.tsx: 展示模型草案及权威实例步骤；保存需要用户动作。
 WorkflowInstanceControls.tsx: 用链头、Run 和操作身份提交控制。提交中的审批暂时隐藏控制。
