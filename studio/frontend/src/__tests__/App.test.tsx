@@ -104,6 +104,23 @@ describe("Cairn Studio GUI — real bridge contracts", () => {
     expect(mock.startRun).not.toHaveBeenCalled();
   });
 
+  it("retains unknown and lost operations in attention while excluding a live command", async () => {
+    const pending = sampleRun("running", true);
+    mock.listRuns.mockResolvedValue([
+      { ...pending, run_id: "unknown", session_id: "unknown", title: "未知命令", operation_liveness: "unknown" },
+      { ...pending, run_id: "lost", session_id: "lost", title: "丢失命令", operation_liveness: "owner_lost" },
+      { ...pending, waiting_reconcile: false, run_id: "live", session_id: "live", title: "正在执行的命令", operation_liveness: "in_flight", phase_label: "正在执行" },
+    ]);
+    render(<App />);
+    expect(await screen.findByText("执行状况未知")).toBeInTheDocument();
+    const attention = screen.getByRole("button", { name: /^需要我/ });
+    expect(attention).toHaveTextContent(/需要我\s*2/);
+    fireEvent.click(attention);
+    expect(screen.getByRole("button", { name: /打开会话 未知命令/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /打开会话 丢失命令/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /打开会话 正在执行的命令/ })).toBeNull();
+  });
+
   it("does not offer normal retry for a reconcile-required run", async () => {
     mock.listRuns.mockResolvedValue([sampleRun("waiting_reconcile", true)]);
     mock.inspectRun.mockResolvedValue({ run_id: "r1", state: "waiting_reconcile", events: [], summary: {} });

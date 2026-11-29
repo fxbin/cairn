@@ -9,6 +9,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
 	"github.com/fxbin/cairn/internal/adapters/mcpclient"
@@ -18,10 +19,12 @@ import (
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/core/agent"
+	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 	"github.com/fxbin/cairn/internal/runtime/artifact"
 	"github.com/fxbin/cairn/internal/runtime/lock"
 	"github.com/fxbin/cairn/internal/runtime/policy"
+	"github.com/fxbin/cairn/internal/runtime/processowner"
 	"github.com/fxbin/cairn/internal/runtime/tools"
 )
 
@@ -224,6 +227,16 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 		authorizer = scopedAuthorizer
 	}
 	boot.Loop = configuredLoop(journal, provider, registry, authorizer, verification, artifacts, cfg, onEvent, workspace, skillTool)
+	if boot.ExecTool.Backend != tools.ExecBackendDocker {
+		if scope := processowner.Scope(); scope != "" {
+			boot.Loop.ProcessOwner = domain.OperationProcessOwner{PID: os.Getpid(), Scope: scope}
+		}
+	}
+	if service.liveness != nil {
+		boot.Loop.ObserveProcessStart = func(anchor ports.OperationStart) func() {
+			return service.liveness.begin(stateDir, workspacePath, anchor)
+		}
+	}
 	boot.Loop.Hooks = agentHookRules(hookRules)
 	boot.Loop.RequireProviderUsage = card.StreamingUsage
 	boot.Loop.AllowedProviderStopReasons = append([]string(nil), card.StopReasons...)

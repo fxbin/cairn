@@ -20,13 +20,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/cli"
+	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/ports"
 )
@@ -260,11 +263,57 @@ func main() {
 		}
 	}()
 	waitForFile(t, started, "program operation wrote its marker")
+	currentView := fixture.get(t, current.ID)
+	if currentView.Workflow == nil || currentView.Workflow.PendingReconcile == nil {
+		t.Fatal("started program is missing its pending command")
+	}
+	pending := currentView.Workflow.PendingReconcile
+	readConfig, err := config.Load(configPath, config.Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := (app.Service{}).WithOperationLiveness(nil)
+	assertProjection := func(want app.OperationLivenessState, phase string) {
+		t.Helper()
+		runs, err := reader.ListRuns(ctx, workspace, state, readConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		for _, item := range runs {
+			if item.ID != pending.RunID {
+				continue
+			}
+			found = true
+			if item.OperationLiveness != want || item.Phase != "waiting_reconcile" {
+				t.Fatalf("run liveness = %q, phase = %q, want %q and unresolved journal", item.OperationLiveness, item.Phase, want)
+			}
+		}
+		if !found {
+			t.Fatal("pending run is missing from the observed history")
+		}
+		status, err := reader.WorkflowStatus(ctx, workspace, state, readConfig, workflow.ID(currentView.Workflow.WorkflowID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.OperationLiveness != want || status.Phase != phase || status.PendingReconcile == nil ||
+			status.PendingReconcile.OperationID != pending.OperationID {
+			t.Fatalf("workflow liveness = %q, phase = %q, want %q and %q with original pending operation",
+				status.OperationLiveness, status.Phase, want, phase)
+		}
+	}
+	assertProjection(app.OperationLivenessUnknown, "operation_unknown")
 	if err := command.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	if err := command.Wait(); err == nil {
 		t.Fatal("interrupted process unexpectedly exited normally")
+	}
+	// 不提前放行验证子进程。只确认负责记录结果的 CLI 主体已退出。
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		assertProjection(app.OperationOwnerLost, "waiting_reconcile")
+	} else {
+		assertProjection(app.OperationLivenessUnknown, "operation_unknown")
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)

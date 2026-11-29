@@ -1,3 +1,8 @@
+// [INPUT]: Journal 回放、会话锚点与可选命令存活观测。
+// [OUTPUT]: 校验会话链和分支锚点，提供会话历史视图。
+// [POS]: 会话归属只由持久化事件决定。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // 会话链校验与树投影。
 // Author: fxbin
 package app
@@ -19,7 +24,7 @@ import (
 func listRunHistory(ctx context.Context, journal interface {
 	ports.Journal
 	ports.RunLister
-}, workspaceHash string) ([]RunHistoryItem, error) {
+}, workspaceHash string, observe func(domain.RunProjection) OperationLivenessState) ([]RunHistoryItem, error) {
 	runIDs, err := journal.RunIDs(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -58,7 +63,15 @@ func listRunHistory(ctx context.Context, journal interface {
 		if projection.WorkspaceHash != workspaceHash {
 			return nil, fmt.Errorf("%w: run %s belongs to workspace %s", ErrStateCorrupt, runID, projection.WorkspaceHash)
 		}
-		items = append(items, RunHistoryItem{ID: projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource, Task: projection.Task, State: projection.State, Phase: projection.Phase(), CreatedAt: projection.CreatedAt, UpdatedAt: projection.UpdatedAt})
+		item := RunHistoryItem{
+			ID: projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource,
+			Task: projection.Task, State: projection.State, Phase: projection.Phase(),
+			CreatedAt: projection.CreatedAt, UpdatedAt: projection.UpdatedAt,
+		}
+		if observe != nil {
+			item.OperationLiveness = observe(projection)
+		}
+		items = append(items, item)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -115,7 +128,7 @@ func validateSessionLink(ctx context.Context, journal interface {
 	if options.SessionID == "" {
 		return nil
 	}
-	items, err := listRunHistory(ctx, journal, workspaceHash)
+	items, err := listRunHistory(ctx, journal, workspaceHash, nil)
 	if err != nil {
 		return err
 	}
@@ -219,7 +232,7 @@ func validateSessionForkSource(ctx context.Context, journal interface {
 		return err
 	}
 	if options.SessionID != "" {
-		items, listErr := listRunHistory(ctx, journal, workspaceHash)
+		items, listErr := listRunHistory(ctx, journal, workspaceHash, nil)
 		if listErr != nil {
 			return listErr
 		}
@@ -315,7 +328,7 @@ func resolveSessionContinuation(ctx context.Context, journal interface {
 	ports.Journal
 	ports.RunLister
 }, stateDir, workspaceHash string, runID domain.RunID) (SessionContinuation, error) {
-	items, err := listRunHistory(ctx, journal, workspaceHash)
+	items, err := listRunHistory(ctx, journal, workspaceHash, nil)
 	if err != nil {
 		return SessionContinuation{}, err
 	}
@@ -494,7 +507,7 @@ func buildSessionTree(ctx context.Context, journal interface {
 	ports.Journal
 	ports.RunLister
 }, workspaceHash string) (SessionTree, error) {
-	items, err := listRunHistory(ctx, journal, workspaceHash)
+	items, err := listRunHistory(ctx, journal, workspaceHash, nil)
 	if err != nil {
 		return SessionTree{}, err
 	}

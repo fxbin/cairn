@@ -47,6 +47,9 @@ function resolvePaletteRunMeta(run: RunHistoryView): {
   badge?: string;
   badgeTone?: "is-ok" | "is-warn" | "is-accent" | "is-muted";
 } {
+  if (run.operation_liveness === "unknown") {
+    return { dotColor: "var(--wb-amber)", badge: "执行状况未知", badgeTone: "is-warn" };
+  }
   if (run.waiting_reconcile) {
     return { dotColor: "var(--wb-amber)", badge: "待对账", badgeTone: "is-warn" };
   }

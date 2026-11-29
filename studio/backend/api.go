@@ -1,3 +1,8 @@
+// [INPUT]: App 服务、桌面偏好与同进程观测入口。
+// [OUTPUT]: Wails 用户动作、会话历史与控制状态。
+// [POS]: 桌面门面与运行控制器共享 App 观测。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package desktop
 
 import (
@@ -27,9 +32,10 @@ type API struct {
 
 // NewAPI 组装桌面服务；prefs 为 nil 时偏好读写返回错误。
 func NewAPI(service app.Service, prefs *PrefsStore, emit Emitter) *API {
+	controller := NewRunController(service, prefs, emit)
 	return &API{
-		service:    service,
-		controller: NewRunController(service, prefs, emit),
+		service:    controller.service,
+		controller: controller,
 		prefs:      prefs,
 	}
 }
@@ -181,16 +187,23 @@ func (api *API) ListRuns(ctx context.Context, request WorkspaceRequest) ([]RunHi
 	return out, nil
 }
 
-// runHistoryViewFrom 只从已回放的 Phase 投影等待标志，不能用 State 猜测。
-// 未确认副作用的 State 可能仍是 running，但 Phase 是 waiting_reconcile。
+// runHistoryViewFrom 将已回放阶段和可核实的存活状态投影到桌面。
 func runHistoryViewFrom(item app.RunHistoryItem) RunHistoryView {
-	return RunHistoryView{
+	view := RunHistoryView{
 		RunHistoryItem:   item,
 		Title:            firstLine(item.Task),
 		PhaseLabel:       contract.RunPhaseLabel(item.Phase),
 		WaitingApproval:  item.Phase == string(contract.RunPhaseWaitingApproval),
 		WaitingReconcile: item.Phase == string(contract.RunPhaseWaitingReconcile),
 	}
+	switch item.OperationLiveness {
+	case app.OperationInFlight:
+		view.PhaseLabel = "正在执行"
+		view.WaitingReconcile = false
+	case app.OperationLivenessUnknown:
+		view.PhaseLabel = "执行状况未知"
+	}
+	return view
 }
 
 // RenameSession 写入会话展示标题（不修改 Journal）。

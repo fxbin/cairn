@@ -19,7 +19,11 @@ import (
 	"github.com/fxbin/cairn/internal/core/agent"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/lock"
 )
+
+// ErrReconcileBusy 表示对账所需的排他资源正被占用。
+var ErrReconcileBusy = errors.New("reconciliation cannot proceed while its execution lock is held")
 
 // Resume 按冻结合同恢复既有运行，沿用同一 Boot 装配并合并资源关闭错误。
 // 最小组合先校验能力冲突，不在校验前创建可选观测资源。
@@ -149,6 +153,9 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 		boot, err = service.assembleBoot(options.Workspace, options.StateDir, options.Config, options.OnEvent)
 	}
 	if err != nil {
+		if errors.Is(err, lock.ErrHeld) {
+			return RunResult{}, fmt.Errorf("%w: %w", ErrReconcileBusy, err)
+		}
 		return RunResult{}, err
 	}
 	defer func() { err = errors.Join(err, boot.Close()) }()

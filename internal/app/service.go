@@ -40,6 +40,7 @@ type EventSink func(domain.Event)
 // Service 组合应用层用例所需的可替换 Provider 构造器。
 type Service struct {
 	NewProvider func(config.Config) (ports.Provider, error)
+	liveness    *operationLiveness
 }
 
 // RunOptions 描述启动一次全新 Agent 运行所需的输入与依赖。
@@ -152,12 +153,13 @@ type RunHistoryItem struct {
 	SessionID string       `json:"session_id,omitempty"`
 	PrevRunID domain.RunID `json:"prev_run_id,omitempty"`
 	// ForkSource 是新会话分支根指向的历史终态 run 锚点；仅根运行可携带。
-	ForkSource *domain.SessionForkSource `json:"fork_source,omitempty"`
-	Task       string                    `json:"task"`
-	State      domain.RunState           `json:"state"`
-	Phase      string                    `json:"phase"`
-	CreatedAt  time.Time                 `json:"created_at"`
-	UpdatedAt  time.Time                 `json:"updated_at"`
+	ForkSource        *domain.SessionForkSource `json:"fork_source,omitempty"`
+	Task              string                    `json:"task"`
+	State             domain.RunState           `json:"state"`
+	Phase             string                    `json:"phase"`
+	OperationLiveness OperationLivenessState    `json:"operation_liveness,omitempty"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	UpdatedAt         time.Time                 `json:"updated_at"`
 }
 
 // SessionContinuation 是历史会话选择器返回的下一次运行锚点；它只恢复会话

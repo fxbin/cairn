@@ -20,6 +20,10 @@ import (
 
 // Loop 协调模型、策略、工具、事件日志、恢复和固定验证流程。
 type Loop struct {
+	// ObserveProcessStart 由应用注入，仅在运行器建立进程句柄后登记观测。
+	ObserveProcessStart func(ports.OperationStart) func()
+	// ProcessOwner 由 App 注入，绑定负责记录宿主命令结果的当前执行主体。
+	ProcessOwner        domain.OperationProcessOwner
 	projectInstructions contract.ProjectInstructions
 	Journal             ports.Journal
 	Provider            ports.Provider

@@ -486,6 +486,11 @@ function formatLocalDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** 未决且无法确认仍在执行的操作保留人工关注入口。 */
+function runNeedsAttention(run: RunHistoryView): boolean {
+  return !run.archived && (run.waiting_approval || (run.waiting_reconcile && run.operation_liveness !== "in_flight"));
+}
+
 /**
  * 基于本机已加载的运行记录聚合过去 24 周 × 7 天（168 格）真实会话热力图与运行状态概览，绝不伪造云端数据。
  */
@@ -496,7 +501,7 @@ function buildLocalActivitySummary(runs: RunHistoryView[]): LocalActivitySummary
   let activeRunCount = 0;
 
   for (const run of runs) {
-    if (!run.archived && (run.waiting_approval || run.waiting_reconcile)) {
+    if (runNeedsAttention(run)) {
       waitingCount += 1;
     }
     if (run.state === "completed") {
@@ -1081,6 +1086,7 @@ export default function App() {
   const [workflowInstances, setWorkflowInstances] = useState<WorkflowInstanceView[]>([]);
   const [workflowHistoryError, setWorkflowHistoryError] = useState("");
   const [workflowApprovalsInFlight, setWorkflowApprovalsInFlight] = useState<WorkflowControlRequest[]>([]);
+  const runHistoryRequest = useRef(0);
   const workflowHistoryRequest = useRef(0);
   const workflowEditTargets = useRef(new Map<string, WorkflowDefinitionItem>());
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -1233,8 +1239,11 @@ export default function App() {
 
   // 始终包含归档项：选中的归档会话仍须由 Journal 状态判定 running，归档视图也依赖同一数据源。
   const refreshRuns = useCallback(async (path: string, generation: number) => {
+    const request = ++runHistoryRequest.current;
     const data = await desktop.listRuns({ workspace: path, include_archived: true });
-    if (generation === generationRef.current && projectRef.current === path) setRuns(data);
+    if (generation === generationRef.current && projectRef.current === path && request === runHistoryRequest.current) {
+      setRuns(data);
+    }
     return data;
   }, []);
 
@@ -1554,6 +1563,11 @@ export default function App() {
     const unbind = desktop.onStream((evt) => {
       if (generationRef.current !== generation || projectRef.current !== workspace) return;
       if (evt.workspace && evt.workspace !== workspace) return;
+      if (evt.kind === "run.operation_liveness") {
+        void refreshRuns(workspace, generation);
+        void refreshWorkflowInstances(workspace, generation);
+        return;
+      }
       if (evt.run_id && evt.run_id === runRef.current) {
         setLiveEvents((previous) => {
           const key = evt.event?.event_id;
@@ -2614,7 +2628,9 @@ export default function App() {
       <div className="wb-sticky-gate" role="status">
         <span>
           {selected.waiting_reconcile
-            ? "⚠ 当前运行存在未决副作用（waiting_reconcile），请在上方完成人工对账或终止运行，禁止盲目重试。"
+            ? selected.operation_liveness === "unknown"
+              ? "⚠ 执行状况未知。先核实操作及其结果，再提交对账。"
+              : "⚠ 当前运行存在未决副作用（waiting_reconcile），请在上方完成人工对账或终止运行，禁止盲目重试。"
             : "⚡ 当前运行处于授权门禁停点，请核对上方审批卡片中的操作指纹后决定。"}
         </span>
         {selected.waiting_reconcile && (
@@ -2643,7 +2659,7 @@ export default function App() {
       : "默认模型");
   const attentionCount = useMemo(
     () =>
-      runs.filter((run) => !run.archived && (run.waiting_approval || run.waiting_reconcile)).length,
+      runs.filter(runNeedsAttention).length,
     [runs],
   );
   const visibleRuns = useMemo(() => {
@@ -2651,7 +2667,7 @@ export default function App() {
     return runs
       .filter((run) => {
         if (needsAttentionOnly) {
-          if (run.archived || (!run.waiting_approval && !run.waiting_reconcile)) return false;
+          if (!runNeedsAttention(run)) return false;
         } else if (run.archived !== showArchived) {
           return false;
         }

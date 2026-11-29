@@ -80,6 +80,7 @@ type WorkflowStatusView struct {
 	RetryTargets         []string                       `json:"retry_targets,omitempty"`
 	LastRetry            *workflow.RetryPayload         `json:"last_retry,omitempty"`
 	FinishReason         string                         `json:"finish_reason,omitempty"`
+	OperationLiveness    OperationLivenessState         `json:"operation_liveness,omitempty"`
 	PendingReconcile     *WorkflowReconcileView         `json:"pending_reconcile,omitempty"`
 	Verification         *WorkflowVerificationReport    `json:"verification,omitempty"`
 	VerificationCriteria []contract.AcceptanceCriterion `json:"verification_criteria,omitempty"`
@@ -100,7 +101,7 @@ func (service Service) WorkflowStatus(ctx context.Context, workspacePath, stateD
 		return WorkflowStatusView{}, err
 	}
 	defer store.Close()
-	execution := workflowExecution{stateDir: scope.StateDir, workspaceHash: hash, store: store}
+	execution := workflowExecution{service: service, stateDir: scope.StateDir, workspaceHash: hash, store: store}
 	snapshot, err := execution.reload(ctx, id)
 	if err != nil {
 		return WorkflowStatusView{}, err

@@ -181,6 +181,8 @@ function stageStatusMeta(status: WorkflowStageRuntimeStatus): {
       return { toneClass: "is-running", label: "执行中" };
     case "waiting_approval":
       return { toneClass: "is-warn", label: "待授权" };
+    case "operation_unknown":
+      return { toneClass: "is-warn", label: "执行状况未知" };
     case "waiting_reconcile":
       return { toneClass: "is-warn", label: "待对账" };
     case "failed":
