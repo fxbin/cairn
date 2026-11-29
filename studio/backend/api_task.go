@@ -9,6 +9,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -24,6 +25,14 @@ type TaskCreateRequest struct {
 	Goal       string                         `json:"goal"`
 	Acceptance []string                       `json:"acceptance"`
 	Criteria   []contract.AcceptanceCriterion `json:"criteria,omitempty"`
+}
+
+// TaskListRequest 指定工作区与 Catalog 的分页输入。
+type TaskListRequest struct {
+	Workspace string `json:"workspace"`
+	StateDir  string `json:"state_dir,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Cursor    string `json:"cursor,omitempty"`
 }
 
 // TaskGetRequest 标识当前工作区内的持久任务。
@@ -62,6 +71,19 @@ func (api *API) CreateTask(ctx context.Context, request TaskCreateRequest) (app.
 		return app.Task{}, err
 	}
 	return api.service.CreateTask(ctx, app.TaskScope(scope), app.TaskDefinition{Goal: request.Goal, Acceptance: request.Acceptance, Criteria: request.Criteria})
+}
+
+// ListTasks 读取 App 的同工作区 Catalog 页面。
+func (api *API) ListTasks(ctx context.Context, request TaskListRequest) (app.TaskCatalogPage, error) {
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return app.TaskCatalogPage{}, err
+	}
+	page, err := api.service.ListTasks(ctx, app.TaskScope(scope), app.TaskCatalogOptions{Limit: request.Limit, Cursor: request.Cursor})
+	if errors.Is(err, app.ErrTaskCatalogRequest) {
+		return app.TaskCatalogPage{}, errInvalid(err.Error())
+	}
+	return page, err
 }
 
 // GetTask 查询任务及同一工作区内已核验的分配。
