@@ -1,0 +1,92 @@
+// [INPUT]: 已回放的命令启动锚点与执行器实际建立的进程句柄通知。
+// [OUTPUT]: 同进程的操作存活投影与只读刷新信号。
+// [POS]: App 的瞬态观测。Journal 结果和原对账授权保留优先级。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
+// Author: fxbin
+package app
+
+import (
+	"path/filepath"
+	"sync"
+
+	"github.com/fxbin/cairn/internal/domain"
+	"github.com/fxbin/cairn/internal/ports"
+)
+
+// OperationLivenessState 描述已启动命令是否有匹配的进程句柄观测。
+type OperationLivenessState string
+
+const (
+	// OperationInFlight 表示同进程执行器仍持有该命令的执行句柄。
+	OperationInFlight OperationLivenessState = "in_flight"
+	// OperationLivenessUnknown 表示无法核对执行主体或具体操作是否存活。
+	OperationLivenessUnknown OperationLivenessState = "unknown"
+)
+
+// observedProcess 绑定启动锚点与 App 打开的状态目录。
+type observedProcess struct {
+	stateDir string
+	anchor   ports.OperationStart
+}
+
+// operationLiveness 按状态目录和启动锚点维护本服务的临时正向观测。
+type operationLiveness struct {
+	mu       sync.RWMutex
+	active   map[observedProcess]struct{}
+	onChange func(string, domain.RunID)
+}
+
+// WithOperationLiveness 构造共享瞬态观测的服务副本供同进程读写入口使用。
+func (service Service) WithOperationLiveness(onChange func(string, domain.RunID)) Service {
+	service.liveness = &operationLiveness{
+		active:   make(map[observedProcess]struct{}),
+		onChange: onChange,
+	}
+	return service
+}
+
+// begin 登记执行器刚建立的句柄。执行边界退出时移除观测。
+func (liveness *operationLiveness) begin(stateDir, workspace string, anchor ports.OperationStart) func() {
+	key := observedProcess{stateDir: filepath.Clean(stateDir), anchor: anchor}
+	liveness.mu.Lock()
+	if _, exists := liveness.active[key]; exists {
+		liveness.mu.Unlock()
+		return func() {}
+	}
+	liveness.active[key] = struct{}{}
+	liveness.mu.Unlock()
+	liveness.notify(workspace, anchor.RunID)
+	return func() {
+		liveness.mu.Lock()
+		delete(liveness.active, key)
+		liveness.mu.Unlock()
+		liveness.notify(workspace, anchor.RunID)
+	}
+}
+
+// notify 提示客户端重新读取视图。回调在观测锁之外运行。
+func (liveness *operationLiveness) notify(workspace string, runID domain.RunID) {
+	if liveness.onChange != nil {
+		liveness.onChange(workspace, runID)
+	}
+}
+
+// stateFor 仅覆盖仍未结算的命令。观测缺失不证明操作已结束。
+func (liveness *operationLiveness) stateFor(stateDir string, projection domain.RunProjection) OperationLivenessState {
+	if liveness == nil {
+		return ""
+	}
+	anchor, ok := ports.PendingProcessStart(projection)
+	if !ok {
+		return ""
+	}
+	key := observedProcess{stateDir: filepath.Clean(stateDir), anchor: anchor}
+	liveness.mu.RLock()
+	_, active := liveness.active[key]
+	liveness.mu.RUnlock()
+	if active {
+		return OperationInFlight
+	}
+	return OperationLivenessUnknown
+}

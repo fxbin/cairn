@@ -199,7 +199,7 @@ type RunDetail struct {
 }
 
 // StreamEvent 是推送给前端的增量通知信封。
-// Kind 取值：run.event | run.status | run.waiting_approval | run.waiting_reconcile | run.finished | error。
+// Kind 取值：run.event | run.status | run.operation_liveness | run.waiting_approval | run.waiting_reconcile | run.finished | error。
 type StreamEvent struct {
 	WorkflowID string                  `json:"workflow_id,omitempty"`
 	Workflow   *app.WorkflowStatusView `json:"workflow,omitempty"`

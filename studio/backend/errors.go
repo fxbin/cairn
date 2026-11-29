@@ -36,6 +36,7 @@ const (
 	CodeBudget              = "budget"
 	CodeInternal            = "internal"
 
+	CodeReconcileBusy         = "reconcile_busy"
 	CodeWorkflowApprovalStale = "workflow_approval_stale"
 	CodeWorkflowApprovalBusy  = "workflow_approval_busy"
 )
@@ -89,6 +90,8 @@ func MapError(err error) ErrorBody {
 		return ErrorBody{Code: CodeCancelled, Message: "运行已取消"}
 	case errors.Is(err, app.ErrWorkflowRunControlled):
 		return ErrorBody{Code: CodeWorkflowControl, Message: "请在对应工作流的实例历史中审批、对账或终止"}
+	case errors.Is(err, app.ErrReconcileBusy):
+		return ErrorBody{Code: CodeReconcileBusy, Message: "对账所需的执行资源正被占用，请等待当前操作收束后刷新"}
 	case errors.Is(err, app.ErrWorkflowApprovalStale):
 		return ErrorBody{Code: CodeWorkflowApprovalStale, Message: "工作流审批已过期或不存在，请查看当前审批"}
 	case errors.Is(err, app.ErrWorkflowApprovalBusy):

@@ -22,6 +22,9 @@ interface SessionBadgeMeta {
  * 已结束运行退居静默色点与微弱尾标，避免大面积边框胶囊视觉噪点。
  */
 function resolveSessionBadge(run: RunHistoryView): SessionBadgeMeta {
+  if (run.operation_liveness === "unknown") {
+    return { tone: "is-warn", label: "执行状况未知", pulse: false, isActionable: true };
+  }
   if (run.waiting_reconcile) {
     return { tone: "is-warn", label: "待对账", pulse: true, isActionable: true };
   }

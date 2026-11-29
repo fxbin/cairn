@@ -2,7 +2,7 @@
 // 由 process_unix.go / process_windows.go 提供平台实现。
 //
 // [INPUT]: 工具参数、工作区、环境白名单和固定验证标记。
-// [OUTPUT]: 按指定执行边界运行命令。固定验证排除未冻结的 GOFLAGS。
+// [OUTPUT]: 运行命令。按宿主进程句柄发布可选观测。固定验证排除未冻结的 GOFLAGS。
 // [POS]: 工具注册表通过该入口连接启动前核对与 ExecRunner。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
@@ -397,6 +397,9 @@ func runCommandShared(ctx context.Context, arguments ExecArguments, backend Exec
 	afterProcessStart(command, group)
 	if termination != nil {
 		termination.afterStart()
+	}
+	if backend != ExecBackendDocker {
+		defer ports.ObserveProcessStarted(ctx)()
 	}
 	finished := make(chan error, 1)
 	go func() { finished <- command.Wait() }()

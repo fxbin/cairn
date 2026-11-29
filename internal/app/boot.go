@@ -224,6 +224,11 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 		authorizer = scopedAuthorizer
 	}
 	boot.Loop = configuredLoop(journal, provider, registry, authorizer, verification, artifacts, cfg, onEvent, workspace, skillTool)
+	if service.liveness != nil {
+		boot.Loop.ObserveProcessStart = func(anchor ports.OperationStart) func() {
+			return service.liveness.begin(stateDir, workspacePath, anchor)
+		}
+	}
 	boot.Loop.Hooks = agentHookRules(hookRules)
 	boot.Loop.RequireProviderUsage = card.StreamingUsage
 	boot.Loop.AllowedProviderStopReasons = append([]string(nil), card.StopReasons...)

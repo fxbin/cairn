@@ -1,3 +1,8 @@
+// [INPUT]: 已校验的领域事件及运行草稿。
+// [OUTPUT]: 重放运行状态、审批与已启动副作用的事件锚点。
+// [POS]: 纯领域投影。持久事实不推断执行主体是否存活。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package domain
 
 import (
@@ -241,13 +246,14 @@ type PendingApproval struct {
 
 // PendingOperation 描述已启动但尚未持久化终态的外部操作。
 type PendingOperation struct {
-	ID              OperationID
-	ToolName        string
-	SideEffectClass string
-	MutationBarrier bool
-	PlannedPath     string
-	PlannedBefore   string
-	PlannedAfter    string
+	StartedEventHash string `json:"-"`
+	ID               OperationID
+	ToolName         string
+	SideEffectClass  string
+	MutationBarrier  bool
+	PlannedPath      string
+	PlannedBefore    string
+	PlannedAfter     string
 }
 
 // BuildIdentity 描述实际启动 Run 的二进制身份；它仅保存修订、三态 dirty 状态
@@ -622,7 +628,7 @@ func (projection *RunProjection) Apply(event Event) error {
 			projection.LastMutationSeq = event.Seq
 		}
 		if sideEffect {
-			projection.PendingOperation = &PendingOperation{ID: *event.OperationID, ToolName: payload.ToolName, SideEffectClass: payload.SideEffectClass, MutationBarrier: payload.MutationBarrier, PlannedPath: payload.PlannedPath, PlannedBefore: payload.PlannedBefore, PlannedAfter: payload.PlannedAfter}
+			projection.PendingOperation = &PendingOperation{StartedEventHash: event.EventHash, ID: *event.OperationID, ToolName: payload.ToolName, SideEffectClass: payload.SideEffectClass, MutationBarrier: payload.MutationBarrier, PlannedPath: payload.PlannedPath, PlannedBefore: payload.PlannedBefore, PlannedAfter: payload.PlannedAfter}
 		}
 		record.toolName = payload.ToolName
 		record.sideEffectClass = payload.SideEffectClass

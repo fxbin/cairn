@@ -22,7 +22,7 @@ export interface WorkflowComposeContext {
   note?: string;
 }
 
-export type WorkflowStageRuntimeStatus = "done" | "running" | "waiting_approval" | "waiting_reconcile" | "failed" | "pending";
+export type WorkflowStageRuntimeStatus = "done" | "running" | "waiting_approval" | "waiting_reconcile" | "operation_unknown" | "failed" | "pending";
 
 export interface WorkflowStageRuntime {
   index: number;
@@ -252,6 +252,7 @@ export function workflowPhaseLabel(phase: string): string {
     case "paused": return "已暂停";
     case "waiting_approval": return "待工具审批";
     case "waiting_human": return "待人工验收";
+    case "operation_unknown": return "执行状况未知";
     case "waiting_reconcile":
     case "uncertain": return "待副作用对账";
     case "retry_required": return "待确认返工";
@@ -279,6 +280,8 @@ export function resolveWorkflowExecution(instance: WorkflowInstanceView): Resolv
     }
     let stageStatus: WorkflowStageRuntimeStatus = "pending";
     if (step.state === "succeeded") stageStatus = "done";
+    else if (index === instance.resume_index && instance.operation_liveness === "in_flight") stageStatus = "running";
+    else if (index === instance.resume_index && instance.operation_liveness === "unknown") stageStatus = "operation_unknown";
     else if (step.run_phase === "waiting_reconcile" || step.state === "uncertain") stageStatus = "waiting_reconcile";
     else if (step.run_phase === "waiting_approval" || (index === instance.resume_index && status === "waiting_human")) stageStatus = "waiting_approval";
     else if (step.state === "failed" || step.state === "cancelled") stageStatus = "failed";

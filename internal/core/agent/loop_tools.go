@@ -1,5 +1,5 @@
 // [INPUT]: 工具提议、策略判定与不透明执行绑定。
-// [OUTPUT]: 按审批和 started 顺序执行并双落盘回执。
+// [OUTPUT]: 按审批和 started 顺序执行。授权命令携带观测锚点。
 // [POS]: 模型不能调用内部释放工具，必要审批前先释放。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -197,7 +197,7 @@ func (loop *Loop) executeTool(ctx context.Context, projection *domain.RunProject
 	if call.Name == contract.DelegateTaskName {
 		result = loop.executeDelegateTask(ctx, projection, input, call)
 	} else {
-		result = loop.executeToolWithBinding(ctx, call.Name, call.Arguments, decision.ExecutionBinding)
+		result = loop.executeToolWithBinding(loop.withProcessStartObserver(ctx, projection), call.Name, call.Arguments, decision.ExecutionBinding)
 		result = redactToolResult(result)
 	}
 	if result.Code == contract.CodeTerminationUnconfirmed {
@@ -230,6 +230,20 @@ func (loop *Loop) executeTool(ctx context.Context, projection *domain.RunProject
 		return result, err
 	}
 	return result, nil
+}
+
+// withProcessStartObserver 将授权命令绑定到刚持久化的启动事件。
+func (loop *Loop) withProcessStartObserver(ctx context.Context, projection *domain.RunProjection) context.Context {
+	if loop.ObserveProcessStart == nil {
+		return ctx
+	}
+	anchor, ok := ports.PendingProcessStart(*projection)
+	if !ok {
+		return ctx
+	}
+	return ports.WithProcessStartObserver(ctx, func() func() {
+		return loop.ObserveProcessStart(anchor)
+	})
 }
 
 // policyFailureResult 将授权拒绝转换为工具与验证流程共用的结构化失败结果。

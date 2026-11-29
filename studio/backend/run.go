@@ -20,10 +20,10 @@ import (
 	"github.com/fxbin/cairn/internal/domain"
 )
 
+// NewRunController 装配同进程运行控制、存活观测和刷新出口。
 func NewRunController(service app.Service, prefs *PrefsStore, emit Emitter) *RunController {
 	baseCtx, baseStop := context.WithCancel(context.Background())
-	return &RunController{
-		service:  service,
+	controller := &RunController{
 		emit:     emit,
 		prefs:    prefs,
 		cancel:   map[string]context.CancelFunc{},
@@ -34,6 +34,10 @@ func NewRunController(service app.Service, prefs *PrefsStore, emit Emitter) *Run
 		baseCtx:  baseCtx,
 		baseStop: baseStop,
 	}
+	controller.service = service.WithOperationLiveness(func(workspace string, runID domain.RunID) {
+		controller.push(StreamEvent{Workspace: workspace, Kind: "run.operation_liveness", RunID: string(runID)})
+	})
+	return controller
 }
 
 // runContext 返回绑定应用生命周期的运行上下文。

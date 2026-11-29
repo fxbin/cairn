@@ -10,9 +10,11 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/lock"
 )
 
 // ErrWorkflowApprovalStale 表示客户端看到的工具审批已过期或不存在。
@@ -62,7 +64,7 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 
 // ReconcileWorkflowStep 使用原有 Run 对账入口，并保持本次尝试绑定。
 func (service Service) ReconcileWorkflowStep(ctx context.Context, options WorkflowReconcileOptions) (WorkflowOutcome, error) {
-	return service.changeWorkflow(ctx, options.WorkflowControlOptions, func(execution workflowExecution, snapshot *workflow.Snapshot, reason string) (WorkflowOutcome, error) {
+	outcome, err := service.changeWorkflow(ctx, options.WorkflowControlOptions, func(execution workflowExecution, snapshot *workflow.Snapshot, reason string) (WorkflowOutcome, error) {
 		node, attempt, err := execution.workflowActionAttempt(snapshot, options.StepID)
 		if err != nil {
 			return WorkflowOutcome{}, err
@@ -85,9 +87,16 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 			RunID: run.ID, OperationID: options.OperationID, Verdict: options.Verdict, Note: reason, Evidence: options.Evidence,
 			Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: configuration, OnEvent: execution.onEvent,
 		})
+		if errors.Is(runErr, ErrReconcileBusy) {
+			return WorkflowOutcome{}, runErr
+		}
 		if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, workflowAttemptSession(snapshot.SessionID, node.Kind), runErr); err != nil {
 			return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", err)
 		}
 		return execution.advance(ctx, snapshot.WorkflowID)
 	})
+	if errors.Is(err, lock.ErrHeld) && !errors.Is(err, ErrReconcileBusy) {
+		return WorkflowOutcome{}, fmt.Errorf("%w: %w", ErrReconcileBusy, err)
+	}
+	return outcome, err
 }
