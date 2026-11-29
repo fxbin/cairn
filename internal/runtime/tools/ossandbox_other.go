@@ -20,5 +20,8 @@ func ConfineArgv(options SeatbeltOptions, argv []string) (wrapped []string, clea
 	return nil, nil, errOSSandboxUnavailable
 }
 
+// sandboxTempLayout 在没有原生沙箱的平台上没有固定临时根，也不提供受控 HOME 的位置。
+func sandboxTempLayout() (fixed, provided []string) { return nil, nil }
+
 // newSandboxTermination 表示非桌面 Unix 目标没有包装层取消投递。
 func newSandboxTermination() (*sandboxTermination, error) { return nil, nil }

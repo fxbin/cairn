@@ -12,7 +12,9 @@ import (
 )
 
 // forbiddenUserDirectoryNames 是不得进入评测子进程的用户目录变量：它们会把
-// 宿主用户身份与个人配置面暴露给评测进程。
+// 宿主用户身份与个人配置面暴露给评测进程。这条禁令只针对 Cairn 评测进程自身的环境；
+// 它启动的任务命令不继承本进程环境，由工具层提供 Cairn 拥有的受控主目录（见
+// internal/runtime/tools/command_home.go），不暴露宿主的用户目录。
 var forbiddenUserDirectoryNames = map[string]struct{}{
 	"HOME": {}, "HOMEPATH": {}, "USERPROFILE": {},
 }

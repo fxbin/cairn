@@ -25,3 +25,11 @@ type ToolRegistry interface {
 	// RequiresResultObserver 标记结果包含可恢复状态的工具，不改变普通未知工具的失败行为。
 	RequiresResultObserver(name string) bool
 }
+
+// VerificationEnvironmentGuard 是工具注册表的可选端口：固定验证命令启动前核对该命令
+// 的执行环境是否满足验证可信的前提。返回错误时验证命令不启动，运行失败关闭，而不是
+// 在已知可能给出错误结论的环境里静默执行。普通工具调用不经过这里。
+type VerificationEnvironmentGuard interface {
+	// VerificationEnvironmentReady 核对具名工具以这组参数执行时环境是否就绪。
+	VerificationEnvironmentReady(ctx context.Context, name string, arguments json.RawMessage) error
+}

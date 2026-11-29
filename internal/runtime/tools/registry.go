@@ -127,6 +127,20 @@ func (registry *Registry) RequiresResultObserver(name string) bool {
 	return false
 }
 
+// VerificationEnvironmentReady 为内核的固定验证命令提供启动前的环境核对：只有
+// exec_command 有环境要求，其余工具与未注册的名称恒为就绪。
+func (registry *Registry) VerificationEnvironmentReady(ctx context.Context, name string, arguments json.RawMessage) error {
+	tool, exists := registry.tools[name]
+	if !exists {
+		return nil
+	}
+	command, ok := tool.(ExecCommand)
+	if !ok {
+		return nil
+	}
+	return command.verificationEnvironmentReady(arguments)
+}
+
 // ProjectModelResult 只认领已注册且提供模型视图的工具，不用结果差异猜测投影所有权。
 func (registry *Registry) ProjectModelResult(name string, result contract.ToolResult) (contract.ToolResult, bool) {
 	if tool, exists := registry.tools[name]; exists {

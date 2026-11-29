@@ -334,9 +334,15 @@ func (loop *Loop) persistRunFailure(ctx context.Context, projection *domain.RunP
 	return Result{RunID: input.RunID}, cause
 }
 
-// failCurrentTurn 持久化当前轮次失败和运行失败，返回原始失败原因。
+// failCurrentTurn 持久化当前轮次失败和运行失败，返回原始失败原因。验证环境不可用
+// 带独立的失败分类：它需要被明确诊断出来，而不是淹没在兜底分类里。
 func (loop *Loop) failCurrentTurn(ctx context.Context, projection *domain.RunProjection, input RunInput, turnID domain.TurnID, cause error) (Result, error) {
-	return loop.persistRunFailure(ctx, projection, input, &turnID, runFailurePayload{Error: cause.Error()}, cause)
+	failure := runFailurePayload{Error: cause.Error()}
+	var environment *ports.VerificationEnvironmentError
+	if errors.As(cause, &environment) {
+		failure.ErrorClass = contract.FailureVerificationEnvironment
+	}
+	return loop.persistRunFailure(ctx, projection, input, &turnID, failure, cause)
 }
 
 // persistLoopGuardExceeded 关闭当前轮次并以独立 loop_guard 分类持久化提前终止原因。

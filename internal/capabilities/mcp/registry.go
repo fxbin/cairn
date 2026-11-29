@@ -126,6 +126,19 @@ func (registry *Registry) RequiresResultObserver(name string) bool {
 	return name == "mcp_discover" || name == "tool_search" || name == contract.MCPQuiesceTool || strings.HasPrefix(name, "mcp__")
 }
 
+// VerificationEnvironmentReady 把固定验证命令的环境核对显式转交给固定工具注册表：
+// 目录组合不改变固定工具的执行环境，也不能让这项核对在包装层缺席。固定注册表没有
+// 实现该端口时不做额外核对，与内核的默认行为一致。
+func (registry *Registry) VerificationEnvironmentReady(ctx context.Context, name string, arguments json.RawMessage) error {
+	guard, ok := registry.static.(interface {
+		VerificationEnvironmentReady(context.Context, string, json.RawMessage) error
+	})
+	if !ok {
+		return nil
+	}
+	return guard.VerificationEnvironmentReady(ctx, name, arguments)
+}
+
 // ModelResult 优先使用固定工具认领的投影，其余保留目录原有模型视图。
 func (registry *Registry) ModelResult(name string, result contract.ToolResult) contract.ToolResult {
 	if projected, claimed := registry.static.ProjectModelResult(name, result); claimed {
