@@ -144,8 +144,8 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 		return nil, bootAssemblyFailure(boot, lockErr)
 	}
 	// 命令主目录是本次装配拥有的资源：这里只选定位置，目录在第一条命令启动时才创建，
-	// 从不启动命令的装配不受影响；关闭时回收，不留孤儿目录。它只挂到 exec 工具上；MCP
-	// 进程拿到的是此前复制的 execTool 值，环境不随之改变。
+	// 从不启动命令的装配不创建目录。普通命令与诊断共用此 Home。MCP
+	// 拿到此前复制的 execTool 值。
 	boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
 	provider, err := service.provider(cfg, workspace.Root)
 	if err != nil {

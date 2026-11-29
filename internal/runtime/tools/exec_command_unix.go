@@ -3,7 +3,7 @@
 //
 // [INPUT]: 工具参数、工作区、环境白名单和固定验证标记。
 // [OUTPUT]: 运行命令。按宿主进程句柄发布可选观测。固定验证排除未冻结的 GOFLAGS。
-// [POS]: 工具注册表通过该入口连接启动前核对与 ExecRunner。
+// [POS]: 通过 ExecRunner 启动普通命令或受限诊断命令。工具参数与结果由调用者定义。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
 // Author: fxbin
@@ -81,6 +81,11 @@ func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contra
 	if err != nil {
 		return contract.ToolFailure("invalid", err.Error())
 	}
+	return tool.executeArgv(ctx, arguments, execRunOptions{})
+}
+
+// executeArgv 启动已解析参数。内部诊断调用沿用沙箱，补充主目录与结果要求。
+func (tool ExecCommand) executeArgv(ctx context.Context, arguments ExecArguments, options execRunOptions) contract.ToolResult {
 	workingDirectory, relativeCWD, err := tool.Workspace.Resolve(arguments.CWD)
 	if err != nil {
 		return contract.ToolFailure("invalid_path", err.Error())
@@ -112,6 +117,7 @@ func (tool ExecCommand) Execute(ctx context.Context, raw json.RawMessage) contra
 		HostWrite:        tool.HostWrite,
 		Grace:            tool.Grace,
 		Home:             tool.Home,
+		options:          options,
 	})
 }
 
@@ -247,11 +253,11 @@ func (tool ExecCommand) dockerPIDLimit() int {
 
 // dockerRunArguments 构造无网络、只读根文件系统且仅挂载规范工作区的 Docker argv。
 func (tool ExecCommand) dockerRunArguments(arguments ExecArguments, relativeCWD, containerName string) []string {
-	return dockerRunArgumentsFor(tool.Workspace, tool.DockerImage, tool.dockerPIDLimit(), arguments, relativeCWD, containerName)
+	return dockerRunArgumentsFor(tool.Workspace, tool.DockerImage, tool.dockerPIDLimit(), arguments, relativeCWD, containerName, false)
 }
 
 // dockerRunArgumentsFor 是策略层共用的 docker argv 构造。
-func dockerRunArgumentsFor(workspace Workspace, image string, maxPIDs int, arguments ExecArguments, relativeCWD, containerName string) []string {
+func dockerRunArgumentsFor(workspace Workspace, image string, maxPIDs int, arguments ExecArguments, relativeCWD, containerName string, workspaceReadOnly bool) []string {
 	containerCWD := "/workspace"
 	if relativeCWD != "." {
 		containerCWD = path.Join(containerCWD, filepath.ToSlash(relativeCWD))
@@ -261,7 +267,7 @@ func dockerRunArgumentsFor(workspace Workspace, image string, maxPIDs int, argum
 	// root 属主，同时与 cap-drop ALL 一起关闭 setuid 提权面。Windows 平台
 	// 不注入 --user，Docker Desktop 的挂载权限模型不同。
 	command = append(command, dockerUserArgs()...)
-	command = append(command, DockerSandboxBaseArgs(maxPIDs, workspace.Root, containerCWD)...)
+	command = append(command, dockerSandboxArgs(maxPIDs, workspace.Root, containerCWD, workspaceReadOnly)...)
 	keys := make([]string, 0, len(arguments.Env))
 	for key := range arguments.Env {
 		keys = append(keys, key)
@@ -277,12 +283,12 @@ func dockerRunArgumentsFor(workspace Workspace, image string, maxPIDs int, argum
 // dockerCommand 创建不继承宿主机环境的 Docker CLI 进程；容器环境仅由
 // dockerRunArguments 中明确编码的 arguments.Env 提供。
 func (tool ExecCommand) dockerCommand(dockerBinary string, arguments ExecArguments, relativeCWD, containerName string) *exec.Cmd {
-	return dockerRunCommand(dockerBinary, tool.Workspace, tool.DockerImage, tool.dockerPIDLimit(), arguments, relativeCWD, containerName)
+	return dockerRunCommand(dockerBinary, tool.Workspace, tool.DockerImage, tool.dockerPIDLimit(), arguments, relativeCWD, containerName, false)
 }
 
 // dockerRunCommand 是策略层共用的 docker 进程构造。
-func dockerRunCommand(dockerBinary string, workspace Workspace, image string, maxPIDs int, arguments ExecArguments, relativeCWD, containerName string) *exec.Cmd {
-	command := exec.Command(dockerBinary, dockerRunArgumentsFor(workspace, image, maxPIDs, arguments, relativeCWD, containerName)...)
+func dockerRunCommand(dockerBinary string, workspace Workspace, image string, maxPIDs int, arguments ExecArguments, relativeCWD, containerName string, workspaceReadOnly bool) *exec.Cmd {
+	command := exec.Command(dockerBinary, dockerRunArgumentsFor(workspace, image, maxPIDs, arguments, relativeCWD, containerName, workspaceReadOnly)...)
 	command.Dir = workspace.Root
 	command.Env = []string{}
 	return command
@@ -366,19 +372,22 @@ type execCommandOutput struct {
 // runCommand 启动已完成边界装配的进程，处理超时、进程组终止、可选外部清理及输出摘要。
 // runCommand 启动已完成边界装配的进程；包装 runCommandShared。
 func (tool ExecCommand) runCommand(ctx context.Context, arguments ExecArguments, backend ExecBackend, command *exec.Cmd, cleanup func() error) contract.ToolResult {
-	return runCommandShared(ctx, arguments, backend, command, cleanup, tool.Grace, nil)
+	return runCommandShared(ctx, arguments, backend, command, cleanup, tool.Grace, nil, nil)
 }
 
 // runCommandShared 启动已完成边界装配的进程，处理超时、进程组终止、可选外部清理及输出摘要。
 // termination 非空时，优雅取消优先直接作用于 OS 沙箱内部 workload，避免包装
 // 进程遇 SIGTERM 立即退出后由 --die-with-parent 连带杀掉内部进程。
-func runCommandShared(ctx context.Context, arguments ExecArguments, backend ExecBackend, command *exec.Cmd, cleanup func() error, grace time.Duration, termination *sandboxTermination) contract.ToolResult {
+func runCommandShared(ctx context.Context, arguments ExecArguments, backend ExecBackend, command *exec.Cmd, cleanup func() error, grace time.Duration, termination *sandboxTermination, format processOutputFormatter) contract.ToolResult {
 	commandContext, cancel := context.WithTimeout(ctx, time.Duration(arguments.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	stdout := &limitedBuffer{limit: arguments.MaxOutputBytes}
 	stderr := &limitedBuffer{limit: arguments.MaxOutputBytes}
 	command.Stdout = stdout
 	command.Stderr = stderr
+	if format != nil {
+		command.Stderr = stdout
+	}
 	group, groupErr := prepareProcessGroup(command)
 	if groupErr != nil {
 		if termination != nil {
@@ -387,6 +396,12 @@ func runCommandShared(ctx context.Context, arguments ExecArguments, backend Exec
 		return contract.ToolFailure("start", groupErr.Error())
 	}
 	defer releaseProcessGroup(group)
+	if commandContext.Err() != nil {
+		if termination != nil {
+			termination.close()
+		}
+		return contract.ToolFailure("cancelled", "command cancelled before start")
+	}
 	started := time.Now()
 	if err := command.Start(); err != nil {
 		if termination != nil {
@@ -450,13 +465,21 @@ func runCommandShared(ctx context.Context, arguments ExecArguments, backend Exec
 	duration := time.Since(started).Milliseconds()
 	exitCode, signal := commandOutcome(waitErr)
 	data := execCommandOutput{Argv: arguments.Argv, Backend: string(backend), CWD: filepath.ToSlash(arguments.CWD), ExitCode: exitCode, Signal: signal, DurationMS: duration, Stdout: stdout.String(), Stderr: stderr.String(), OutputCapped: stdout.truncated || stderr.truncated}
-	result := contract.ToolSuccess(data, stringResult(data), int64(stdout.Len()+stderr.Len()), "", data.OutputCapped)
-	if cancelled || waitErr != nil {
+	code := "ok"
+	switch {
+	case cancelled:
+		code = "cancelled"
+	case waitErr != nil:
+		code = "nonzero_exit"
+	}
+	outputBytes := int64(stdout.Len() + stderr.Len())
+	if format != nil {
+		return format(data, code, outputBytes)
+	}
+	result := contract.ToolSuccess(data, stringResult(data), outputBytes, "", data.OutputCapped)
+	if code != "ok" {
 		result.OK = false
-		result.Code = "nonzero_exit"
-		if cancelled {
-			result.Code = "cancelled"
-		}
+		result.Code = code
 		result.Preview = execFailurePreview(data)
 	}
 	return result

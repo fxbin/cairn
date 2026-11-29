@@ -1,6 +1,11 @@
 // docker_sandbox.go 定义 tools 与 benchmark 共用的 Docker 沙箱 argv 骨架，
 // 保证“无网络、只读根、最小能力、失败关闭”的安全姿态只有单一 owner。
 //
+// [INPUT]: 容器 PID 上限、规范工作区和写入档位。
+// [OUTPUT]: 固定 Docker 安全参数。只读诊断使用递归只读挂载。
+// [POS]: 运行工具与评测共用容器基线。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
 // Author: fxbin
 package tools
 
@@ -14,6 +19,15 @@ import "strconv"
 // 白名单 `--env` 与镜像名；禁止删改本函数返回的安全旗标，否则评测与执行
 // 工具的安全姿态将再次分叉。
 func DockerSandboxBaseArgs(pidsLimit int, workspaceRoot, containerCWD string) []string {
+	return dockerSandboxArgs(pidsLimit, workspaceRoot, containerCWD, false)
+}
+
+// dockerSandboxArgs 保留共用安全参数。诊断使用递归只读挂载。
+func dockerSandboxArgs(pidsLimit int, workspaceRoot, containerCWD string, workspaceReadOnly bool) []string {
+	mount := "type=bind,src=" + workspaceRoot + ",dst=/workspace"
+	if workspaceReadOnly {
+		mount += ",readonly,bind-propagation=rprivate,bind-recursive=readonly"
+	}
 	return []string{
 		"--pull", "never",
 		"--network", "none",
@@ -21,7 +35,7 @@ func DockerSandboxBaseArgs(pidsLimit int, workspaceRoot, containerCWD string) []
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--pids-limit", strconv.Itoa(pidsLimit),
-		"--mount", "type=bind,src=" + workspaceRoot + ",dst=/workspace",
+		"--mount", mount,
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
 		"--workdir", containerCWD,
 		"--env", "HOME=/tmp",

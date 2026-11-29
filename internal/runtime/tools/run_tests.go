@@ -1,14 +1,15 @@
-// run_tests.go 提供 run_tests 只读执行器：在工作区内跑测试命令，
-// 解析退出码与失败用例，返回结构化结果供模型与 UI 引用。不改代码。
+// [INPUT]: 经审批的测试 argv、装配的执行边界与环境白名单。
+// [OUTPUT]: 返回进程退出码、合并输出和结构化测试计数。
+// [POS]: 复用 ExecRunner 的工作区、HOME 和进程生命周期。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+//
 // Author: fxbin
 package tools
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -27,9 +28,12 @@ const runTestsMaxOutput = 256 * 1024
 const runTestsMaxFailures = 50
 
 // RunTests 在工作区执行测试 argv 并结构化汇总结果。
-type RunTests struct{ Workspace Workspace }
+type RunTests struct {
+	Workspace Workspace
+	Command   ExecCommand
+}
 
-// SideEffect 声明 run_tests 启动子进程但不改工作区源文件；按 process 分类以便审批。
+// SideEffect 将测试子进程归为 process，由现有执行策略决定审批。
 func (RunTests) SideEffect() contract.SideEffectClass { return contract.SideEffectProcess }
 
 // Spec 返回 run_tests 的受限 JSON 参数定义。
@@ -92,65 +96,50 @@ func (tool RunTests) Execute(ctx context.Context, raw json.RawMessage) contract.
 			return contract.ToolFailure("invalid_arguments", "argv entries must be non-empty and free of NUL")
 		}
 	}
-	timeout := runTestsTimeout
-	if args.TimeoutMS > 0 {
-		timeout = time.Duration(args.TimeoutMS) * time.Millisecond
+	timeout := args.TimeoutMS
+	if timeout <= 0 {
+		timeout = int(runTestsTimeout.Milliseconds())
 	}
-	cwd := tool.Workspace.Root
-	if strings.TrimSpace(args.CWD) != "" {
-		resolved, _, err := tool.Workspace.Resolve(args.CWD)
-		if err != nil {
-			return contract.ToolFailure("invalid_path", "cwd must be a workspace directory")
-		}
-		cwd = resolved
+	if timeout > int(runTestsTimeout.Milliseconds()) {
+		return contract.ToolFailure("invalid_arguments", "run_tests timeout exceeds 10 minutes")
 	}
-	started := time.Now()
-	output, exitCode, err := runTestsCommand(ctx, cwd, timeout, args.Argv)
-	duration := time.Since(started).Milliseconds()
-	if err != nil && output == "" {
-		return contract.ToolFailure("test_run_failed", err.Error())
+	if strings.TrimSpace(args.CWD) == "" {
+		args.CWD = ""
+	}
+	command := tool.Command
+	command.Workspace = tool.Workspace
+	result := command.executeArgv(ctx, ExecArguments{
+		Argv: args.Argv, CWD: args.CWD, TimeoutMS: timeout, MaxOutputBytes: runTestsMaxOutput,
+	}, execRunOptions{requireHome: true, workspaceReadOnly: !command.HostWrite, format: formatRunTests})
+	if result.Code == "start" {
+		result.Code = "test_run_failed"
+	}
+	return result
+}
+
+// formatRunTests 保留正常退出的测试回执。中断或进程未启动时不报告测试计数。
+func formatRunTests(data execCommandOutput, code string, outputBytes int64) contract.ToolResult {
+	if code == "cancelled" {
+		return contract.ToolFailure(code, "test command did not finish before cancellation or timeout")
+	}
+	output := string(contract.Redact([]byte(data.Stdout)))
+	if data.Signal != "" || data.Backend == string(ExecBackendDocker) && isDockerLaunchExit(data.ExitCode) {
+		return contract.ToolFailure("test_run_failed", incompleteCommandPreview(data.ExitCode, output))
 	}
 	parsed := parseTestOutput(output)
-	parsed.Argv = args.Argv
-	if strings.TrimSpace(args.CWD) != "" {
-		parsed.CWD = args.CWD
+	parsed.Argv = data.Argv
+	if data.CWD != "" {
+		parsed.CWD = data.CWD
 	}
-	parsed.ExitCode = exitCode
-	parsed.DurationMS = duration
+	parsed.ExitCode = data.ExitCode
+	parsed.DurationMS = data.DurationMS
 	parsed.OutputTail = tailText(output, 8*1024)
-	if len(output) > runTestsMaxOutput {
-		parsed.Truncated = true
-	}
+	parsed.Truncated = data.OutputCapped
 	preview := fmt.Sprintf("exit=%d failed=%d passed=%d", parsed.ExitCode, parsed.Failed, parsed.Passed)
 	if parsed.Failed > 0 {
 		preview += " · " + parsed.Failures[0].Name
 	}
-	return contract.ToolSuccess(parsed, preview, int64(len(output)), "", parsed.Truncated)
-}
-
-// runTestsCommand 以 argv 执行测试并收集合并输出。
-func runTestsCommand(ctx context.Context, dir string, timeout time.Duration, argv []string) (string, int, error) {
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	command.Dir = dir
-	var combined limitedBuffer
-	combined.limit = runTestsMaxOutput
-	command.Stdout = &combined
-	command.Stderr = &combined
-	err := command.Run()
-	exitCode := 0
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return combined.String(), 124, fmt.Errorf("test command timed out after %s", timeout)
-		} else {
-			return combined.String(), 1, err
-		}
-	}
-	return string(contract.Redact([]byte(combined.String()))), exitCode, nil
+	return contract.ToolSuccess(parsed, preview, outputBytes, "", parsed.Truncated)
 }
 
 // tailText 返回去掉首尾空白后的末尾片段，空输入为空串。

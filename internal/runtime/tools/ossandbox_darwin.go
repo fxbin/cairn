@@ -33,7 +33,14 @@ func ConfineArgv(options SeatbeltOptions, argv []string) (wrapped []string, clea
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := os.CreateTemp("", "cairn-seatbelt-*.sb")
+	profileDir := ""
+	if options.WorkspaceReadOnly {
+		profileDir = commandHomeBase(os.TempDir(), options.WorkspaceRoot)
+		if profileDir == "" {
+			return nil, nil, newSandboxConfinementError(SandboxConfinementTempDir, "no temporary directory outside the read-only workspace is available")
+		}
+	}
+	file, err := os.CreateTemp(profileDir, "cairn-seatbelt-*.sb")
 	if err != nil {
 		return nil, nil, err
 	}
