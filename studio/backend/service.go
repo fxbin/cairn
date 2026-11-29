@@ -250,6 +250,11 @@ func (service *Service) GetTask(ctx context.Context, request TaskGetRequest) (ap
 	return service.api.GetTask(ctx, request)
 }
 
+// TaskContext 读取工作区任务上下文。
+func (service *Service) TaskContext(ctx context.Context, request TaskGetRequest) (TaskContextResponse, error) {
+	return service.api.TaskContext(ctx, request)
+}
+
 // ControlTask 更新任务状态或请求一次执行分配。
 func (service *Service) ControlTask(ctx context.Context, request TaskControlRequest) (TaskControlAck, error) {
 	return service.api.ControlTask(ctx, request)
