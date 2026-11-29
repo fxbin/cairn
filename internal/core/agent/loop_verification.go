@@ -1344,6 +1344,16 @@ func approvalRequestedDraft(input RunInput, turnID domain.TurnID, operationID do
 	}{Fingerprint: decision.Fingerprint, Summary: decision.Summary, Rule: decision.RuleID})}
 }
 
+// verificationEnvironmentReady 在固定验证命令启动前核对执行环境。工具注册表实现了
+// VerificationEnvironmentGuard 时由它判定；没有实现时不做额外核对，行为与此前一致。
+func (loop *Loop) verificationEnvironmentReady(ctx context.Context, arguments json.RawMessage) error {
+	guard, ok := loop.Tools.(VerificationEnvironmentGuard)
+	if !ok {
+		return nil
+	}
+	return guard.VerificationEnvironmentReady(ctx, "exec_command", arguments)
+}
+
 // executeVerificationCommand 在策略授权后执行单条冻结验证命令并记录证据。
 // beforeObservation 是调用方在审批决定时已计算的同一 verifier 视图观察值；
 // 两次计算之间只发生事件追加（工作区已加锁且无工具执行），因此可安全复用，
@@ -1365,6 +1375,10 @@ func (loop *Loop) executeVerificationCommand(ctx context.Context, projection *do
 	}
 	if !equalVerificationArguments(proposal.Arguments, command.Arguments) {
 		return errors.New("verification command arguments do not match the persisted proposal")
+	}
+	// 环境核对在 operation_started 之前：核对失败时没有悬挂的已启动操作，运行直接失败关闭。
+	if err := loop.verificationEnvironmentReady(ctx, command.Arguments); err != nil {
+		return err
 	}
 	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(operationPayload{ToolName: "exec_command", SideEffectClass: string(contract.SideEffectProcess), MutationBarrier: false})}); err != nil {
 		return err

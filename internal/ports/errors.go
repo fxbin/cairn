@@ -107,6 +107,19 @@ type VerificationFailureError struct {
 // Error 返回可反馈给模型的验证失败信息。
 func (err *VerificationFailureError) Error() string { return err.Feedback }
 
+// VerificationEnvironmentError 表示固定验证命令启动前核对执行环境失败：验证所依赖
+// 的环境前提不成立，继续执行会得到不可信的验证结论。它是终态错误，不是给模型的
+// 反馈——模型无法修复执行环境。Reason 是可诊断的原因，不含密钥；受控目录创建或
+// 校验失败时可能带出该临时目录的路径。
+type VerificationEnvironmentError struct {
+	Reason string
+}
+
+// Error 返回稳定前缀加原因，便于在不看调用栈的情况下定位。
+func (err *VerificationEnvironmentError) Error() string {
+	return "verification environment unavailable: " + err.Reason
+}
+
 // LoopGuardExceededError 表示运行因确定性的重复失败、周期或无进展规则而提前终止。
 type LoopGuardExceededError struct{ Reason string }
 

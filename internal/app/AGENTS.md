@@ -7,12 +7,13 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 ## 成员
 
 AGENTS.md: 模块职责地图与文件成员入口。
-boot.go: Boot 统一资源所有权。钩子先校验，冻结规则分别注入约束与Core动作。
+boot.go: Boot 统一资源所有权，含 Journal、工作区锁与命令主目录。钩子先校验，冻结规则分别注入约束与Core动作。
 boot_test.go: 回归 Boot 唯一装配模型、工具、授权和存储。资源所有权覆盖运行与恢复。
 boot_tool_callbacks.go: 显式绑定能力召回工具与本次Journal。服务端强制工作区范围。
 boot_tool_callbacks_test.go: 回归 Boot 回调绑定本次记忆与消息资源。最小组合不构造可选回调。
 hooks.go: 纯校验执行配置并转换冻结规则。工作流与运行入口共用。
 hooks_test.go: 真实运行与Workflow入口拒绝非法规则。冻结投影和Doctor口径回归。
+command_home_test.go: 回归受控 HOME 第一次使用时才创建、随关闭回收；释放或目录被删后命令失败关闭，装配本身不创建目录。
 context_provider_test.go: 验证显式技能配置与历史正文投影装配。
 contract.go: FrozenRunConfig 绑定运行清单与历史配置。恢复沿用同一序列化合同。
 delegate_async.go: AsyncDelegateRuntime 跟踪子运行生命周期。父运行返回前回收进程内任务。
@@ -34,7 +35,7 @@ memory_consolidate_test.go: 回归 MemoryConsolidation 校验来源后写入派�
 memory_evolution.go: EvolutionCandidate 冻结评测引用与候选状态。试运行不改变生产默认。
 memory_evolution_test.go: 回归 EvolutionCandidate 冻结评测引用与候选状态。试运行不改变生产默认。
 memory_test.go: 回归 Memory 用例捕获结构化结果并生成召回证据。记忆不决定运行终态。
-minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
+minimal_kernel.go: MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝；固定验证命令的环境核对是唯一显式保留的可选端口。
 minimal_kernel_test.go: 回归 MinimalRegistry 隐藏可选能力方法。冲突配置在资源创建前拒绝。
 project_instructions.go: ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
 project_instructions_test.go: 回归 ProjectInstructionSnapshot 冻结脱敏规约。新运行读取当前来源，恢复读取历史。
@@ -87,6 +88,8 @@ subagent_progress_test.go: 回归 SubagentProgress 投影父子进展与细节�
 subagent_resume.go: SubagentResume 重建已分派子运行。历史关联阻止重复委派。
 subagent_resume_test.go: 回归 SubagentResume 重建已分派子运行。历史关联阻止重复委派。
 subagent_review.go: SubagentReview 区分产出与独立验收来源。角色标签不能授予权限。
+verification_environment_test.go: 验证默认装配与最小预设交给 Loop 的注册表都保留固定验证命令的环境核对端口，结论原样到达。
+verification_index_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
 verifier.go: 派生隔离文件工具。冻结标准选择与结构化输出共用同一合同。
 verifier_test.go: 回归只读配置、标准选择与结构化输出失败关闭。
 verifier_context.go: 核对目标 Run 终态及历史工作区观察。只传有界验收上下文。

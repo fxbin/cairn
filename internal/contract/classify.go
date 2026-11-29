@@ -54,6 +54,8 @@ const (
 	FailurePaymentRequired = "payment_required"
 	// FailureProviderCapabilityMismatch 表示 Provider 违背冻结能力合同。
 	FailureProviderCapabilityMismatch = "provider_capability_mismatch"
+	// FailureVerificationEnvironment 表示固定验证命令因执行环境前提不成立而没有启动。
+	FailureVerificationEnvironment = "verification_environment_unavailable"
 )
 
 var knownTerminalFailureClasses = map[string]struct{}{
@@ -78,6 +80,7 @@ var knownTerminalFailureClasses = map[string]struct{}{
 	FailureRateLimited:                       {},
 	FailurePaymentRequired:                   {},
 	FailureProviderCapabilityMismatch:        {},
+	FailureVerificationEnvironment:           {},
 }
 
 // budgetFailureClasses 是 Agent 自身预算终止的闭合子集：这类终态携带完整的
@@ -112,6 +115,7 @@ func ClassifyError(err error) string {
 	var denied *ports.PolicyDeniedError
 	var exhausted *ports.BudgetExceededError
 	var guarded *ports.LoopGuardExceededError
+	var environment *ports.VerificationEnvironmentError
 	var providerFailure ports.ClassifiedError
 	switch {
 	case errors.As(err, &waiting):
@@ -122,6 +126,8 @@ func ClassifyError(err error) string {
 		return "budget_" + exhausted.Dimension
 	case errors.As(err, &guarded):
 		return "loop_guard_" + guarded.Reason
+	case errors.As(err, &environment):
+		return FailureVerificationEnvironment
 	case errors.Is(err, context.DeadlineExceeded):
 		return FailureTimeout
 	case errors.Is(err, context.Canceled):
