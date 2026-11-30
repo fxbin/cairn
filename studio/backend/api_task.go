@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 App 持久任务门面与桌面运行事件通道。
-// [OUTPUT]: 提供任务创建、查询、显式变更和执行分配。
+// [OUTPUT]: 提供任务创建、查询、历史分页、显式变更和执行分配。
 // [POS]: 任务版本与运行证据由 App 校验。桌面只映射请求。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -40,6 +40,12 @@ type TaskGetRequest struct {
 	Workspace string `json:"workspace"`
 	StateDir  string `json:"state_dir,omitempty"`
 	TaskID    string `json:"task_id"`
+}
+
+// TaskTimelineRequest 指定任务的工作区、身份和较早记录的游标。
+type TaskTimelineRequest struct {
+	TaskGetRequest
+	Cursor string `json:"cursor,omitempty"`
 }
 
 // TaskContextResponse 返回权威只读投影与 CLI 共用的有界摘要。
@@ -118,6 +124,18 @@ func (api *API) TaskContext(ctx context.Context, request TaskGetRequest) (TaskCo
 		return TaskContextResponse{}, err
 	}
 	return TaskContextResponse{Context: view, Summary: contract.RenderTaskHandoff(view)}, nil
+}
+
+// TaskTimeline 从 App 读取当前工作区内的任务历史。
+func (api *API) TaskTimeline(ctx context.Context, request TaskTimelineRequest) (app.TaskTimelinePage, error) {
+	if strings.TrimSpace(request.TaskID) == "" {
+		return app.TaskTimelinePage{}, errInvalid("task_id is required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return app.TaskTimelinePage{}, err
+	}
+	return api.service.TaskTimeline(ctx, app.TaskScope(scope), app.TaskID(request.TaskID), request.Cursor)
 }
 
 // ControlTask 将显式修改或执行分配交给 App。

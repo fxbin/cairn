@@ -49,6 +49,8 @@ import type {
   TaskDetail,
   TaskListPage,
   TaskListRequest,
+  TaskTimelinePage,
+  TaskTimelineRequest,
   TaskContextResponse,
   WorkflowControlRequest,
   WorkflowControlResult,
@@ -95,6 +97,8 @@ export const desktop = {
     call(() => DesktopAPI.GetTask(request)),
   controlTask: (request: TaskControlRequest): Promise<TaskControlResult> =>
     call(() => DesktopAPI.ControlTask(request)),
+  taskTimeline: (request: TaskTimelineRequest): Promise<TaskTimelinePage> =>
+    call(() => DesktopAPI.TaskTimeline(request)),
   taskContext: (request: TaskContextReadRequest): Promise<TaskContextResponse> =>
     call(() => DesktopAPI.TaskContext(request)),
   health: (): Promise<HealthResult> => call(() => DesktopAPI.Health()),
