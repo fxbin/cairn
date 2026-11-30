@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO 与权威实例状态形状。
+ * [OUTPUT]: 传输 DTO、权威实例状态和任务历史分页。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -579,6 +579,33 @@ export interface TaskContextReadRequest {
   workspace: string;
   task_id: string;
   state_dir?: string;
+}
+
+export interface TaskTimelineRequest extends TaskContextReadRequest {
+  cursor?: string;
+}
+
+export interface TaskTimelineEntry {
+  id: string;
+  source: "task" | "workflow" | "run";
+  kind: string;
+  at: string;
+  sequence: number;
+  event_hash?: string;
+  workflow_id?: string;
+  run_id?: string;
+  session_id?: string;
+  operation_id?: string;
+  step?: string;
+  attempt?: number;
+  state?: string;
+  artifact_sha256?: string;
+}
+
+export interface TaskTimelinePage {
+  entries: TaskTimelineEntry[];
+  gaps: Array<{ source: string; reason: string }>;
+  next_cursor?: string;
 }
 
 export interface TaskContextResponse {

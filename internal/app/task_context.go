@@ -3,7 +3,7 @@
 // 原因码；只有任务本身读不到才返回错误。
 //
 // [INPUT]: 任务库、工作流事件链、运行 Journal 与内容寻址制品库，全部只读打开。
-// [OUTPUT]: 返回 TaskContextV1。验收决定需经对应路径的权威证据核验。
+// [OUTPUT]: 返回 TaskContextV1。时间线复用任务与分配的只读快照。
 // [POS]: 应用层只读读取器。不取工作区锁或实例锁，不写任何文件，不改任何运行事实；验证报告
 // 只取输出制品里的报告项，模型的最终回复不进入投影。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -36,34 +36,43 @@ const taskContextReadAttempts = 2
 // TaskContext 以只读方式投影持久任务的上下文：逐字段带来源、版本锚点与可信状态。
 // 完整性失败不返回错误，而是落到对应字段的 blocked；任务不存在或任务库打不开才返回错误。
 func (Service) TaskContext(ctx context.Context, scope TaskScope, id TaskID) (contract.TaskContextV1, error) {
-	if err := ctx.Err(); err != nil {
-		return contract.TaskContextV1{}, err
-	}
-	scope, hash, err := scope.resolve()
+	current, assignments, scope, hash, err := readTaskContextRecord(ctx, scope, id)
 	if err != nil {
 		return contract.TaskContextV1{}, err
-	}
-	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), true)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return contract.TaskContextV1{}, fmt.Errorf("%w: %s", ErrTaskNotFound, id)
-		}
-		return contract.TaskContextV1{}, err
-	}
-	defer store.Close()
-	current, assignments, err := store.Read(ctx, id)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return contract.TaskContextV1{}, fmt.Errorf("%w: %s", ErrTaskNotFound, id)
-		}
-		return contract.TaskContextV1{}, err
-	}
-	if current.WorkspaceHash != hash {
-		return contract.TaskContextV1{}, fmt.Errorf("%w: task workspace mismatch", ErrStateCorrupt)
 	}
 	input := taskContextTaskInput(current)
 	taskContextSources(ctx, scope.StateDir, hash, current, assignments, &input)
 	return contract.ComposeTaskContext(input)
+}
+
+// readTaskContextRecord 核对工作区并读取同一事务中的任务和分配。
+func readTaskContextRecord(ctx context.Context, scope TaskScope, id TaskID) (task.Task, []task.Assignment, TaskScope, string, error) {
+	if err := ctx.Err(); err != nil {
+		return task.Task{}, nil, TaskScope{}, "", err
+	}
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return task.Task{}, nil, TaskScope{}, "", err
+	}
+	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), true)
+	if errors.Is(err, os.ErrNotExist) {
+		return task.Task{}, nil, TaskScope{}, "", fmt.Errorf("%w: %s", ErrTaskNotFound, id)
+	}
+	if err != nil {
+		return task.Task{}, nil, TaskScope{}, "", err
+	}
+	defer store.Close()
+	current, assignments, err := store.Read(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return task.Task{}, nil, TaskScope{}, "", fmt.Errorf("%w: %s", ErrTaskNotFound, id)
+	}
+	if err != nil {
+		return task.Task{}, nil, TaskScope{}, "", err
+	}
+	if current.WorkspaceHash != hash {
+		return task.Task{}, nil, TaskScope{}, "", fmt.Errorf("%w: task workspace mismatch", ErrStateCorrupt)
+	}
+	return current, assignments, scope, hash, nil
 }
 
 // taskContextBlocked 把来源失败整理成合同层的失败说明。
