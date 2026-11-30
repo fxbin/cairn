@@ -57,7 +57,15 @@ type WorkflowDefinitionRef = workflow.DefinitionRef
 type WorkflowNode = workflow.Node
 
 // SaveWorkflowDefinition 先校验并保存脱敏正文，再按预期修订追加索引。
-func (Service) SaveWorkflowDefinition(ctx context.Context, scope WorkflowScope, draft WorkflowDefinitionDraft, expectedRevision uint64) (WorkflowDefinition, error) {
+func (service Service) SaveWorkflowDefinition(ctx context.Context, scope WorkflowScope, draft WorkflowDefinitionDraft, expectedRevision uint64) (WorkflowDefinition, error) {
+	if isTaskPlanDefinition(draft.ID) {
+		return WorkflowDefinition{}, errors.New("task plans must be saved through their owning task")
+	}
+	return service.saveWorkflowDefinition(ctx, scope, draft, expectedRevision)
+}
+
+// saveWorkflowDefinition 持久化规范化定义与版本索引，Task 计划复用同一存储合同。
+func (Service) saveWorkflowDefinition(ctx context.Context, scope WorkflowScope, draft WorkflowDefinitionDraft, expectedRevision uint64) (WorkflowDefinition, error) {
 	if err := ctx.Err(); err != nil {
 		return WorkflowDefinition{}, err
 	}
@@ -149,7 +157,7 @@ func loadWorkflowDefinition(ctx context.Context, scope WorkflowScope, hash strin
 	return definition, reference, nil
 }
 
-// ListWorkflowDefinitions 返回每个定义的最新修订。空工作区的查询不创建库。
+// ListWorkflowDefinitions 返回通用工作流的最新修订。空工作区的查询不创建库。
 func (Service) ListWorkflowDefinitions(ctx context.Context, scope WorkflowScope) ([]WorkflowDefinition, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -172,6 +180,9 @@ func (Service) ListWorkflowDefinitions(ctx context.Context, scope WorkflowScope)
 	}
 	definitions := make([]WorkflowDefinition, 0, len(references))
 	for _, reference := range references {
+		if isTaskPlanDefinition(reference.ID) {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
