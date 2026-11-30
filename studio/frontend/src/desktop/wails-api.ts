@@ -47,6 +47,8 @@ import type {
   TaskDetail,
   TaskListPage,
   TaskListRequest,
+  TaskTimelinePage,
+  TaskTimelineRequest,
   TaskContextResponse,
   WorkflowControlRequest,
   WorkflowControlResult,
@@ -101,6 +103,7 @@ interface DesktopBindings {
   ListTasks(request: TaskListRequest): Promise<TaskListPage>;
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;
   ControlTask(request: TaskControlRequest): Promise<TaskControlResult>;
+  TaskTimeline(request: TaskTimelineRequest): Promise<TaskTimelinePage>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
   ControlWorkflow(request: WorkflowControlRequest): Promise<WorkflowControlResult>;
   ListMemories(request: WorkspaceRequest): Promise<Array<{ id: string; kind: string; run_id?: string; outcome: string; status: string; trusted_verification: boolean; created_at?: string }>>;
