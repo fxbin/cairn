@@ -255,6 +255,11 @@ func (service *Service) GetTask(ctx context.Context, request TaskGetRequest) (ap
 	return service.api.GetTask(ctx, request)
 }
 
+// TaskTimeline 分页读取持久任务历史。
+func (service *Service) TaskTimeline(ctx context.Context, request TaskTimelineRequest) (app.TaskTimelinePage, error) {
+	return service.api.TaskTimeline(ctx, request)
+}
+
 // TaskContext 读取工作区任务上下文。
 func (service *Service) TaskContext(ctx context.Context, request TaskGetRequest) (TaskContextResponse, error) {
 	return service.api.TaskContext(ctx, request)
