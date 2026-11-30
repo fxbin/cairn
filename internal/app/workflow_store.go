@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖workflow SQLite 叶子、制品与状态根。
- * [OUTPUT]: 提供工作流存储路径、打开、追加和任务读取。
+ * [OUTPUT]: 提供工作流存储打开、追加及事件链读取。
  * [POS]: 应用存储连接；不更改事件编码、迁移或链头 CAS。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -24,24 +24,30 @@ import (
 
 // reload 重放工作流链并返回唯一权威投影；存储缺失与链损坏分别失败关闭。
 func (execution workflowExecution) reload(ctx context.Context, id workflow.ID) (*workflow.Snapshot, error) {
+	snapshot, _, err := execution.reloadHistory(ctx, id)
+	return snapshot, err
+}
+
+// reloadHistory 用同一批事件核对身份并生成投影，供原始锚点的只读接口复用。
+func (execution workflowExecution) reloadHistory(ctx context.Context, id workflow.ID) (*workflow.Snapshot, []workflow.Event, error) {
 	events, err := execution.store.Load(ctx, id)
 	if err != nil {
 		if workflowsqlite.IsStateCorruptError(err) {
-			return nil, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+			return nil, nil, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	if len(events) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrWorkflowNotFound, id)
+		return nil, nil, fmt.Errorf("%w: %s", ErrWorkflowNotFound, id)
 	}
 	snapshot, err := workflow.Project(events)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+		return nil, nil, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if snapshot.WorkflowID != id || snapshot.WorkspaceHash != execution.workspaceHash {
-		return nil, fmt.Errorf("%w: workflow instance identity mismatch", ErrStateCorrupt)
+		return nil, nil, fmt.Errorf("%w: workflow instance identity mismatch", ErrStateCorrupt)
 	}
-	return snapshot, nil
+	return snapshot, events, nil
 }
 
 // appendDraft 以链头 CAS 追加一个工作流事件；本执行器是链的唯一写入方，

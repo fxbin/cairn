@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: Journal 完整事件或流式精简事件。
+ * [OUTPUT]: 运行事件词表、时间线以及子运行的只读投影。
+ * [POS]: 运行和任务时间线复用事件词表。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 /** 投影输入最小事件形状：完整 DomainEvent 与流式轻量事件均可传入。 */
 export interface ProjectionEvent {
   event_id?: string;
@@ -55,6 +61,11 @@ const typeLabels: Record<string, string> = {
   subagent_delegated: "子运行委派",
   subagent_completed: "子运行完成",
 };
+
+/** 复用运行事件的展示词表。 */
+export function runTimelineLabel(type: string): string {
+  return typeLabels[type] ?? type;
+}
 
 function toneOf(type: string): TimelineItem["tone"] {
   if (type.includes("failed") || type.includes("denied") || type === "policy_decided") {
@@ -114,7 +125,7 @@ export function toTimeline(events: ProjectionEvent[]): TimelineItem[] {
     id: event.event_id || `${event.run_id}-${event.seq}`,
     seq: event.seq,
     type: event.type,
-    label: typeLabels[event.type] || event.type,
+    label: runTimelineLabel(event.type),
     detail: event.type === "context_compacted" ? compactionTimelineDetail(event.payload) : payloadText(event.payload),
     tone: toneOf(event.type),
   }));
