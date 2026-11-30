@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、证据与显式控制。
+ * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、证据、时间线与显式控制。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -15,6 +15,7 @@ import type {
   WorkflowControlRequest,
   WorkflowInstanceView,
 } from "../desktop/types";
+import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
@@ -191,6 +192,13 @@ export default function TaskCenter(props: TaskCenterProps) {
               <h2>任务来源待核验</h2>
               <p role="alert">{selected.item.reason || "没有可信的任务来源。"}</p>
               <code>{selected.item.id}</code>
+              <TaskTimeline
+                key={workspace + ":" + selected.item.id}
+                workspace={workspace}
+                taskId={selected.item.id}
+                onOpenRun={props.onOpenRun}
+                onOpenEvidence={props.onOpenEvidence}
+              />
               <TaskContextPanel workspace={workspace} taskId={selected.item.id} onOpenRun={props.onOpenRun} />
             </article>
           )}
@@ -336,6 +344,13 @@ function TaskCenterDetail({
         </section>
       )}
       {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(detail.completion!.run_id)}>查看原运行证据</button></p>}
+      <TaskTimeline
+        key={workspace + ":" + detail.id}
+        workspace={workspace}
+        taskId={detail.id}
+        onOpenRun={onOpenRun}
+        onOpenEvidence={onOpenEvidence}
+      />
       <TaskContextPanel key={detail.revision} workspace={workspace} taskId={detail.id} onOpenRun={onOpenRun} />
       <div className="wb-wf-history-actions" role="group" aria-label="任务操作">
         {!detail.workflow_binding && active && settled && (

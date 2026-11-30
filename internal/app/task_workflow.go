@@ -1,5 +1,5 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
-// [OUTPUT]: 提供自主任务启动、冷恢复与验收锚点。
+// [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
 // [POS]: 任务先记录绑定。工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -251,16 +251,22 @@ func readTaskWorkflowSnapshot(ctx context.Context, stateDir, hash string, curren
 // loadTaskWorkflowSnapshot 以只读方式打开工作流库并重放任务绑定的实例链。绑定形状不
 // 合法、库或实例缺失与链损坏各自失败关闭；实例与任务绑定是否一致留给调用方核对。
 func loadTaskWorkflowSnapshot(ctx context.Context, stateDir, hash string, current task.Task) (*workflow.Snapshot, error) {
+	snapshot, _, err := loadTaskWorkflowHistory(ctx, stateDir, hash, current)
+	return snapshot, err
+}
+
+// loadTaskWorkflowHistory 只读加载绑定的工作流投影及同一批事件。
+func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current task.Task) (*workflow.Snapshot, []workflow.Event, error) {
 	if err := validateTaskWorkflowBinding(current); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	store, err := openWorkflowStoreReadOnly(stateDir, hash)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer store.Close()
 	execution := workflowExecution{stateDir: stateDir, workspaceHash: hash, store: store}
-	return execution.reload(ctx, workflow.ID(current.WorkflowBinding.WorkflowID))
+	return execution.reloadHistory(ctx, workflow.ID(current.WorkflowBinding.WorkflowID))
 }
 
 // validateTaskWorkflowBinding 核对已保存的绑定形状与版本推进。
