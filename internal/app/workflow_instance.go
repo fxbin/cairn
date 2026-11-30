@@ -62,7 +62,7 @@ func (Service) CreateWorkflowInstance(ctx context.Context, options StartWorkflow
 
 // createWorkflowInstanceAt 以预期空链追加创建事件。任务负责先持久化指定实例身份。
 func createWorkflowInstanceAt(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID string) (WorkflowStatusView, error) {
-	if strings.HasPrefix(string(ref.ID), taskWorkflowDefinitionPrefix) != (taskID != "") ||
+	if isTaskPlanDefinition(ref.ID) || strings.HasPrefix(string(ref.ID), taskWorkflowDefinitionPrefix) != (taskID != "") ||
 		taskID != "" && ref.ID != taskWorkflowDefinitionID(TaskID(taskID)) {
 		return WorkflowStatusView{}, errors.New("task workflow definitions require their owning task")
 	}
@@ -162,7 +162,7 @@ func prepareWorkflowStart(ctx context.Context, options StartWorkflowOptions) (Wo
 	if options.Revision == 0 {
 		return WorkflowScope{}, "", WorkflowDefinition{}, WorkflowDefinitionRef{}, errors.New("workflow start requires an explicitly selected definition revision")
 	}
-	if strings.HasPrefix(string(options.DefinitionID), taskWorkflowDefinitionPrefix) {
+	if isTaskPlanDefinition(options.DefinitionID) || strings.HasPrefix(string(options.DefinitionID), taskWorkflowDefinitionPrefix) {
 		return WorkflowScope{}, "", WorkflowDefinition{}, WorkflowDefinitionRef{}, errors.New("task workflow definitions require their owning task")
 	}
 	if err := validateHookConfiguration(scope.Config); err != nil {
@@ -333,6 +333,9 @@ func (execution *workflowExecution) prepareVersionedWorkflow(ctx context.Context
 	}
 	if snapshot.Definition == nil {
 		return errors.New("workflow action requires a versioned instance")
+	}
+	if snapshot.TaskID == "" && isTaskPlanDefinition(snapshot.Definition.ID) {
+		return errors.New("task workflow definitions require their owning task")
 	}
 	if err := config.Validate(execution.configuration); err != nil {
 		return err

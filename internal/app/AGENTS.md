@@ -109,7 +109,7 @@ subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不�
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
-task_plan.go: 离线生成任务计划；按任务版本和摘要显式保存定义，不创建运行或绑定。
+task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
 task_context_test.go: 回归任务上下文的确定性、只读、逐字段落状态、制品在位判定与返工期间证据不回退。
 task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。游标按原记录续读。来源校验失败显示缺口。
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
@@ -125,7 +125,7 @@ telemetry_test.go: 回归 Telemetry 装配可选导出并收束资源。导出�
 trial_activation.go: TrialActivation 只读解析显式试运行变体。不改变生产默认配置。
 trial_activation_test.go: 回归 TrialActivation 只读解析显式试运行变体。不改变生产默认配置。
 user_directory_test.go: 验证用户根 OAuth 存储、权限与按身份退出。
-workflow_definition.go: 校验宿主草案并冻结制品。查询验证修订与工作区归属。
+workflow_definition.go: 校验宿主草案并冻结制品。通用目录和保存排除 Task 专属计划。
 workflow_exec.go: 工作流写入前校验钩子。执行、恢复与人工验收分别持久化。
 workflow_exec_test.go: 回归 WorkflowExecution 持久化执行、验证和人工验收步骤。恢复遵循已有步骤事实。
 workflow_instance.go: 装配不可变定义实例。实例锁内核对人工决定。区分过期工具审批与实例锁冲突。
