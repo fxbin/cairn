@@ -10,11 +10,13 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
@@ -69,9 +71,36 @@ func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 		return WorkflowDefinition{}, fmt.Errorf("%w: plan digest does not match the reviewed plan", ErrTaskConflict)
 	}
 	d := plan.Definition
-	return service.SaveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{
+	return service.saveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{
 		ID: d.ID, Name: d.Name, Nodes: d.Nodes, Verification: d.Verification,
 	}, expected)
+}
+
+// taskPlanDefinitionPrefix 保留显式审阅计划的定义命名空间。
+const taskPlanDefinitionPrefix = taskWorkflowDefinitionPrefix + "plan_"
+
+// taskPlanDefinitionID 返回持久任务独占的计划定义标识。
+func taskPlanDefinitionID(id TaskID) WorkflowDefinitionID {
+	return WorkflowDefinitionID(taskPlanDefinitionPrefix + string(id))
+}
+
+// isTaskPlanDefinition 识别当前计划和早期草稿生成的精确 Task ID 形状。
+func isTaskPlanDefinition(id WorkflowDefinitionID) bool {
+	value := string(id)
+	if strings.HasPrefix(value, taskPlanDefinitionPrefix) {
+		return true
+	}
+	legacy, ok := strings.CutPrefix(value, "plan-task_")
+	if !ok {
+		return false
+	}
+	stamp, nonce, ok := strings.Cut(legacy, "_")
+	if !ok {
+		return false
+	}
+	unixNano, stampErr := strconv.ParseInt(stamp, 10, 64)
+	entropy, nonceErr := base64.RawURLEncoding.Strict().DecodeString(nonce)
+	return stampErr == nil && unixNano > 0 && nonceErr == nil && len(entropy) == 16
 }
 
 // proposeTaskPlan 使用现有线性工作流合同构造可审阅的模板，没有外部副作用。
@@ -88,7 +117,7 @@ func proposeTaskPlan(view TaskView, expected uint64) (TaskPlan, error) {
 	}
 	title := boundWorkflowOutput(strings.Join(strings.Fields(view.Definition.Goal), " "), taskWorkflowTitleBytes)
 	draft := WorkflowDefinitionDraft{
-		ID: WorkflowDefinitionID("plan-" + string(view.ID)), Name: title,
+		ID: taskPlanDefinitionID(view.ID), Name: title,
 		Nodes: []WorkflowNode{{ID: taskWorkerStepID, Kind: workflow.StepKindExecute, Prompt: view.Prompt(), MaxAttempts: 1}},
 	}
 	if structured {
