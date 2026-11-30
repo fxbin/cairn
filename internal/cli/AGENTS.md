@@ -14,6 +14,7 @@ command_memory_store.go: 记忆捕获、检索与派生检查。
 command_resume_run.go: resume / run 子命令与参数规范化。
 command_app_scope.go: 集中持久任务和工作流的作用域参数。
 command_task.go: 持久任务分页、分配与自主推进。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
+command_task_plan.go: 预览任务计划，或按任务版本和审阅摘要显式保存定义。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
 command_workflow_control.go: 转交绑定链头的显式控制、审批与对账。
