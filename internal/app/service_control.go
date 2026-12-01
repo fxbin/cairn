@@ -1,6 +1,6 @@
 // [INPUT]: 依赖历史Journal、人工判定与Boot。
 // [OUTPUT]: 提供恢复、对账与应急终止用例。
-// [POS]: 恢复前核验冻结计划。应急终止无需装配脚本。
+// [POS]: 恢复前核验冻结计划和手工任务分配。应急终止无需装配脚本。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 控制面用例：Resume / Reconcile / Abort。
@@ -68,7 +68,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifacts(events, options.StateDir, boot.WorkspaceHash, false); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {
@@ -103,6 +103,11 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 		return RunResult{ID: options.RunID}, planErr
 	} else if isRewind {
 		return service.driveRewindRun(ctx, boot, options.RunID, plan.Runs, RewindOptions{Workspace: options.Workspace, StateDir: options.StateDir, Config: options.Config, Approval: options.Approval, OnEvent: options.OnEvent})
+	}
+	if projection.PendingApproval == nil || options.Approval.Approve {
+		if err := restoreAssignedAcceptance(ctx, boot, options.StateDir, projection, events[0]); err != nil {
+			return RunResult{ID: options.RunID}, err
+		}
 	}
 	observation, err := boot.Workspace.ObservationView(options.Config.Verification.VolatilePaths).Observation()
 	if err != nil {
@@ -171,7 +176,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifacts(events, options.StateDir, boot.WorkspaceHash, false); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {
@@ -210,6 +215,11 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 			rewindPlan, isRewind, planErr = rewindPlanOfRun(ctx, boot.Journal, boot.Artifacts, options.RunID)
 			if planErr != nil {
 				return RunResult{ID: options.RunID}, planErr
+			}
+		}
+		if !isWorkflowScript && !isRewind {
+			if err := restoreAssignedAcceptance(ctx, boot, options.StateDir, projection, events[0]); err != nil {
+				return RunResult{ID: options.RunID}, err
 			}
 		}
 	}
@@ -376,7 +386,7 @@ func (service Service) Abort(ctx context.Context, options AbortOptions) (outcome
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifacts(events, options.StateDir, boot.WorkspaceHash, false); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {

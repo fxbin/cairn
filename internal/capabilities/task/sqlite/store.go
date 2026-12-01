@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Task 合同与 SQLite 驱动。
-// [OUTPUT]: 提供只读快照、版本更新与原子的分配写入。
+// [OUTPUT]: 提供只读快照、按 Run 定位任务、版本更新与原子的分配写入。
 // [POS]: 存储任务自身事实与跨库锚点。Run 事实由应用层读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -169,6 +169,16 @@ func (store *Store) Read(ctx context.Context, id task.ID) (task.Task, []task.Ass
 		assignments = append(assignments, assignment)
 	}
 	return current, assignments, rows.Err()
+}
+
+// TaskIDForRun 从不可变分配索引定位任务。普通 Run 没有分配时返回 found=false。
+func (store *Store) TaskIDForRun(ctx context.Context, runID string) (task.ID, bool, error) {
+	var id task.ID
+	err := store.db.QueryRowContext(ctx, "SELECT task_id FROM assignments WHERE run_id = ?", runID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return id, err == nil, err
 }
 
 // ListIDs 以稳定倒序读取不可变主键，游标取严格小于前页的条目。
