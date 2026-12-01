@@ -541,6 +541,7 @@ Usage:
   cairn package enable|disable <name> [--root <path>]
   cairn session list|tree [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session show <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
+  cairn session context <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session fork --from <run-id> <task> [run flags] [--json]
   cairn session continue [--from <run-id>] <task> [run flags] [--json]
   cairn task create <goal> --accept <condition> [--check <id>] [--autonomous --rework-attempts <n>] [scope flags] [--json]

@@ -1,5 +1,5 @@
 // [INPUT]: Journal 回放、会话锚点与可选命令存活观测。
-// [OUTPUT]: 校验会话链和分支锚点，提供会话历史视图。
+// [OUTPUT]: 校验会话链和分支锚点，提供会话历史视图和默认分支前情预览。
 // [POS]: 会话归属只由持久化事件决定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -410,56 +410,82 @@ func resolveSessionContinuation(ctx context.Context, journal interface {
 // ResolveSessionFork 只读验证指定历史运行能否作为新会话分支的来源，并返回
 // 创建锚点。它不创建运行、不修改工作区，也不授予历史回退能力。
 func (service Service) ResolveSessionFork(ctx context.Context, workspacePath, stateDir string, configuration config.Config, runID domain.RunID) (SessionForkAnchor, error) {
+	anchor, _, err := resolveSessionFork(ctx, workspacePath, stateDir, configuration, runID)
+	return anchor, err
+}
+
+// SessionContextPreview 是绑定到历史终态事件边界的默认分支前情预览。
+// 前情仅为历史摘要，不是授权、验证证据或完整模型请求。
+type SessionContextPreview struct {
+	Anchor       SessionForkAnchor `json:"anchor"`
+	PriorContext string            `json:"prior_context"`
+}
+
+// PreviewSessionContext 复用分支创建的来源校验，从同一事件快照生成默认前情卡。
+// 不创建 Run、不写制品、不调用模型，也不改变主会话。
+func (service Service) PreviewSessionContext(ctx context.Context, workspacePath, stateDir string, configuration config.Config, runID domain.RunID) (SessionContextPreview, error) {
+	anchor, events, err := resolveSessionFork(ctx, workspacePath, stateDir, configuration, runID)
+	if err != nil {
+		return SessionContextPreview{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return SessionContextPreview{}, err
+	}
+	return SessionContextPreview{Anchor: anchor, PriorContext: PriorContextCard(events)}, nil
+}
+
+// resolveSessionFork 只读校验同一个事件快照，并将其交给来源选择或前情预览。
+func resolveSessionFork(ctx context.Context, workspacePath, stateDir string, configuration config.Config, runID domain.RunID) (SessionForkAnchor, []domain.Event, error) {
 	if runID == "" {
-		return SessionForkAnchor{}, fmt.Errorf("%w: run ID is required", ErrSessionContinuation)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run ID is required", ErrSessionContinuation)
 	}
 	_, workspaceHash, err := workspaceFor(workspacePath, configuration)
 	if err != nil {
-		return SessionForkAnchor{}, err
+		return SessionForkAnchor{}, nil, err
 	}
 	journal, err := openReadOnlyJournalContext(ctx, stateDir, workspaceHash)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return SessionForkAnchor{}, fmt.Errorf("%w: run %s not found", ErrSessionContinuation, runID)
+			return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s not found", ErrSessionContinuation, runID)
 		}
 		if ctx.Err() != nil {
-			return SessionForkAnchor{}, ctx.Err()
+			return SessionForkAnchor{}, nil, ctx.Err()
 		}
 		if sqlite.IsStateCorruptError(err) {
-			return SessionForkAnchor{}, fmt.Errorf("%w: open run journal: %w", ErrStateCorrupt, err)
+			return SessionForkAnchor{}, nil, fmt.Errorf("%w: open run journal: %w", ErrStateCorrupt, err)
 		}
-		return SessionForkAnchor{}, err
+		return SessionForkAnchor{}, nil, err
 	}
 	defer journal.Close()
 	events, err := journal.Load(ctx, runID)
 	if err != nil {
 		if ctx.Err() != nil {
-			return SessionForkAnchor{}, ctx.Err()
+			return SessionForkAnchor{}, nil, ctx.Err()
 		}
-		return SessionForkAnchor{}, fmt.Errorf("%w: load fork source %s: %v", ErrStateCorrupt, runID, err)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: load fork source %s: %v", ErrStateCorrupt, runID, err)
 	}
 	if len(events) == 0 {
-		return SessionForkAnchor{}, fmt.Errorf("%w: run %s not found", ErrSessionContinuation, runID)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s not found", ErrSessionContinuation, runID)
 	}
 	if err := checkSessionRunContract(events, stateDir, workspaceHash, runID); err != nil {
-		return SessionForkAnchor{}, err
+		return SessionForkAnchor{}, nil, err
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {
-		return SessionForkAnchor{}, fmt.Errorf("%w: replay fork source %s: %v", ErrStateCorrupt, runID, err)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: replay fork source %s: %v", ErrStateCorrupt, runID, err)
 	}
 	if projection.WorkspaceHash != workspaceHash {
-		return SessionForkAnchor{}, fmt.Errorf("%w: run %s belongs to another workspace", ErrSessionContinuation, runID)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s belongs to another workspace", ErrSessionContinuation, runID)
 	}
 	if !projection.Terminal() {
-		return SessionForkAnchor{}, fmt.Errorf("%w: run %s is not terminal", ErrSessionContinuation, runID)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s is not terminal", ErrSessionContinuation, runID)
 	}
 	if projection.SessionID == "" {
-		return SessionForkAnchor{}, fmt.Errorf("%w: run %s has no session identity", ErrSessionContinuation, runID)
+		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s has no session identity", ErrSessionContinuation, runID)
 	}
 	last := events[len(events)-1]
 	if err := validateSessionAncestryAcyclic(ctx, journal, stateDir, workspaceHash, runID); err != nil {
-		return SessionForkAnchor{}, err
+		return SessionForkAnchor{}, nil, err
 	}
 	return SessionForkAnchor{
 		Source: domain.SessionForkSource{
@@ -471,7 +497,7 @@ func (service Service) ResolveSessionFork(ctx context.Context, workspacePath, st
 		SourceSessionID: projection.SessionID,
 		SourceState:     projection.State,
 		SourceTask:      projection.Task,
-	}, nil
+	}, events, nil
 }
 
 // ListSessionTree 只读投影当前工作区的会话树：同 session 内 prev_run_id 形成

@@ -56,7 +56,7 @@ service_artifacts.go: ArtifactIntegrity 校验历史引用和摘要。损坏制�
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
 service_control.go: 恢复与对账先校验钩子。对账所需执行资源被占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。缺失账本不生成虚构记录。
-service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。
+service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
 service_wall_budget_test.go: 验证服务层墙钟预算与取消收尾。
 session.go: PriorContextCard 从历史事件生成前情。缺失字段如实标记。
