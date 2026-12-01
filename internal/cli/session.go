@@ -1,4 +1,4 @@
-// session.go 提供会话树与分支的窄命令行入口：list/show/tree 为只读投影，
+// session.go 提供会话树与分支的窄命令行入口：list/show/tree/context 为只读投影，
 // fork 以首次新任务创建跨会话分支，continue 从明确选定的唯一链尾续链。
 // 选择与预览不留下无任务的幽灵运行；JSON 模式只向 stdout 输出 NDJSON。
 //
@@ -21,7 +21,7 @@ import (
 // sessionCommand 分派会话域的固定子命令；不接受任意 shell 命令。
 func (command Command) sessionCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, fork or continue")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, fork or continue")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -31,12 +31,14 @@ func (command Command) sessionCommand(ctx context.Context, arguments []string) i
 		return command.sessionShow(ctx, arguments[1:])
 	case "tree":
 		return command.sessionTree(ctx, arguments[1:])
+	case "context":
+		return command.sessionContext(ctx, arguments[1:])
 	case "fork":
 		return command.sessionFork(ctx, arguments[1:])
 	case "continue":
 		return command.sessionContinue(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, fork or continue")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, fork or continue")
 		return ExitUsage
 	}
 }
@@ -199,6 +201,41 @@ func writeSessionTreeNode(out io.Writer, tree app.SessionTree, id domain.RunID, 
 	for _, child := range node.Children {
 		writeSessionTreeNode(out, tree, child, prefix+"  ", visited)
 	}
+}
+
+// sessionContext 预览历史终态运行作为分支来源时的默认前情卡，不启动运行。
+func (command Command) sessionContext(ctx context.Context, arguments []string) int {
+	flags := flag.NewFlagSet("session context", flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
+	stateDir := flags.String("state-dir", "", "state directory")
+	configPath := flags.String("config", "", "configuration path")
+	jsonOutput := flags.Bool("json", false, "write JSON to stdout")
+	if err := flags.Parse(normalizeFlagsThenPositionals(arguments, map[string]struct{}{
+		"--workspace": {}, "--state-dir": {}, "--config": {},
+	})); err != nil {
+		return ExitUsage
+	}
+	if flags.NArg() != 1 || strings.TrimSpace(flags.Arg(0)) == "" {
+		fmt.Fprintln(command.Stderr, "session context requires a run ID")
+		return ExitUsage
+	}
+	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	preview, err := command.Service.PreviewSessionContext(ctx, *workspace, *stateDir, configuration, domain.RunID(flags.Arg(0)))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "session context failed:", err)
+		return exitFor(err)
+	}
+	if *jsonOutput {
+		return command.writeJSONOutput("session context", preview)
+	}
+	source := preview.Anchor.Source
+	fmt.Fprintf(command.Stdout, "来源: %s (boundary %d %s)\n默认分支前情（不含完整模型请求）:\n%s", source.RunID, source.LastSeq, source.LastEventHash, preview.PriorContext)
+	return ExitOK
 }
 
 // sessionFork 从历史终态 run 创建新会话分支；--from 必填，任务为位置参数。
