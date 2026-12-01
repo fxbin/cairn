@@ -50,11 +50,11 @@ queue.go: Queue 将输入持久化为待处理、关联或取消状态。锁竞�
 queue_test.go: 回归 Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
 rewind_test.go: 回归 Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
-service.go: Service.Run 在观测前校验钩子并驱动 Boot；任务分配可在同一锁内锚定创建事件。
+service.go: Service.Run 校验钩子并驱动 Boot。创建事件绑定冻结验收合同和任务分配。
 service_admission.go: AdmissionGate 统一运行和诊断的准入检查。过期证据失败关闭。
-service_artifacts.go: ArtifactIntegrity 校验历史引用和摘要。损坏制品阻止恢复。
+service_artifacts.go: 校验历史制品、摘要及任务验收合同。损坏制品阻止恢复。
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
-service_control.go: 恢复与对账先校验钩子。对账所需执行资源被占用时返回稳定错误。应急终止不激活钩子。
+service_control.go: 恢复与继续对账先核验冻结合同。对账锁占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。缺失账本不生成虚构记录。
 service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
@@ -92,7 +92,7 @@ subagent_resume_test.go: 回归 SubagentResume 重建已分派子运行。历史
 subagent_review.go: SubagentReview 区分产出与独立验收来源。角色标签不能授予权限。
 verification_environment_test.go: 验证默认装配与最小预设交给 Loop 的注册表都保留固定验证命令的环境核对端口，结论原样到达。
 verification_index_test.go: 用真实 go 工具链回归新增的测试文件被验证看到。共用构建缓存也不再假通过。
-verifier.go: 派生隔离文件工具。冻结标准选择与结构化输出共用同一合同。
+verifier.go: 派生隔离文件工具。提示说明回执引用语义，输出解析严格核验 Finding。
 verifier_test.go: 回归只读配置、标准选择与结构化输出失败关闭。
 verifier_context.go: 核对目标 Run 终态及历史工作区观察。只传有界验收上下文。
 verifier_run.go: 先核验目标身份，再委派只读 Run。校验子终态与工作区版本。
@@ -114,7 +114,7 @@ task_context_test.go: 回归任务上下文的确定性、只读、逐字段落�
 task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。游标按原记录续读。来源校验失败显示缺口。
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
 task_handoff_test.go: 回归交接摘要进入新会话的手工分配与返工 Worker 的模型输入，默认关闭与调用方自带前驱时不注入。
-task_run.go: 在创建 Run 前持久化分配。任务详情和 Task Context 共用手工分配的证据核验。
+task_run.go: 在创建 Run 前持久化分配与验收制品。恢复复用历史制品或经锚点核验的旧分配。
 task_workflow.go: 先固定自主实例身份，再确认创建。显式验收绑定审查报告。
 task_workflow_test.go: 回归冷恢复、重复授权、显式验收与有界返工。
 workflow_task_rework.go: 从已确认的程序检查失败推进冻结额度内的返工。

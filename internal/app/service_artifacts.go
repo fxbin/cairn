@@ -1,3 +1,8 @@
+// [INPUT]: 依赖 Journal 事件、工作区制品与冻结合同。
+// [OUTPUT]: 提供历史制品完整性检查和脱敏读取。
+// [POS]: 按 Run 锚点检查制品，涵盖手工任务的验收合同。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // 制品引用完整性检查与只读取回。
 // Author: fxbin
 package app
@@ -50,9 +55,16 @@ func checkArtifactReferences(ctx context.Context, journal *sqlite.Journal, state
 // checkRunArtifactReferences 校验单次 Run 的所有制品引用。Evidence 只能读取
 // 指定 Run，不能因其他 Run 的损坏而失去可用性；诊断则复用本函数遍历全部 Run。
 func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash string) error {
+	return checkRunArtifacts(events, stateDir, workspaceHash, true)
+}
+
+// checkRunArtifacts 校验引用。控制用例在实际续跑前单独装载手工验收合同，
+// 允许拒绝审批及应急收尾仅依赖原有制品。
+func checkRunArtifacts(events []domain.Event, stateDir, workspaceHash string, checkAssignedAcceptance bool) error {
 	root := manifestArtifactRoot(stateDir, workspaceHash)
 	for _, event := range events {
 		var payload struct {
+			TaskRef                *contract.Ref   `json:"task_ref"`
 			ResultRef              *contract.Ref   `json:"result_ref"`
 			PlanRef                *contract.Ref   `json:"plan_ref"`
 			ConfigRef              *contract.Ref   `json:"config_ref"`
@@ -65,6 +77,11 @@ func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash s
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			continue
+		}
+		if checkAssignedAcceptance && payload.TaskRef != nil && payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
+			if _, err := readAssignedAcceptance(&artifact.Store{Root: root}, *payload.TaskRef); err != nil {
+				return fmt.Errorf("run %s event %d: %w", event.RunID, event.Seq, err)
+			}
 		}
 		if len(payload.ProjectInstructionsRef) > 0 {
 			if _, err := contract.ReadProjectInstructions(&artifact.Store{Root: root}, payload.ProjectInstructionsRef); err != nil {
