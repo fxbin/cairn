@@ -1,6 +1,7 @@
 // [INPUT]: 依赖任务分配存储、普通 Run 创建入口与 Journal 只读投影。
 // [OUTPUT]: 提供幂等任务分配、关联工作流、执行历史及证据引用。
 // [POS]: 在 Run 的排他锁内先提交任务绑定，再允许写 Run 创建事实。
+// 冷恢复优先读取 Run 创建事件绑定的合同，旧 Run 使用已核验分配。
 // 已核对绑定的 Run 证据投影由任务详情与 Task Context 共用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -24,6 +25,12 @@ import (
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/artifact"
+)
+
+const (
+	assignedTaskAcceptanceMediaType = "application/vnd.cairn.task-acceptance+json"
+	assignedTaskAcceptanceMaxBytes  = 1 << 20
 )
 
 var taskAssignmentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
@@ -301,12 +308,125 @@ func projectTaskAssignment(ctx context.Context, journal ports.Journal, assignmen
 	if err != nil {
 		return view, fmt.Errorf("%w: task run %s: %w", ErrStateCorrupt, assignment.RunID, err)
 	}
-	if run.ID != assignment.RunID || run.WorkspaceHash != hash || run.SessionID != assignment.SessionID ||
-		run.PrevRunID != assignment.PreviousRunID || run.ConfigFingerprint != assignment.ConfigFingerprint ||
-		events[0].EventID != assignment.CreationEventID {
-		return view, fmt.Errorf("%w: task run %s binding mismatch", ErrStateCorrupt, assignment.RunID)
+	if err := requireTaskAssignmentRun(assignment, run, events[0], hash); err != nil {
+		return view, err
 	}
 	return projectTaskAssignmentRun(view, run, events, stateDir, hash, definition)
+}
+
+// requireTaskAssignmentRun 核对分配与同一工作区的 Run 创建事实。读取和恢复共用锚点。
+func requireTaskAssignmentRun(assignment task.Assignment, run domain.RunProjection, created domain.Event, hash string) error {
+	if run.ID != assignment.RunID || run.WorkspaceHash != hash || run.SessionID != assignment.SessionID ||
+		run.PrevRunID != assignment.PreviousRunID || run.ConfigFingerprint != assignment.ConfigFingerprint ||
+		created.EventID != assignment.CreationEventID {
+		return fmt.Errorf("%w: task run %s binding mismatch", ErrStateCorrupt, assignment.RunID)
+	}
+	return nil
+}
+
+// storeAssignedAcceptance 写入不带预览的冻结合同，并在创建事件落盘前验证脱敏后的摘要。
+func storeAssignedAcceptance(store *artifact.Store, acceptance contract.AcceptanceContract) (contract.Ref, error) {
+	content, err := json.Marshal(acceptance)
+	if err != nil {
+		return contract.Ref{}, err
+	}
+	if len(content) > assignedTaskAcceptanceMaxBytes {
+		return contract.Ref{}, errors.New("assigned task acceptance exceeds its size limit")
+	}
+	ref, err := store.Put(content, "application/json")
+	if err != nil {
+		return contract.Ref{}, err
+	}
+	ref.MediaType, ref.TruncatedPreview = assignedTaskAcceptanceMediaType, ""
+	stored, err := readAssignedAcceptance(store, ref)
+	if err != nil {
+		return contract.Ref{}, err
+	}
+	if stored.Digest != acceptance.Digest {
+		return contract.Ref{}, errors.New("assigned task acceptance digest changed while freezing")
+	}
+	return ref, nil
+}
+
+// readAssignedAcceptance 核验引用、正文及验收标准的版本和摘要。
+func readAssignedAcceptance(store *artifact.Store, ref contract.Ref) (contract.AcceptanceContract, error) {
+	var acceptance contract.AcceptanceContract
+	if ref.MediaType != assignedTaskAcceptanceMediaType || ref.TruncatedPreview != "" {
+		return acceptance, errors.New("invalid assigned task acceptance reference")
+	}
+	content, err := store.OpenBounded(ref, assignedTaskAcceptanceMaxBytes)
+	if err != nil {
+		return acceptance, err
+	}
+	if int64(len(content)) != ref.Bytes {
+		return acceptance, errors.New("assigned task acceptance size differs from reference")
+	}
+	if err := contract.DecodeToolArguments(content, &acceptance); err != nil {
+		return acceptance, err
+	}
+	return acceptance, acceptance.Validate()
+}
+
+// restoreAssignedAcceptance 在工作区锁内装载首次生成计划所需的合同。
+// 已冻结的验证计划仍使用计划自身的合同。
+func restoreAssignedAcceptance(ctx context.Context, boot *Boot, stateDir string, run domain.RunProjection, created domain.Event) error {
+	var payload struct {
+		TaskRef *contract.Ref `json:"task_ref"`
+	}
+	if err := json.Unmarshal(created.Payload, &payload); err != nil {
+		return fmt.Errorf("%w: decode assigned task acceptance reference: %w", ErrStateCorrupt, err)
+	}
+	if payload.TaskRef != nil {
+		if payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
+			acceptance, err := readAssignedAcceptance(boot.Artifacts, *payload.TaskRef)
+			if err != nil {
+				return fmt.Errorf("%w: read frozen assigned task acceptance: %w", ErrStateCorrupt, err)
+			}
+			boot.Loop.Acceptance = &acceptance
+		}
+		return nil
+	}
+	return restoreLegacyAssignedAcceptance(ctx, boot, stateDir, run, created)
+}
+
+// restoreLegacyAssignedAcceptance 兼容没有合同制品的历史 Run。
+// 只有任务库返回对应分配，才按其冻结标准恢复。探测失败时保留无归属的旧语义。
+func restoreLegacyAssignedAcceptance(ctx context.Context, boot *Boot, stateDir string, run domain.RunProjection, created domain.Event) error {
+	if len(boot.Loop.Verification) == 0 {
+		return nil
+	}
+	if stateDir == "" {
+		stateDir = DefaultStateDir()
+	}
+	store, err := tasksqlite.Open(ctx, (TaskScope{StateDir: stateDir}).databasePath(boot.WorkspaceHash), true)
+	if err != nil {
+		return ctx.Err()
+	}
+	defer store.Close()
+	id, found, err := store.TaskIDForRun(ctx, string(run.ID))
+	if err != nil || !found {
+		return ctx.Err()
+	}
+	current, assignments, err := store.Read(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: read assigned task for run recovery: %w", ErrStateCorrupt, err)
+	}
+	if current.WorkspaceHash != boot.WorkspaceHash || current.State != task.Active || len(assignments) == 0 {
+		return fmt.Errorf("%w: invalid task for run recovery", ErrStateCorrupt)
+	}
+	if err := requireTaskAssignmentRun(assignments[len(assignments)-1], run, created, boot.WorkspaceHash); err != nil {
+		return err
+	}
+	acceptance, found, err := current.Definition.Contract()
+	if err != nil {
+		return fmt.Errorf("%w: task acceptance for run recovery: %w", ErrStateCorrupt, err)
+	}
+	if found {
+		boot.Loop.Acceptance = &acceptance
+	} else if current.Definition.AcceptanceDigest != "" {
+		return fmt.Errorf("%w: task acceptance criteria missing", ErrStateCorrupt)
+	}
+	return nil
 }
 
 // projectTaskAssignmentRun 从已核对绑定的 Run 和同一组事件读取验证结果与验收证据。
