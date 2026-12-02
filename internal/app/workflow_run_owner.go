@@ -120,10 +120,15 @@ func journalMarksWorkflowRunFrom(ctx context.Context, journal ports.Journal, wor
 	if events[0].Type != domain.EventRunCreated || events[0].WorkspaceHash != workspaceHash || events[0].RunID != runID {
 		return false, fmt.Errorf("%w: invalid run creation while checking workflow ownership", ErrStateCorrupt)
 	}
+	return runCreationMarksWorkflow(events[0])
+}
+
+// runCreationMarksWorkflow 从已核验的创建事件识别工作流所有权。
+func runCreationMarksWorkflow(event domain.Event) (bool, error) {
 	var created struct {
 		TaskRef *contract.Ref `json:"task_ref"`
 	}
-	if err := json.Unmarshal(events[0].Payload, &created); err != nil {
+	if err := json.Unmarshal(event.Payload, &created); err != nil {
 		return false, fmt.Errorf("%w: invalid run creation: %w", ErrStateCorrupt, err)
 	}
 	return created.TaskRef != nil && (created.TaskRef.MediaType == workflowRunLinkMediaType || created.TaskRef.MediaType == workflowScriptPlanMediaType), nil
