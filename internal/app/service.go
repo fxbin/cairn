@@ -84,6 +84,8 @@ type RunOptions struct {
 	// workflowScript 只由工作流应用入口指定，并随创建事件冻结。
 	workflowScript *workflowScriptPlan
 	workflowLink   *workflowRunLink
+	// sideAdmissionStateDir 定位已准入 Provider 的来源根，不改变本次写入根。
+	sideAdmissionStateDir *string
 }
 
 // RunResult 返回运行标识、可呈现的最终回复，以及运行结束后从事件投影的
@@ -110,7 +112,8 @@ type ResumeOptions struct {
 	// ExpectedApprovalOperationID 将上层明确决定绑定锁内的同一个挂起操作。
 	ExpectedApprovalOperationID domain.OperationID
 	// verificationSubject 由工作流提供。恢复独立审查前在锁内核对观察。
-	verificationSubject string
+	verificationSubject   string
+	sideAdmissionStateDir *string
 }
 
 // ReconcileOptions 描述人工记录悬而未决副作用判定的输入。
@@ -214,6 +217,10 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	if err := validateHookConfiguration(options.Config); err != nil {
 		return RunResult{}, err
 	}
+	admissionStateDir, err := runAdmissionStateDir(options.Config, options.StateDir, options.sideAdmissionStateDir)
+	if err != nil {
+		return RunResult{}, err
+	}
 	if options.Task == "" {
 		return RunResult{}, errors.New("task is required")
 	}
@@ -260,7 +267,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	}
 	attachTelemetryStatsRecorder(runtime, options.StateDir, boot.WorkspaceHash)
 
-	if err := enforceAdmissionGate(options.StateDir, boot.WorkspaceHash, options.Config); err != nil {
+	if err := enforceAdmissionGate(admissionStateDir, boot.WorkspaceHash, options.Config); err != nil {
 		return RunResult{}, err
 	}
 	active, err := boot.Journal.NonTerminalRuns(ctx, boot.WorkspaceHash)
@@ -321,7 +328,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		if err := enforceSubagentToolNarrowing(ctx, boot.Journal, boot.Artifacts, boot.WorkspaceHash, boot.Registry, options); err != nil {
 			return RunResult{}, err
 		}
-	} else if options.Config.Preset != config.PresetMinimal && options.workflowScript == nil {
+	} else if options.Config.Preset != config.PresetMinimal && options.Config.Preset != config.PresetSideSession && options.workflowScript == nil {
 		// 模型侧委派仅绑定根运行（子运行不嵌套委派）；回调复用本次装配的
 		// Journal 与配置，父 Loop 在工具执行期间阻塞等待子终态或审批暂停。
 		// 异步委派显式启用时装配进程内运行时：子完成信号登记表接入父 Loop，
@@ -350,9 +357,12 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	if err != nil {
 		return RunResult{}, err
 	}
-	projectInstructionsRef, err := freezeProjectInstructions(boot.Workspace, boot.Artifacts, options.DisableUserInstructions)
-	if err != nil {
-		return RunResult{}, err
+	var projectInstructionsRef *contract.Ref
+	if options.Config.Preset != config.PresetSideSession {
+		projectInstructionsRef, err = freezeProjectInstructions(boot.Workspace, boot.Artifacts, options.DisableUserInstructions)
+		if err != nil {
+			return RunResult{}, err
+		}
 	}
 	var taskRef *contract.Ref
 	if options.workflowScript != nil {
