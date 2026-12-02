@@ -282,6 +282,9 @@ func (console RunConsole) View() string {
 	var sections []string
 	sections = append(sections, console.headerLine())
 	sections = append(sections, strings.Join(console.lines, "\n"))
+	if side := console.sideDiscussionLines(); len(side) > 0 {
+		sections = append(sections, "", strings.Join(side, "\n"))
+	}
 	switch console.mode {
 	case consoleInput:
 		if len(console.lines) == 0 {
@@ -297,7 +300,7 @@ func (console RunConsole) View() string {
 		sections = append(sections, "", console.taskField.View(), dimStyle.Render("Enter 执行/提交 · Tab 补全命令 · Ctrl+J 换行 · Ctrl+O 事件 · Ctrl+C 退出"))
 	case consoleRunning:
 		if console.queuing {
-			sections = append(sections, "", console.queueField.View(), dimStyle.Render("/steer <文本> 补充当前任务 · 其余 Enter 入队下一任务 · Ctrl+J 换行"))
+			sections = append(sections, "", console.queueField.View(), dimStyle.Render("/steer <文本> 补充 · /side here <问题> 独立讨论 · 其余 Enter 入队 · Ctrl+J 换行"))
 		}
 		if len(console.steeringStatus) > 0 {
 			parts := make([]string, 0, len(console.steeringStatus))
@@ -398,6 +401,10 @@ var consoleCommands = []struct {
 	{"/tree", "会话树（含跨会话分支）"},
 	{"/history", "从历史会话唯一链尾继续"},
 	{"/fork", "从终态 run 创建新会话分支"},
+	{"/side", "从持久化安全点开始旁路 /side <run-id|here> <问题>"},
+	{"/side-ask", "继续当前旁路 /side-ask <问题>"},
+	{"/side-resume", "恢复旁路 /side-resume <side-id> <run-id>"},
+	{"/side-cancel", "取消旁路运行（Ctrl+G 也可取消）"},
 	{"/steer", "运行中补充当前任务（安全点生效）"},
 	{"/queue", "持久后续队列 add/confirm/cancel/list"},
 	{"/rewind", "回退会话对话链"},
