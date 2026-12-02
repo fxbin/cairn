@@ -241,8 +241,8 @@ func (console RunConsole) receiveWorkload(result workloadResultMsg) (tea.Model, 
 		}
 		console.finishOperation()
 		if console.shutdownRequested {
-			console.rootCancel()
-			return console, tea.Quit
+			cmd := console.finishConsoleShutdown()
+			return console, cmd
 		}
 		console.mode = consoleInput
 	}

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 App、键盘消息及运行事件通道。
 // [OUTPUT]: 提供主控制台状态与运行消息分派。
-// [POS]: 前台命令共用取消域。业务事实来自 App。
+// [POS]: 主任务和旁路各有取消域。业务事实来自 App。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // run.go 实现单任务运行闭环的终端主界面：任务输入、已持久化事件的实时滚
@@ -216,6 +216,7 @@ type RunConsole struct {
 	turnOpenedAt      time.Time
 	queuePersisting   bool
 
+	side                sideConsoleState
 	sessionPromptTokens int64
 	sessionOutputTokens int64
 	// 会话链状态（ADR-0018）：首个任务生成会话标识开链，后续任务自动以
@@ -290,6 +291,23 @@ func (console RunConsole) Init() tea.Cmd {
 func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if message, ok := msg.(tea.KeyMsg); ok {
 		return console.updateKey(message)
+	}
+	if identity, ok := msg.(sideConsoleCreated); ok {
+		if console.side.cancel != nil && identity.request == console.side.request {
+			console.side.sessionID, console.side.runID = identity.sessionID, identity.runID
+		}
+		return console, nil
+	}
+	if result, ok := msg.(sideConsoleResult); ok {
+		if result.request != console.side.request {
+			return console, nil
+		}
+		console.receiveSideResult(result)
+		if console.shutdownRequested {
+			cmd := console.finishConsoleShutdown()
+			return console, cmd
+		}
+		return console, nil
 	}
 	if edited, isEditor := msg.(editorClosedMsg); isEditor {
 		if console.mode == consoleInput {
@@ -387,22 +405,20 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		exitConsole := console.shutdownRequested
 		console.exitWizard()
 		if exitConsole {
-			return console, tea.Quit
+			cmd := console.finishConsoleShutdown()
+			return console, cmd
 		}
 		return console, nil
 	}
 	if _, shuttingDown := msg.(consoleShutdownMsg); shuttingDown {
 		console.shutdownRequested = true
 		console.cancelOperation()
-		if console.mode == consoleRunning {
-			return console, nil
+		console.cancelSide()
+		if console.wizard != nil && console.wizard.commitCancel != nil {
+			console.wizard.commitCancel()
 		}
-		if console.mode == consoleModelWizard && console.wizard != nil && console.wizard.step == stepCommitting {
-			console.rootCancel()
-			return console, nil
-		}
-		console.rootCancel()
-		return console, tea.Quit
+		cmd := console.finishConsoleShutdown()
+		return console, cmd
 	}
 	if console.mode == consoleModelWizard {
 		switch msg.(type) {
@@ -410,7 +426,7 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		default:
 			model, cmd := console.relayWizardMsg(msg)
 			updated := model.(RunConsole)
-			if updated.shutdownRequested && updated.wizard != nil && updated.wizard.step != stepCommitting {
+			if updated.shutdownRequested && updated.side.cancel == nil && updated.wizard != nil && updated.wizard.step != stepCommitting {
 				return updated, tea.Quit
 			}
 			return updated, cmd
@@ -444,8 +460,8 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		model, _ := console.receiveResult(typed)
 		updated := model.(RunConsole)
 		if updated.shutdownRequested {
-			updated.rootCancel()
-			return updated, tea.Quit
+			cmd := updated.finishConsoleShutdown()
+			return updated, cmd
 		}
 		return updated, waitForOperationMessage(updated.rootCtx, updated.messages)
 	case rewindFinishedMsg:
@@ -455,8 +471,8 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		model, _ := console.receiveRewindResult(typed)
 		updated := model.(RunConsole)
 		if updated.shutdownRequested {
-			updated.rootCancel()
-			return updated, tea.Quit
+			cmd := updated.finishConsoleShutdown()
+			return updated, cmd
 		}
 		return updated, waitForOperationMessage(updated.rootCtx, updated.messages)
 	}
@@ -466,6 +482,13 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // updateKey 按模式分发按键：输入态 Enter 提交任务；运行态 Ctrl+C 请求取
 // 消；审批态 Enter 批准、Esc 拒绝；终态 Enter 回到输入、Ctrl+C 退出。
 func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if console.shutdownRequested {
+		return console, nil
+	}
+	if message.String() == "ctrl+g" && console.side.cancel != nil {
+		console.cancelSide()
+		return console, nil
+	}
 	if message.String() == "ctrl+o" && console.mode != consoleApproval && console.mode != consoleTranscript {
 		if len(console.transcript) == 0 {
 			return console, nil
@@ -514,8 +537,10 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case consoleInput:
 		switch message.String() {
 		case "ctrl+c":
-			console.rootCancel()
-			return console, tea.Quit
+			console.shutdownRequested = true
+			console.cancelSide()
+			cmd := console.finishConsoleShutdown()
+			return console, cmd
 		case "tab":
 			current := strings.TrimSpace(console.taskField.Value())
 			if strings.HasPrefix(current, "/") {
@@ -582,6 +607,9 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if text == "" {
 				return console, nil
 			}
+			if handled, cmd := console.sideCommand(text); handled {
+				return console, cmd
+			}
 			if text == "/steer" || strings.HasPrefix(text, "/steer ") {
 				return console.submitSteering(text)
 			}
@@ -592,12 +620,14 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			console.appendLine(dimStyle.Render(fmt.Sprintf("✎ 已排队 %d 条（运行结束后 Enter 逐条预填）", len(console.queue))))
 			return console, nil
 		default:
+			var focus tea.Cmd
 			if !console.queuing {
 				console.queuing = true
+				focus = console.queueField.Focus()
 			}
 			var cmd tea.Cmd
 			console.queueField, cmd = console.queueField.Update(message)
-			return console, cmd
+			return console, tea.Batch(focus, cmd)
 		}
 	case consoleApproval:
 		switch message.String() {
@@ -620,8 +650,10 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case consoleDone:
 		switch message.String() {
 		case "ctrl+c":
-			console.rootCancel()
-			return console, tea.Quit
+			console.shutdownRequested = true
+			console.cancelSide()
+			cmd := console.finishConsoleShutdown()
+			return console, cmd
 		case "enter":
 			console.mode = consoleInput
 			console.taskField.Reset()
@@ -766,7 +798,7 @@ func (console RunConsole) receiveRewindResult(finished rewindFinishedMsg) (tea.M
 // relayWizardKey 把按键转发给嵌入的配置向导并桥接其命令：非退出命令（如
 // 光标闪烁）透传给程序驱动，退出命令翻译为向导关闭消息，由主界面消费。
 func RunConsoleLoop(ctx context.Context, runInput RunConsoleInput) error {
-	program := tea.NewProgram(NewRunConsole(ctx, runInput))
+	program := tea.NewProgram(NewRunConsole(ctx, runInput), tea.WithoutSignalHandler())
 	_, err := program.Run()
 	return err
 }

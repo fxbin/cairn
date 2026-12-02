@@ -319,6 +319,9 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 	if !strings.HasPrefix(task, "/") || strings.HasPrefix(task, "/skill:") {
 		return false, nil
 	}
+	if handled, cmd := console.sideCommand(task); handled {
+		return true, cmd
+	}
 	name, remainder, _ := strings.Cut(strings.TrimSpace(task), " ")
 	switch name {
 	case "/help", "/?":
@@ -328,7 +331,7 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 			console.appendLine(dimStyle.Render(line))
 		}
 		console.appendLine(dimStyle.Render("按键: Enter 提交 · Ctrl+J 换行 · Ctrl+O 事件 · v 审批/事件差异 · Esc/Ctrl+C 取消 · 运行中输入即排队 · 结束后 Ctrl+Q 转存持久队列"))
-		console.appendLine(dimStyle.Render("运行中: /steer <文本> 补充当前任务（安全点生效）· 其余输入排队为下一任务"))
+		console.appendLine(dimStyle.Render("运行中: /steer <文本> 补充当前任务（安全点生效）· /side here <问题> 独立讨论 · 其余输入排队为下一任务"))
 		console.appendLine(dimStyle.Render("队列: /queue add <任务> 持久入队 · /queue confirm <id> 确认启动 · /queue cancel <id> · /queue 列表"))
 		console.appendLine(dimStyle.Render("技能: 启用 skills.enabled 后，以 $名称 或 /skill:名称 加任务说明点名；cairn skills 管理本地技能"))
 	case "/new":
@@ -516,8 +519,9 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 			console.appendSubagents()
 		}
 	case "/quit", "/exit":
-		console.rootCancel()
-		return true, tea.Quit
+		console.shutdownRequested = true
+		console.cancelSide()
+		return true, console.finishConsoleShutdown()
 	default:
 		console.appendLine(warnStyle.Render("未知命令 " + name + "（/help 查看清单）" + remainder))
 	}
