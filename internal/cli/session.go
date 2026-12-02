@@ -1,3 +1,8 @@
+// [INPUT]: 依赖应用层会话读取与运行入口。
+// [OUTPUT]: 提供会话查询、前情预览、快照、分叉和续链命令。
+// [POS]: CLI 只解析参数和展示应用层返回的锚点。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // session.go 提供会话树与分支的窄命令行入口：list/show/tree/context 为只读投影，
 // fork 以首次新任务创建跨会话分支，continue 从明确选定的唯一链尾续链。
 // 选择与预览不留下无任务的幽灵运行；JSON 模式只向 stdout 输出 NDJSON。
@@ -21,7 +26,7 @@ import (
 // sessionCommand 分派会话域的固定子命令；不接受任意 shell 命令。
 func (command Command) sessionCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, fork or continue")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, snapshot, fork or continue")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -33,12 +38,14 @@ func (command Command) sessionCommand(ctx context.Context, arguments []string) i
 		return command.sessionTree(ctx, arguments[1:])
 	case "context":
 		return command.sessionContext(ctx, arguments[1:])
+	case "snapshot":
+		return command.sessionSnapshot(ctx, arguments[1:])
 	case "fork":
 		return command.sessionFork(ctx, arguments[1:])
 	case "continue":
 		return command.sessionContinue(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, fork or continue")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, snapshot, fork or continue")
 		return ExitUsage
 	}
 }
@@ -235,6 +242,53 @@ func (command Command) sessionContext(ctx context.Context, arguments []string) i
 	}
 	source := preview.Anchor.Source
 	fmt.Fprintf(command.Stdout, "来源: %s (boundary %d %s)\n默认分支前情（不含完整模型请求）:\n%s", source.RunID, source.LastSeq, source.LastEventHash, preview.PriorContext)
+	return ExitOK
+}
+
+// sessionSnapshot 展示已持久化安全点，允许按原序号和哈希复读。
+func (command Command) sessionSnapshot(ctx context.Context, arguments []string) int {
+	flags := flag.NewFlagSet("session snapshot", flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
+	stateDir := flags.String("state-dir", "", "state directory")
+	configPath := flags.String("config", "", "configuration path")
+	sequence := flags.Uint64("at", 0, "source event sequence")
+	hash := flags.String("event-hash", "", "source event hash paired with --at")
+	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
+	if err := flags.Parse(normalizeFlagsThenPositionals(arguments, map[string]struct{}{
+		"--workspace": {}, "--state-dir": {}, "--config": {}, "--at": {}, "--event-hash": {},
+	})); err != nil {
+		return ExitUsage
+	}
+	var atSet, hashSet bool
+	flags.Visit(func(option *flag.Flag) {
+		atSet = atSet || option.Name == "at"
+		hashSet = hashSet || option.Name == "event-hash"
+	})
+	if flags.NArg() != 1 || strings.TrimSpace(flags.Arg(0)) == "" ||
+		atSet != hashSet || (atSet && (*sequence == 0 || *hash == "")) {
+		fmt.Fprintln(command.Stderr, "session snapshot requires a run ID and paired --at and --event-hash when a boundary is specified")
+		return ExitUsage
+	}
+	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	snapshot, err := command.Service.PreviewContextSnapshot(ctx, app.ContextSnapshotOptions{
+		Workspace: *workspace, StateDir: *stateDir, Config: configuration,
+		RunID: domain.RunID(flags.Arg(0)), LastSeq: *sequence, LastEventHash: *hash,
+	})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "session snapshot failed:", err)
+		return exitFor(err)
+	}
+	if *jsonOutput {
+		return command.writeJSONOutput("session snapshot", snapshot)
+	}
+	source := snapshot.Snapshot.Source
+	fmt.Fprintf(command.Stdout, "快照 %s · 来源 %s · 序号 %d · %s\n%s\n",
+		snapshot.Snapshot.ID, source.RunID, source.LastSeq, source.LastEventHash, snapshot.Context)
 	return ExitOK
 }
 
