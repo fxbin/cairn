@@ -1,0 +1,21 @@
+# internal/domain/
+> L2 | Parent: ../../AGENTS.md
+
+纯领域事件与投影。依赖标准库。持久事实来自外层 Journal。
+
+AGENTS.md: 领域成员与依赖边界。
+build_identity_test.go: 验证构建身份和摘要兼容。
+context_merge.go: 核对并投影选段来源、提交及唯一消费。
+event.go: 定义事件载荷、版本、哈希链与校验。
+event_test.go: 验证事件 schema 与哈希重放。
+ids.go: 生成独立的时间与随机标识。
+metrics.go: 从已提交事件汇总运行用量。
+metrics_test.go: 验证运行用量投影。
+project_instructions_test.go: 验证规约制品引用兼容。
+queue.go: 投影独立队列的待办、认领与取消。
+review_regression_test.go: 固定历史事件回放回归。
+session_fork_test.go: 验证跨会话分支锚点。
+state.go: 按事件推进 Run、轮次、审批和操作投影。
+state_test.go: 验证合法及非法状态迁移。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

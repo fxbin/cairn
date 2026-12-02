@@ -1,5 +1,5 @@
 // [INPUT]: Journal 事件、内容制品与固定释放提议。
-// [OUTPUT]: 广播已持久化事实并重建模型消息。
+// [OUTPUT]: 广播已持久化事实并重建含合并的模型消息。
 // [POS]: 内部释放保持审计可见，模型消息不包含其回执。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -26,19 +26,18 @@ type EventSink func(domain.Event)
 
 // append 以当前投影序号追加事件、应用投影并向外部 sink 广播。
 // 家族外部追加（子完成回写、跨 run 消息）与本 Loop 并发时序号会冲突：
-// 冲突属确定性可消除——先重载尾部把外部事实应用进投影，再重验重试一次；
-// 外部事件使草稿非法或二次追加仍冲突时失败关闭，不无限重试。
+// 冲突属确定性可消除——先重载尾部把外部事实应用进投影，再重验重试。
+// 按单次 Run 的合并上限限制竞争重试，非法草稿失败关闭。
 func (loop *Loop) append(ctx context.Context, projection *domain.RunProjection, draft domain.EventDraft) error {
-	if err := loop.appendOnce(ctx, projection, draft); err != nil {
-		if !errors.Is(err, ports.ErrJournalConflict) {
+	for attempt := 0; ; attempt++ {
+		err := loop.appendOnce(ctx, projection, draft)
+		if !errors.Is(err, ports.ErrJournalConflict) || attempt > domain.MaxContextMergesPerRun {
 			return err
 		}
 		if resyncErr := loop.resyncProjection(ctx, projection); resyncErr != nil {
 			return fmt.Errorf("%w; resync after conflict failed: %v", err, resyncErr)
 		}
-		return loop.appendOnce(ctx, projection, draft)
 	}
-	return nil
 }
 
 // appendOnce 执行一次校验、CAS 追加、投影应用与 sink 广播。
@@ -231,13 +230,19 @@ func (loop *Loop) rebuildMessagesFromEvents(events []domain.Event, fallbackTask 
 			if err := json.Unmarshal(payload.ContentRef, &ref); err != nil {
 				return nil, fmt.Errorf("steering input %s content ref: %w", payload.InputID, err)
 			}
-			content, err := loop.loadPriorContext(&ref)
+			loadContent := loop.loadPriorContext
+			if payload.Kind == domain.ContextMergeKind {
+				loadContent = loop.readContextMergeContent
+			}
+			content, err := loadContent(&ref)
 			if err != nil {
 				return nil, fmt.Errorf("steering input %s content: %w", payload.InputID, err)
 			}
 			prefix := "[用户补充当前任务指导]\n"
 			if payload.Kind == steeringKindSubagentResult {
 				prefix = asyncChildResultMessagePrefix
+			} else if payload.Kind == domain.ContextMergeKind {
+				prefix = contextMergeMessagePrefix
 			}
 			messages = append(messages, ports.Message{Role: "user", Content: prefix + content})
 		}

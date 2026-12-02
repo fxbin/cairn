@@ -1,5 +1,5 @@
 // [INPUT]: 当前行扫描端口、领域事件与已观察取消。
-// [OUTPUT]: 提供追加、读取及完整性检查的 Journal 实现。
+// [OUTPUT]: 提供追加、读取、合并事件查询及完整性检查。
 // [POS]: 持久化适配器，已观察取消先于行解码。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -274,7 +274,17 @@ func (journal *Journal) Append(ctx context.Context, expectedSeq uint64, draft do
 
 // Load 按序号升序读取指定运行的全部持久化事件。
 func (journal *Journal) Load(ctx context.Context, runID domain.RunID) ([]domain.Event, error) {
-	rows, err := journal.db.QueryContext(ctx, loadRunEventsSQL, runID)
+	return journal.queryEvents(ctx, loadRunEventsSQL, runID)
+}
+
+// ContextMergeEvents 只查询一个 Run 的持久合并事件。
+func (journal *Journal) ContextMergeEvents(ctx context.Context, runID domain.RunID) ([]domain.Event, error) {
+	return journal.queryEvents(ctx, loadContextMergeEventsSQL, runID, domain.EventSteeringInputSubmitted, domain.EventSteeringInputConsumed, domain.ContextMergeKind)
+}
+
+// queryEvents 共用日志行解码及错误边界。
+func (journal *Journal) queryEvents(ctx context.Context, query string, arguments ...any) ([]domain.Event, error) {
+	rows, err := journal.db.QueryContext(ctx, query, arguments...)
 	if err != nil {
 		return nil, fmt.Errorf("load journal events: %w", err)
 	}
@@ -294,9 +304,14 @@ func (journal *Journal) Load(ctx context.Context, runID domain.RunID) ([]domain.
 }
 
 // loadRunEventsSQL 固定事件读取字段和顺序，历史解码与运行读取共用同一选择。
-const loadRunEventsSQL = `SELECT schema_version, event_id, run_id, workspace_hash, seq, occurred_at, event_type,
+const runEventColumns = `SELECT schema_version, event_id, run_id, workspace_hash, seq, occurred_at, event_type,
 		turn_id, operation_id, attempt_id, payload_json, prev_hash, event_hash
-		FROM events WHERE run_id = ? ORDER BY seq ASC`
+		FROM events WHERE run_id = ?`
+
+const loadRunEventsSQL = runEventColumns + ` ORDER BY seq ASC`
+
+const loadContextMergeEventsSQL = runEventColumns + `
+	AND event_type IN (?, ?) AND json_extract(payload_json, '$.kind') = ? ORDER BY seq ASC`
 
 // journalEventRow 限定读取当前行所需的观察错误与扫描端口。
 type journalEventRow interface {

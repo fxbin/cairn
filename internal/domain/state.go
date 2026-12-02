@@ -1,5 +1,5 @@
 // [INPUT]: 已校验的领域事件及运行草稿。
-// [OUTPUT]: 重放运行状态、审批及副作用启动锚点和执行主体。
+// [OUTPUT]: 重放运行状态、审批及副作用启动锚点和执行主体，以及合并投递与消费。
 // [POS]: 纯领域投影。持久事实不推断执行主体是否存活。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 )
 
@@ -57,6 +58,7 @@ type RunProjection struct {
 	operationFingerprints    map[OperationID]string
 	reconciledFingerprints   map[string]struct{}
 	operations               map[OperationID]*operationRecord
+	contextMerges            map[string]contextMergeState
 	// Children 记录父子运行身份与子任务结果投影；不改变父 run 终态。
 	Children map[string]SubagentRecord
 }
@@ -142,6 +144,7 @@ func (projection RunProjection) clone() RunProjection {
 		return &value
 	}
 	candidate := projection
+	candidate.contextMerges = maps.Clone(projection.contextMerges)
 	if projection.Children != nil {
 		candidate.Children = make(map[string]SubagentRecord, len(projection.Children))
 		for id, record := range projection.Children {
@@ -844,6 +847,9 @@ func (projection *RunProjection) Apply(event Event) error {
 		// 幂等标识与内容引用由 payload schema 保证，恢复按事件流重放。
 		if projection.State != RunRunning {
 			return fmt.Errorf("%s is not legal for run state %s", event.Type, projection.State)
+		}
+		if err := projection.applyContextMerge(event); err != nil {
+			return err
 		}
 	case EventQueueInputSubmitted, EventQueueInputConsumed, EventQueueInputCancelled:
 		// 队列事件属于 workspace 级 queue 命名空间，不得混入 run 链。
