@@ -28,6 +28,10 @@ var ErrReconcileBusy = errors.New("reconciliation cannot proceed while its execu
 // Resume 按冻结合同恢复既有运行，沿用同一 Boot 装配并合并资源关闭错误。
 // 最小组合先校验能力冲突，不在校验前创建可选观测资源。
 func (service Service) Resume(ctx context.Context, options ResumeOptions) (outcome RunResult, err error) {
+	admissionStateDir, err := runAdmissionStateDir(options.Config, options.StateDir, options.sideAdmissionStateDir)
+	if err != nil {
+		return RunResult{}, err
+	}
 	if err := validateMinimalRunConfiguration(options.Config); err != nil {
 		return RunResult{}, err
 	}
@@ -82,7 +86,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 	if projection.PendingOperation != nil && (projection.PendingOperation.SideEffectClass == "workspace" || projection.PendingOperation.SideEffectClass == "process") {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: use --resolve %s=<verdict>", ErrWaitingReconcile, projection.PendingOperation.ID)
 	}
-	if err := enforceAdmissionGate(options.StateDir, boot.WorkspaceHash, options.Config); err != nil {
+	if err := enforceAdmissionGate(admissionStateDir, boot.WorkspaceHash, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
 	if options.verificationSubject != "" {
@@ -104,7 +108,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 	} else if isRewind {
 		return service.driveRewindRun(ctx, boot, options.RunID, plan.Runs, RewindOptions{Workspace: options.Workspace, StateDir: options.StateDir, Config: options.Config, Approval: options.Approval, OnEvent: options.OnEvent})
 	}
-	observation, err := boot.Workspace.ObservationView(options.Config.Verification.VolatilePaths).Observation()
+	observation, err := boot.Loop.VerificationWorkspace.Observation()
 	if err != nil {
 		return RunResult{ID: options.RunID}, err
 	}

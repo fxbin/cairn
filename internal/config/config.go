@@ -1,3 +1,8 @@
+// [INPUT]: 工作区配置字段与安全默认值。
+// [OUTPUT]: Provider、Policy 与独立旁路预设标识。
+// [POS]: App 使用同一配置合同冻结各类运行。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // Package config 读取 Cairn 小型、不可包含密钥的仓库配置。
 package config
 
@@ -81,6 +86,8 @@ const (
 	PresetCoding    = "coding"
 	PresetReadOnly  = "read-only"
 	PresetBenchmark = "benchmark"
+	// PresetSideSession 冻结用户旁路讨论的无工具运行身份。
+	PresetSideSession = "side-session"
 )
 
 // resolveProviderConnection 解析 provider.use 与 presets：use 设置时必须命中

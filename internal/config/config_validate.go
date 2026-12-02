@@ -1,3 +1,8 @@
+// [INPUT]: 已解析配置、预设与权限字段。
+// [OUTPUT]: 核对预算、权限、工具及旁路配置合同。
+// [POS]: 应用层和冻结配置校验复用规则。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // 配置严格校验。
 // Author: fxbin
 package config
@@ -48,9 +53,15 @@ func Validate(config Config) error {
 		return fmt.Errorf("profile must be %s or %s", ProfileDefault, ProfileComplex)
 	}
 	switch config.Preset {
-	case "", PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark:
+	case "", PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark, PresetSideSession:
 	default:
 		return fmt.Errorf("unknown preset %q (supported: %s, %s, %s, %s)", config.Preset, PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark)
+	}
+	if config.Preset == PresetSideSession && (config.Tools != (ToolsConfig{}) || config.MCP != nil || config.Skills != nil ||
+		len(config.Hooks) != 0 || len(config.Verification.Commands) != 0 || config.Verification.AutoAfterPatch ||
+		config.Policy.Exec != "deny" || config.Policy.Write != "deny" || config.Telemetry.Enabled ||
+		config.Context.TaskHandoff != nil || config.Context.DecisionCheckpoint != nil) {
+		return errors.New("side session requires an isolated tool-free configuration")
 	}
 	if config.Tools.VerificationFilesOnly && (config.Preset != PresetReadOnly ||
 		config.Tools != (ToolsConfig{VerificationFilesOnly: true}) || config.Skills != nil || config.MCP != nil) {
