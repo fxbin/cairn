@@ -27,6 +27,7 @@ loop_async_delegate.go: AsyncChildSet 跟踪进程内子运行信号。父 Loop 
 loop_async_delegate_test.go: 回归 AsyncChildSet 跟踪进程内子运行信号。父 Loop 在安全点吸收持久化终态。
 loop_budget.go: BudgetUsage 从持久化事件重建用量。预算检查覆盖恢复路径。
 loop_budget_recovery_test.go: 验证恢复入口重建用量并拒绝超预算执行。
+loop_context_merge.go: 在安全点唯一消费持久化合并，严格核对正文制品。恢复使用同一输入前缀。
 loop_checkpoint.go: DecisionCheckpoint 在只读探索后补充说明提示。检查点不强制写入。
 loop_checkpoint_runtime_test.go: 通过真实工具验证检查点、路径证据与写入边界。
 loop_checkpoint_test.go: 回归 DecisionCheckpoint 在只读探索后补充说明提示。检查点不强制写入。

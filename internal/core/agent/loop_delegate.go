@@ -1,3 +1,8 @@
+// [INPUT]: 子运行回调、父 Journal 与外部已提交事实。
+// [OUTPUT]: 执行委派并按完整哈希链再同步父投影。
+// [POS]: Core 只应用尚未消费的外部事实。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // loop_delegate.go 实现 delegate_task 在 Agent Loop 内的受控执行：委派
 // 回调以父运行身份启动子 run 并同步等待；回调期间应用层向父 Journal 追加
 // delegated/completed 外部事实，返回后先确定性再同步投影再继续本 Loop 的
@@ -56,6 +61,9 @@ func (loop *Loop) resyncProjection(ctx context.Context, projection *domain.RunPr
 	events, err := loop.Journal.Load(ctx, projection.ID)
 	if err != nil {
 		return fmt.Errorf("reload journal for resync: %w", err)
+	}
+	if err := domain.VerifyChain(events); err != nil {
+		return fmt.Errorf("verify journal for resync: %w", err)
 	}
 	for _, event := range events {
 		if event.Seq <= projection.LastSeq {

@@ -1,5 +1,5 @@
 // [INPUT]: 旁路会话应用门面与会话命令作用域。
-// [OUTPUT]: 提供启动、续问、恢复、中止及历史查询。
+// [OUTPUT]: 提供旁路讨论与历史查询，以及会话内摘录审阅、提交及回执。
 // [POS]: 持久化创建事件出现后立即输出身份，供跨进程恢复。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/config"
@@ -31,13 +32,16 @@ type sideSessionOutput struct {
 
 // sessionSide 分派独立无工具旁路。只读子命令沿用相同的工作区作用域。
 func (command Command) sessionSide(ctx context.Context, arguments []string) int {
-	usage := "session side requires start <source-run> <question>, ask <side-id> <prior-run> <question>, resume|show <side-id> <run>, abort <side-id> <run> <reason>, history <side-id>, or list"
+	usage := "session side requires start <source-run> <question>, ask <side-id> <prior-run> <question>, resume|show <side-id> <run>, abort <side-id> <run> <reason>, history <side-id>, list, merge-preview, merge, or merge-status"
 	if len(arguments) == 0 {
 		fmt.Fprintln(command.Stderr, usage)
 		return ExitUsage
 	}
 	action, values := arguments[0], arguments[1:]
-	arity, valid := map[string]int{"start": 2, "ask": 3, "resume": 2, "abort": 3, "show": 2, "history": 1, "list": 0}[action]
+	arity, valid := map[string]int{
+		"start": 2, "ask": 3, "resume": 2, "abort": 3, "show": 2, "history": 1, "list": 0,
+		"merge-preview": 3, "merge": 3, "merge-status": 2,
+	}[action]
 	if !valid {
 		fmt.Fprintln(command.Stderr, usage)
 		return ExitUsage
@@ -52,6 +56,18 @@ func (command Command) sessionSide(ctx context.Context, arguments []string) int 
 	valueFlags := map[string]struct{}{"--workspace": {}, "--state-dir": {}, "--config": {}}
 	var sequence uint64
 	var hash string
+	var excerpts []string
+	if action == "merge" {
+		flags.StringVar(&hash, "source-event-hash", "", "source response event hash from merge-preview")
+		flags.Func("excerpt", "exact text from the preview (repeatable)", func(value string) error {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("excerpt must contain text")
+			}
+			excerpts = append(excerpts, value)
+			return nil
+		})
+		valueFlags["--source-event-hash"], valueFlags["--excerpt"] = struct{}{}, struct{}{}
+	}
 	if action == "start" {
 		flags.Uint64Var(&sequence, "at", 0, "source event sequence")
 		flags.StringVar(&hash, "event-hash", "", "source event hash paired with --at")
@@ -69,6 +85,10 @@ func (command Command) sessionSide(ctx context.Context, arguments []string) int 
 		fmt.Fprintln(command.Stderr, usage)
 		return ExitUsage
 	}
+	if action == "merge" && (strings.TrimSpace(hash) == "" || len(excerpts) == 0) {
+		fmt.Fprintln(command.Stderr, "session side merge requires --source-event-hash and at least one --excerpt")
+		return ExitUsage
+	}
 	for _, positional := range flags.Args() {
 		if strings.TrimSpace(positional) == "" {
 			fmt.Fprintln(command.Stderr, usage)
@@ -83,6 +103,14 @@ func (command Command) sessionSide(ctx context.Context, arguments []string) int 
 	scope := app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration}
 	id, runID := flags.Arg(0), domain.RunID(flags.Arg(1))
 	switch action {
+	case "merge-preview", "merge":
+		return command.sideContextMerge(ctx, label, action, app.ContextMergeOptions{
+			Scope: scope, SideSessionID: id, SideRunID: runID, TargetRunID: domain.RunID(flags.Arg(2)),
+			SourceEventHash: hash, Excerpts: excerpts,
+		}, *jsonOutput)
+	case "merge-status":
+		receipt, err := command.Service.ContextMergeStatus(ctx, scope, domain.RunID(id), flags.Arg(1))
+		return command.renderContextMergeReceipt(label, receipt, err, *jsonOutput)
 	case "list", "history", "show":
 		return command.sideSessionRead(ctx, label, action, scope, id, runID, *jsonOutput)
 	}
@@ -189,6 +217,46 @@ func (command Command) renderSideSession(label string, result sideSessionOutput,
 	}
 	if result.Response != "" {
 		fmt.Fprintln(command.Stdout, result.Response)
+	}
+	return ExitOK
+}
+
+// sideContextMerge 展示可读的来源或提交明确选中的原文。权限核验由 App 执行。
+func (command Command) sideContextMerge(ctx context.Context, label, action string, options app.ContextMergeOptions, jsonOutput bool) int {
+	if action == "merge" {
+		receipt, err := command.Service.MergeContext(ctx, options)
+		return command.renderContextMergeReceipt(label, receipt, err, jsonOutput)
+	}
+	preview, err := command.Service.PreviewContextMerge(ctx, options)
+	if err != nil {
+		fmt.Fprintf(command.Stderr, "%s failed: %v\n", label, err)
+		return exitFor(err)
+	}
+	if jsonOutput {
+		return command.writeJSONOutput(label, preview)
+	}
+	fmt.Fprintf(command.Stdout, "旁路 Run %s → 主 Run %s\n来源事件 %s\n", preview.SourceRunID, preview.TargetRunID, preview.SourceEventHash)
+	fmt.Fprintln(command.Stdout, strings.Map(func(ch rune) rune {
+		if unicode.IsControl(ch) && ch != '\n' && ch != '\t' {
+			return -1
+		}
+		return ch
+	}, preview.Response))
+	return ExitOK
+}
+
+// renderContextMergeReceipt 同步显示 App 的投递状态。排队状态只代表收到提交。
+func (command Command) renderContextMergeReceipt(label string, receipt app.ContextMergeReceipt, err error, jsonOutput bool) int {
+	if err != nil {
+		fmt.Fprintf(command.Stderr, "%s failed: %v\n", label, err)
+		return exitFor(err)
+	}
+	if jsonOutput {
+		return command.writeJSONOutput(label, receipt)
+	}
+	fmt.Fprintf(command.Stdout, "合并回执 %s · %s\n", receipt.ID, receipt.Status)
+	if receipt.Reason != "" {
+		fmt.Fprintln(command.Stdout, "原因", receipt.Reason)
 	}
 	return ExitOK
 }

@@ -14,6 +14,7 @@ boot_tool_callbacks_test.go: 回归 Boot 回调绑定本次记忆与消息资源
 hooks.go: 纯校验执行配置并转换冻结规则。工作流与运行入口共用。
 hooks_test.go: 真实运行与Workflow入口拒绝非法规则。冻结投影和Doctor口径回归。
 command_home_test.go: 回归受控 HOME 第一次使用时才创建、随关闭回收；释放或目录被删后命令失败关闭，装配本身不创建目录。
+context_merge.go: 复核冻结旁路来源与主会话链。用目标 Journal CAS 提交原文选段。
 context_snapshot.go: 从普通会话安全点生成有界脱敏快照。事件锚点支持历史重读。
 side_session.go: 旁路从快照启动。每个旁路使用独立日志、制品与运行锁。
 context_provider_test.go: 验证显式技能配置与历史正文投影装配。
@@ -54,7 +55,7 @@ rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入
 rewind_test.go: 回归 Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
 service.go: Service.Run 在观测前校验钩子并驱动 Boot；任务分配可在同一锁内锚定创建事件。
 service_admission.go: AdmissionGate 统一运行和诊断的准入检查。过期证据失败关闭。
-service_artifacts.go: ArtifactIntegrity 校验历史引用和摘要。损坏制品阻止恢复。
+service_artifacts.go: ArtifactIntegrity 校验引用与摘要。终止路径不读取合并正文。
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
 service_control.go: 恢复与对账先校验钩子。对账所需执行资源被占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。缺失账本不生成虚构记录。

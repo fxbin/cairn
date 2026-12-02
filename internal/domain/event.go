@@ -1,5 +1,5 @@
 // [INPUT]: 领域事件草稿与冻结的载荷字段约束。
-// [OUTPUT]: 事件哈希、信封校验与操作启动宿主字段校验。
+// [OUTPUT]: 事件哈希、信封校验与操作启动、合并投递字段校验。
 // [POS]: 校验 Journal 事实形状，不观测进程。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -164,7 +164,7 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	// P3a 安全点 steering：输入经制品脱敏落盘，事件只带引用与幂等标识。
 	// kind 可选区分 steer（用户补充指导）与 subagent_result（异步子终态摘要
 	// 下轮交付），旧事件缺省视为 steer。
-	EventSteeringInputSubmitted: {"payload_version": {}, "input_id": {}, "content_ref": {}, "kind": {}},
+	EventSteeringInputSubmitted: {"payload_version": {}, "input_id": {}, "content_ref": {}, "kind": {}, "merge_source": {}},
 	EventSteeringInputConsumed:  {"payload_version": {}, "input_id": {}, "content_ref": {}, "outcome": {}, "kind": {}},
 	// P3b 持久后续队列：workspace 级 queue 命名空间，RunID 哨兵 "queue"。
 	EventQueueInputSubmitted: {"payload_version": {}, "input_id": {}, "content_ref": {}, "kind": {}},
@@ -972,8 +972,14 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		if err := validateOptionalPayloadObject(eventType, object, "content_ref"); err != nil {
 			return err
 		}
-		if payload.Kind != nil && !oneOf(*payload.Kind, "steer", "subagent_result") {
+		if payload.Kind != nil && !oneOf(*payload.Kind, "steer", "subagent_result", ContextMergeKind) {
 			return fmt.Errorf("%s kind %q is invalid", eventType, *payload.Kind)
+		}
+		if payload.Kind != nil && *payload.Kind == ContextMergeKind {
+			return validateContextMergePayload(eventType, raw)
+		}
+		if _, exists := object["merge_source"]; exists {
+			return fmt.Errorf("merge_source requires context_merge")
 		}
 	case EventSteeringInputConsumed:
 		var payload struct {
@@ -994,8 +1000,11 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		if payload.Outcome == nil || !oneOf(*payload.Outcome, "applied", "rejected") {
 			return fmt.Errorf("%s outcome must be applied or rejected", eventType)
 		}
-		if payload.Kind != nil && !oneOf(*payload.Kind, "steer", "subagent_result") {
+		if payload.Kind != nil && !oneOf(*payload.Kind, "steer", "subagent_result", ContextMergeKind) {
 			return fmt.Errorf("%s kind %q is invalid", eventType, *payload.Kind)
+		}
+		if payload.Kind != nil && *payload.Kind == ContextMergeKind {
+			return validateContextMergePayload(eventType, raw)
 		}
 	case EventQueueInputSubmitted:
 		var payload struct {
