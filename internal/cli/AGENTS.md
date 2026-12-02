@@ -36,7 +36,7 @@ render.go: CLI 输出渲染与退出码映射。
 review_regression_test.go: 回归模型筛选、内容模板与Preset安全写入。
 root.go: CLI 入口、分发与核心子命令。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
-session.go: 会话查询、分叉与续链命令。context 只读预览默认分支前情，显式来源阻止幽灵会话。
+session.go: 会话查询、分叉与续链命令。context 预览默认前情，snapshot 只读读取安全点。
 session_test.go: 会话只读输出与用法回归。缺少分叉来源时拒绝。
 skills.go: 本地技能管理命令。JSON 每条记录独占一行。
 skills_test.go: 验证技能管理脱敏与无Provider配置入口。
