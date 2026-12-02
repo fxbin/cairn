@@ -22,6 +22,9 @@ import (
 // 记忆范围由服务端工作区强制确定，消息仅写本实例持有的 Journal。
 // 最小组合不构造回调；回调不改变工具分类或绕过 Loop 的 Policy 授权链。
 func (service Service) bootTools(boot *Boot, stateDir string) []tools.Tool {
+	if boot.Config.Preset == config.PresetSideSession {
+		return nil
+	}
 	if boot.Config.Preset == config.PresetMinimal {
 		return presetTools(boot.Workspace, boot.ExecTool, boot.Config.Preset, boot.Config.Tools)
 	}

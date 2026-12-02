@@ -1,5 +1,5 @@
 // [INPUT]: 冻结工作流定义、Worker 与 Program Journal、独立审查输出。
-// [OUTPUT]: 组装固定程序验证和隔离审查，持久化逐标准验收报告。
+// [OUTPUT]: 组装固定程序验证和隔离审查，持久化逐标准验收报告并校验状态目录边界。
 // [POS]: 复用步骤尝试与 Run 锁。应用门面只接受可追溯的证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -55,6 +55,11 @@ func workflowConfiguredNode(base config.Config, definition *WorkflowDefinition, 
 
 // requireIsolatedVerificationState 拒绝把 Agent 状态和制品存放在审查工具视图内。
 func requireIsolatedVerificationState(workspaceRoot, stateDir string) error {
+	return requireStateOutsideWorkspace(workspaceRoot, stateDir, "independent verification requires its state directory outside the workspace")
+}
+
+// requireStateOutsideWorkspace 检查规范实际目录。目录尚未创建时解析已存在的祖先。
+func requireStateOutsideWorkspace(workspaceRoot, stateDir, message string) error {
 	directory := stateDir
 	for {
 		resolved, err := filepath.EvalSymlinks(directory)
@@ -71,7 +76,7 @@ func requireIsolatedVerificationState(workspaceRoot, stateDir string) error {
 				relative = filepath.Join(relative, suffix)
 			}
 			if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-				return errors.New("independent verification requires its state directory outside the workspace")
+				return errors.New(message)
 			}
 			return nil
 		}

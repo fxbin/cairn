@@ -256,6 +256,9 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		loop.ResultObservers = append(loop.ResultObservers, mcp.NewHistory(historySource))
 		loop.LifecycleParticipants = []agent.LifecycleParticipant{mcp.NewLifecycle(resourceSource)}
 	}
+	if configuration.Preset == config.PresetSideSession {
+		loop.VerificationWorkspace = sideSessionObservation{}
+	}
 	if guard := configuration.Guard; guard != nil {
 		loop.GuardConsecutiveFailures = guard.ConsecutiveOperationFailures
 		loop.GuardPeriodicWindow = guard.PeriodicTurnWindow
