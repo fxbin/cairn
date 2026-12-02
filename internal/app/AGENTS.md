@@ -9,12 +9,13 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 AGENTS.md: 模块职责地图与文件成员入口。
 boot.go: Boot 统一 Journal、工作区锁与命令主目录的所有权。钩子先校验。Studio 装配注入同进程命令观测。
 boot_test.go: 回归 Boot 唯一装配模型、工具、授权和存储。资源所有权覆盖运行与恢复。
-boot_tool_callbacks.go: 显式绑定能力召回工具与本次Journal。服务端强制工作区范围。
+boot_tool_callbacks.go: 在本次 Journal 绑定工具回调。旁路不装配工具。
 boot_tool_callbacks_test.go: 回归 Boot 回调绑定本次记忆与消息资源。最小组合不构造可选回调。
 hooks.go: 纯校验执行配置并转换冻结规则。工作流与运行入口共用。
 hooks_test.go: 真实运行与Workflow入口拒绝非法规则。冻结投影和Doctor口径回归。
 command_home_test.go: 回归受控 HOME 第一次使用时才创建、随关闭回收；释放或目录被删后命令失败关闭，装配本身不创建目录。
 context_snapshot.go: 从普通会话安全点生成有界脱敏快照。事件锚点支持历史重读。
+side_session.go: 旁路从快照启动。每个旁路使用独立日志、制品与运行锁。
 context_provider_test.go: 验证显式技能配置与历史正文投影装配。
 contract.go: FrozenRunConfig 绑定运行清单与历史配置。恢复沿用同一序列化合同。
 delegate_async.go: AsyncDelegateRuntime 跟踪子运行生命周期。父运行返回前回收进程内任务。
@@ -57,7 +58,7 @@ service_artifacts.go: ArtifactIntegrity 校验历史引用和摘要。损坏制�
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
 service_control.go: 恢复与对账先校验钩子。对账所需执行资源被占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。缺失账本不生成虚构记录。
-service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。
+service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。 校验普通运行与旁路隔离。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
 service_wall_budget_test.go: 验证服务层墙钟预算与取消收尾。
 session.go: PriorContextCard 从历史事件生成前情。缺失字段如实标记。

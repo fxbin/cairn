@@ -1,5 +1,5 @@
 // [INPUT]: Journal 回放、会话锚点与可选命令存活观测。
-// [OUTPUT]: 校验会话链和分支锚点，提供会话历史视图和默认分支前情预览。
+// [OUTPUT]: 校验冻结预设、会话链和分支锚点，提供历史视图及分支前情。
 // [POS]: 会话归属只由持久化事件决定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
 	"github.com/fxbin/cairn/internal/config"
+	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 )
@@ -91,6 +93,9 @@ func validateSessionLink(ctx context.Context, journal interface {
 		return fmt.Errorf("%w: fork_source is mutually exclusive with prev_run_id", ErrSessionContinuation)
 	}
 	if options.ForkSource != nil {
+		if options.Config.Preset == config.PresetSideSession {
+			return fmt.Errorf("%w: a side session cannot fork a run", ErrSessionContinuation)
+		}
 		return validateSessionForkSource(ctx, journal, stateDir, workspaceHash, options)
 	}
 	if options.PrevRunID != "" {
@@ -101,7 +106,7 @@ func validateSessionLink(ctx context.Context, journal interface {
 		if len(events) == 0 {
 			return fmt.Errorf("%w: prior run %s not found", ErrSessionContinuation, options.PrevRunID)
 		}
-		if err := checkSessionRunContract(events, stateDir, workspaceHash, options.PrevRunID); err != nil {
+		if err := checkSessionRunMode(events, stateDir, workspaceHash, options.PrevRunID, options.Config.Preset == config.PresetSideSession); err != nil {
 			return err
 		}
 		projection, err := domain.Replay(events)
@@ -208,7 +213,7 @@ func validateSessionForkSource(ctx context.Context, journal interface {
 	if len(events) == 0 {
 		return fmt.Errorf("%w: fork source %s not found", ErrSessionContinuation, source.RunID)
 	}
-	if err := checkSessionRunContract(events, stateDir, workspaceHash, source.RunID); err != nil {
+	if err := checkSessionRunMode(events, stateDir, workspaceHash, source.RunID, false); err != nil {
 		return err
 	}
 	projection, err := domain.Replay(events)
@@ -576,17 +581,43 @@ func buildSessionTree(ctx context.Context, journal interface {
 	return tree, nil
 }
 
+// checkSessionRunMode 校验冻结配置，阻止具有不同工具边界的运行互相续链或分叉。
+func checkSessionRunMode(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID, side bool) error {
+	frozen, err := readSessionRunContract(events, stateDir, workspaceHash, runID)
+	if err != nil {
+		return err
+	}
+	var configuration contract.FrozenRunConfig
+	if err := json.Unmarshal(frozen, &configuration); err != nil {
+		return fmt.Errorf("%w: read session run %s preset: %w", ErrStateCorrupt, runID, err)
+	}
+	if (configuration.Projection.Preset == config.PresetSideSession) != side {
+		return fmt.Errorf("%w: side and ordinary sessions cannot share a run chain", ErrSessionContinuation)
+	}
+	return nil
+}
+
 // checkSessionRunContract 在历史运行进入会话链或前情投影前校验全部制品引用
 // 与当前 v2 冻结合同；旧 Config JSON、缺失 config_ref 或被篡改制品均按状态
 // 损坏失败关闭。
 func checkSessionRunContract(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID) error {
+	_, err := readSessionRunContract(events, stateDir, workspaceHash, runID)
+	return err
+}
+
+// readSessionRunContract 校验制品并返回当前版本冻结合同。
+func readSessionRunContract(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID) (json.RawMessage, error) {
 	if err := checkRunArtifactReferences(events, stateDir, workspaceHash); err != nil {
-		return fmt.Errorf("%w: validate session run %s artifacts: %v", ErrStateCorrupt, runID, err)
+		return nil, fmt.Errorf("%w: validate session run %s artifacts: %v", ErrStateCorrupt, runID, err)
 	}
-	if err := checkFrozenRunContract(events, stateDir, workspaceHash); err != nil {
-		return fmt.Errorf("%w: validate session run %s frozen config: %v", ErrStateCorrupt, runID, err)
+	frozen, err := readFrozenRunConfig(events, stateDir, workspaceHash)
+	if err == nil && len(frozen) == 0 {
+		err = contract.ValidateFrozenRunConfig(events, frozen)
 	}
-	return nil
+	if err != nil {
+		return nil, fmt.Errorf("%w: validate session run %s frozen config: %v", ErrStateCorrupt, runID, err)
+	}
+	return frozen, nil
 }
 
 // Evidence 返回一次运行的统一证据视图（V1.5）：以 contract.Result 为唯一

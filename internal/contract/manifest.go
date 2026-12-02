@@ -1,3 +1,8 @@
+// [INPUT]: 运行投影与冻结配置。
+// [OUTPUT]: 输出运行清单、摘要与预设。
+// [POS]: Inspect 与验收结果使用同一冻结身份。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package contract
 
 import (
@@ -285,7 +290,7 @@ func validateFrozenConfigView(view frozenConfigView) error {
 		return fmt.Errorf("contract: frozen config profile %q is unsupported", view.Profile)
 	}
 	switch view.Preset {
-	case "minimal", "coding", "read-only", "benchmark":
+	case "minimal", "coding", "read-only", "benchmark", "side-session":
 	case "":
 		return errors.New("contract: frozen config preset is required")
 	default:
@@ -309,8 +314,8 @@ func validateFrozenConfigView(view frozenConfigView) error {
 	if !validFrozenPolicyEffect(view.Policy.Write) || !validFrozenPolicyEffect(view.Policy.Exec) {
 		return errors.New("contract: frozen config policy write and exec must be allow, deny, or ask")
 	}
-	if view.Preset == "read-only" && (view.Policy.Write != "deny" || view.Policy.Exec != "deny" || view.VerificationCommands != 0) {
-		return errors.New("contract: read-only frozen config requires deny policies and no verification commands")
+	if (view.Preset == "read-only" || view.Preset == "side-session") && (view.Policy.Write != "deny" || view.Policy.Exec != "deny" || view.VerificationCommands != 0) {
+		return fmt.Errorf("contract: %s frozen config requires deny policies and no verification commands", view.Preset)
 	}
 	if view.Preset == "minimal" && view.VerificationCommands != 0 {
 		return errors.New("contract: minimal frozen config forbids verification commands")

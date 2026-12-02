@@ -18,7 +18,7 @@ display.go: Display 统一运行阶段与可信展示词表。不改变事件 sc
 display_guard_test.go: 验证界面调用共享词表，阻止重复状态映射。
 display_test.go: 回归 Display 统一运行阶段与可信展示词表。不改变事件 schema。
 lifecycle.go: LifecycleOperation 定义固定释放提议。资源执行留在审计工具链。
-manifest.go: Manifest 定义冻结运行身份与摘要。兼容读取保留历史合同。
+manifest.go: Manifest 定义冻结运行身份与摘要。旁路预设与原有预设各自可回放。
 parallel_plan.go: ParallelPlan 规划固定只读调用分组。不执行工具。
 project_instructions.go: ProjectInstructions 定义脱敏规约快照及历史引用。不访问当前文件。
 provider_card.go: ProviderCard 定义协议能力与证据投影。目录建议不构成验证。
