@@ -185,6 +185,40 @@ export interface ContextPinRecord {
   source_seq: number;
 }
 
+export interface ContextCompactRequest {
+  workspace: string;
+  run_id: string;
+  before_seq?: number;
+  keep_last?: number;
+  through_seq?: number;
+  through_hash?: string;
+  first_seq?: number;
+  last_seq?: number;
+  first_hash?: string;
+  last_hash?: string;
+}
+
+interface CompactionEnd {
+  closed_seq: number;
+  closed_event_hash: string;
+}
+
+export interface ContextCompactPreview {
+  prefix?: {
+    run_id: string;
+    through_seq: number;
+    through_event_hash?: string;
+    new_closed_turns: number;
+    retained_closed_turns: number;
+    can_request: boolean;
+  };
+  range?: { first: CompactionEnd; last: CompactionEnd; inside: number; outside: number; can_request: boolean };
+}
+
+export interface ContextCompactAck {
+  request_seq: number;
+}
+
 export interface ContextInspectionSource {
   seq: number;
   event_hash: string;
