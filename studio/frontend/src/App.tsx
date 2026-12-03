@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
- * [OUTPUT]: 工作区、Task Center、对话、工作流控制和证据导航。审批提交状态跨视图共享。
+ * [OUTPUT]: 工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享。
  * [POS]: Studio 主工作台入口。流程状态由 App 提供。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -5052,6 +5052,7 @@ export default function App() {
           workspace={workspace}
           runId={runId}
           selectedRun={selected}
+          mainRunState={detail?.run_id === runId ? detail?.state : selected?.state}
           runStatusText={statusName(selected)}
           tabs={sidecarTabs}
           activeTabId={activeSidecarTabId}
@@ -5119,6 +5120,19 @@ export default function App() {
               <rect x="2" y="2.5" width="5" height="5" rx="1.2" />
               <rect x="9" y="2.5" width="5" height="5" rx="1.2" />
               <rect x="2" y="9" width="12" height="4.5" rx="1.2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className={"wb-dock-btn" + (panel === "discussion" ? " current" : "")}
+            data-tooltip="旁路讨论"
+            aria-label="旁路讨论"
+            aria-pressed={panel === "discussion"}
+            onClick={() => void openPanel("discussion")}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3h7a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6l-3 2v-2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+              <path d="M5 6.5h3M13.8 7.5A2 2 0 0 1 15 9.4v2a2 2 0 0 1-2 2h-2l-2 1.4v-1.4" />
             </svg>
           </button>
           <button

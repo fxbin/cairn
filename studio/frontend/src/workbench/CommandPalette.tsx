@@ -241,6 +241,14 @@ export default function CommandPalette({
               onSelect: () => onOpenSidecarTab("files"),
             },
             {
+              id: "act:discussion",
+              group: "actions" as const,
+              title: "打开旁路讨论",
+              subtitle: "从主 Run 单独讨论，选择回复原文合并",
+              keywords: "side discussion 旁路 讨论 快照 合并",
+              onSelect: () => onOpenSidecarTab("discussion"),
+            },
+            {
               id: "act:queue",
               group: "actions" as const,
               title: "查看候选任务队列",
