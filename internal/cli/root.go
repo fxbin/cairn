@@ -542,6 +542,7 @@ Usage:
   cairn session list|tree [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session show <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session context <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
+  cairn session context-turns <run-id> [--before-seq <seq>] [--limit <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session snapshot <run-id> [--at <sequence> --event-hash <hash>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session fork --from <run-id> <task> [run flags] [--json]
   cairn session continue [--from <run-id>] <task> [run flags] [--json]
