@@ -55,27 +55,24 @@ func ProbeContextCompaction(maximumBytes, inventoryBudgetPercent int) Compaction
 // 状态，因此 resume 后立即压缩也能产出正确证据。
 func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain.RunProjection, input RunInput, messages []ports.Message) ([]ports.Message, error) {
 	requestSeq := projection.PendingManualCompactionSeq
-	if (requestSeq == 0 && !loop.ContextAutoCompact) || loop.ContextMaxPromptTokens <= 0 {
+	action := planContextCompaction(projection, loop.ContextAutoCompact, loop.ContextMaxPromptTokens)
+	switch action {
+	case contextKeep:
 		return messages, nil
-	}
-	if requestSeq != 0 && projection.PendingContextCompactionRange.First.CloseSeq != 0 {
+	case contextApplyMiddleRange:
 		return loop.compactSelectedRange(ctx, projection, input, messages)
-	}
-	if projection.ContextRangeStart != 0 {
-		cut := projection.PendingManualCompactionAnchor.ThroughSeq
-		if requestSeq == 0 || cut == 0 || cut >= projection.ContextRangeStart {
-			return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
-		}
+	case contextRecordSkip:
+		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
 	pins, err := loop.contextPinMessages(projection)
 	if err != nil {
 		return nil, err
 	}
 	before := loop.estimatePromptTokens(withContextPins(messages, pins))
-	if requestSeq != 0 && projection.PendingManualCompactionAnchor.ThroughSeq != 0 {
+	if action == contextApplySelectedPrefix {
 		return loop.compactSelectedPrefix(ctx, projection, input, messages, pins, before)
 	}
-	if requestSeq == 0 && before <= loop.contextCompactionThreshold() {
+	if !needsContextPrefixCompaction(requestSeq != 0, before, loop.contextCompactionThreshold()) {
 		return messages, nil
 	}
 	// 观察点：即将压缩；仅收集动作，不改变压缩决策。
