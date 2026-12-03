@@ -86,3 +86,5 @@ verification_summary.go: VerificationFeedback 生成有界失败摘要。模型�
 verification_summary_test.go: 回归 VerificationFeedback 生成有界失败摘要。模型反馈不包含私有验收正文。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+context_range.go: 重放区间摘要，保留未选消息及用户和验证事实。

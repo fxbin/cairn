@@ -82,6 +82,10 @@ func (loop *Loop) rebuildMessagesWithCheckpoint(events []domain.Event, fallbackT
 	if _, err := loop.refreshContextProviders(); err != nil {
 		return nil, err
 	}
+	overlay, err := resolveContextRangeOverlay(events, throughSeq)
+	if err != nil {
+		return nil, fmt.Errorf("replay context range: %w", err)
+	}
 	task := fallbackTask
 	priorContext := loop.PriorContext
 	priorRef := loop.PriorContextRef
@@ -116,7 +120,7 @@ func (loop *Loop) rebuildMessagesWithCheckpoint(events []domain.Event, fallbackT
 		}
 	}
 	for _, event := range events {
-		if event.Seq <= throughSeq {
+		if event.Seq <= throughSeq || overlay.replaces(event) {
 			continue
 		}
 		switch event.Type {
@@ -155,8 +159,11 @@ func (loop *Loop) rebuildMessagesWithCheckpoint(events []domain.Event, fallbackT
 		}
 	}
 	for _, event := range events {
-		if event.Seq <= throughSeq {
+		if event.Seq <= throughSeq || overlay.replaces(event) {
 			continue
+		}
+		if event.Seq == overlay.span.EndSeq {
+			messages = append(messages, ports.Message{Role: "user", Content: contextRangeSummaryPrefix + overlay.summary})
 		}
 		switch event.Type {
 		case domain.EventModelRequestFailed:
