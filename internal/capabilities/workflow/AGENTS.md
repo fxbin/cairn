@@ -14,6 +14,7 @@ control.go: 重放暂停、继续及冻结策略容许的重试。尝试耗尽�
 instance.go: 版本化尝试、运行锚点及原子人工门。检查审查节点顺序。
 events_test.go: 顺序执行、未决对账、非法事件与链损坏回归。
 schedule.go: 内存调度合同与触发记录；Preview 与 Tick 共用判定，预览不预留并发槽、不写记录。无运行接线，不执行宿主 cron。
+schedule_registration.go: 定时规则和已审阅任务锚点的草案合同。没有启用状态，不授予执行权限。
 schedule_test.go: 触发、错过策略、运行缺失、并发与所有者回归。
 step.go: 步骤状态机与恢复位置。不确定副作用先对账。
 step_test.go: 步骤迁移、取消、恢复与重复身份回归。
