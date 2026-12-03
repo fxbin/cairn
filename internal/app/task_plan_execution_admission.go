@@ -8,6 +8,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
@@ -41,4 +42,46 @@ func validateReviewedTaskExecutionDefinition(current task.Task, definition Workf
 		}
 	}
 	return nil
+}
+
+// ReviewedTaskExecutionAdmission 是一次只读运行条件检查，而不是执行授权。
+type ReviewedTaskExecutionAdmission struct {
+	TaskPlanReadiness
+	ConfigFingerprint string `json:"config_fingerprint"`
+}
+
+// CheckReviewedTaskExecution 核查已审阅定义能否进入当前隔离运行环境；不创建工作流。
+func (service Service) CheckReviewedTaskExecution(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor) (ReviewedTaskExecutionAdmission, error) {
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	ready, err := service.CheckTaskPlanReadiness(ctx, scope, id, anchor)
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	view, err := service.GetTask(ctx, scope, id)
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if view.Revision != anchor.TaskRevision || view.WorkflowBinding != nil || len(view.Assignments) != 0 {
+		return ReviewedTaskExecutionAdmission{}, fmt.Errorf("%w: task changed during reviewed execution admission", ErrTaskConflict)
+	}
+	exact, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ready.Definition)
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if err := validateReviewedTaskExecutionDefinition(view.Task, exact); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if err := validateHookConfiguration(scope.Config); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if err := requireIsolatedVerificationState(scope.Workspace, scope.StateDir); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if err := validateWorkflowRuntime(exact, scope.Config); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	return ReviewedTaskExecutionAdmission{TaskPlanReadiness: ready, ConfigFingerprint: scope.Config.Fingerprint()}, nil
 }
