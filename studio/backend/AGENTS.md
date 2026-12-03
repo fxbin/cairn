@@ -38,3 +38,4 @@ workspace.go: 规范化工作区路径与只读信息。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 api_context_recall.go: 只读桥接单 Run 和同会话前驱的可见历史检索。
+api_context_pin.go: 暴露主 Run 显式固定、查看活动元数据和撤销，不传出制品路径。
