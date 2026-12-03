@@ -172,6 +172,34 @@ export interface WorkspaceRequest {
   include_archived?: boolean;
 }
 
+export interface ContextInspectionSource {
+  seq: number;
+  event_hash: string;
+}
+
+export interface ContextPromptMeasurement extends ContextInspectionSource {
+  tokens: number;
+}
+
+export interface ContextCheckpointInspection extends ContextInspectionSource {
+  first_seq: number;
+  last_seq: number;
+  estimated_before: number;
+  estimated_after: number;
+  units_source?: string;
+}
+
+export interface ContextInspection {
+  run_id: string;
+  observed_at: ContextInspectionSource;
+  last_provider?: ContextPromptMeasurement;
+  last_estimated?: ContextPromptMeasurement;
+  prefix?: ContextCheckpointInspection;
+  range?: ContextCheckpointInspection;
+  active_pins: number;
+  pending_compaction_seq?: number;
+}
+
 export interface InspectRequest {
   workspace: string;
   state_dir?: string;

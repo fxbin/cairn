@@ -17,6 +17,8 @@ SessionRecallRail.tsx: 会话召回导航与当前锚点。
 SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
 SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板。
 SideDiscussionPanel.tsx: 旁路历史、独立取消和原文片段确认。
+ContextInspectorPanel.tsx: 按需展示不含正文的上下文用量和覆盖证据。
+
 sideDiscussion.css: 旁路问答、选段、回执布局。
 TaskCenter.tsx: 在前台同步工作区 Task 目录。关联 Run 和 Workflow 停点，控制复用现有门面。
 TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。
