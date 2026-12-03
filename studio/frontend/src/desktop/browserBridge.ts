@@ -445,6 +445,10 @@ export function createBrowserBridge() {
       record("SetSessionFlags", [sessionID, pinned, archived]);
       return ok();
     },
+    RecallContext: async () => {
+      record("RecallContext", []);
+      throw new Error("演示环境没有可核验的历史记录");
+    },
     InspectContext: async (request: { run_id: string }) => {
       record("InspectContext", [request]);
       throw new Error("演示环境没有可核验的上下文用量");

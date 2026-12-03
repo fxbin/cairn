@@ -25,6 +25,8 @@ import type {
   FilePreview,
   HealthResult,
   ContextInspection,
+  ContextRecallPage,
+  ContextRecallRequest,
   InspectRequest,
   OKResult,
   QueueActionRequest,
@@ -146,6 +148,8 @@ export const desktop = {
     call(() => DesktopAPI.InspectRun(request)),
   inspectContext: (request: InspectRequest): Promise<ContextInspection> =>
     call(() => DesktopAPI.InspectContext(request)),
+  recallContext: (request: ContextRecallRequest): Promise<ContextRecallPage> =>
+    call(() => DesktopAPI.RecallContext(request)),
   evidence: (request: InspectRequest): Promise<EvidenceView> =>
     call(() => DesktopAPI.Evidence(request)),
   startRun: (request: StartRunRequest): Promise<StartRunAck> =>
