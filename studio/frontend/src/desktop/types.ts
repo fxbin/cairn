@@ -172,6 +172,19 @@ export interface WorkspaceRequest {
   include_archived?: boolean;
 }
 
+export interface ContextPinRequest {
+  workspace: string;
+  run_id: string;
+  pin_id?: string;
+  text?: string;
+}
+
+export interface ContextPinRecord {
+  pin_id: string;
+  content_ref: { sha256: string; media_type: string; bytes: number };
+  source_seq: number;
+}
+
 export interface ContextInspectionSource {
   seq: number;
   event_hash: string;

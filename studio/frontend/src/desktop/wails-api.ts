@@ -24,6 +24,8 @@ import type {
   FilePreview,
   HealthResult,
   ContextInspection,
+  ContextPinRecord,
+  ContextPinRequest,
   ContextRecallPage,
   ContextRecallRequest,
   InspectRequest,
@@ -77,6 +79,9 @@ interface DesktopBindings {
   SetSessionFlags(sessionID: string, pinned: boolean, archived: boolean): Promise<OKResult>;
   InspectRun(request: InspectRequest): Promise<RunDetail>;
   InspectContext(request: InspectRequest): Promise<ContextInspection>;
+  ListContextPins(request: ContextPinRequest): Promise<ContextPinRecord[]>;
+  AddContextPin(request: ContextPinRequest): Promise<ContextPinRecord>;
+  RemoveContextPin(request: ContextPinRequest): Promise<OKResult>;
   RecallContext(request: ContextRecallRequest): Promise<ContextRecallPage>;
   ListSideDiscussions(request: SideDiscussionRequest): Promise<string[]>;
   SideDiscussionHistory(request: SideDiscussionRequest): Promise<RunHistoryView[]>;
