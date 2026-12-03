@@ -39,3 +39,5 @@ workspace.go: 规范化工作区路径与只读信息。
 
 api_context_recall.go: 只读桥接单 Run 和同会话前驱的可见历史检索。
 api_context_pin.go: 暴露主 Run 显式固定、查看活动元数据和撤销，不传出制品路径。
+
+api_context_compact.go: 桌面只读预览及明确双锚／前缀确认，提交只返回排队标识。
