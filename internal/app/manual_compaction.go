@@ -21,21 +21,24 @@ const maxManualCompactionAttempts = 4
 
 // ManualCompactionOptions 将读取和排队作用域绑定到同工作区的主 Run。
 type ManualCompactionOptions struct {
-	Scope SideSessionScope
-	RunID domain.RunID
+	Selection CompactionPrefixSelection
+	Scope     SideSessionScope
+	RunID     domain.RunID
 }
 
 // ManualCompactionPreview 提供当前轮次范围的保守视图。实际压缩的阈值、
 // 预算和结果仍须在下一安全点由 Core 验证。
 type ManualCompactionPreview struct {
-	RunID              domain.RunID `json:"run_id"`
-	ThroughSeq         uint64       `json:"through_seq"`
-	ThroughEventHash   string       `json:"through_event_hash,omitempty"`
-	PreviousThroughSeq uint64       `json:"previous_through_seq"`
-	NewClosedTurns     int          `json:"new_closed_turns"`
-	ActivePins         int          `json:"active_pins"`
-	PendingRequestSeq  uint64       `json:"pending_request_seq,omitempty"`
-	CanRequest         bool         `json:"can_request"`
+	RetainedClosedTurns int          `json:"retained_closed_turns"`
+	Selective           bool         `json:"selective"`
+	RunID               domain.RunID `json:"run_id"`
+	ThroughSeq          uint64       `json:"through_seq"`
+	ThroughEventHash    string       `json:"through_event_hash,omitempty"`
+	PreviousThroughSeq  uint64       `json:"previous_through_seq"`
+	NewClosedTurns      int          `json:"new_closed_turns"`
+	ActivePins          int          `json:"active_pins"`
+	PendingRequestSeq   uint64       `json:"pending_request_seq,omitempty"`
+	CanRequest          bool         `json:"can_request"`
 }
 
 // PreviewManualCompaction 只读取截至最新已提交安全点的新轮次，不写日志、不发模型请求。
@@ -48,6 +51,17 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 		ActivePins: len(projection.ContextPins()), PendingRequestSeq: projection.PendingManualCompactionSeq,
 		CanRequest: acceptsContextMerge(projection) && supportsContextInvocation(events, manualCompactInvocationPrefix) &&
 			options.Scope.Config.Context.MaxPromptTokens > 0}
+	if options.Selection.selective() {
+		anchor, count, retained, err := selectCompactionPrefix(events, view.PreviousThroughSeq, options.Selection)
+		if err != nil {
+			return ManualCompactionPreview{}, err
+		}
+		view.Selective, view.CanRequest, view.NewClosedTurns, view.RetainedClosedTurns = true, false, count, retained
+		if anchor.Seq != 0 {
+			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
+		}
+		return view, nil
+	}
 	end := contextSnapshotBoundary(events, 0)
 	if end == 0 {
 		return view, nil
@@ -72,6 +86,10 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 // RequestManualCompaction 以 CAS 请求下一安全点的前缀压缩；已有同类待办
 // 时返回同一序号，序号是排队回执而非压缩成功。
 func (service Service) RequestManualCompaction(ctx context.Context, options ManualCompactionOptions) (uint64, error) {
+	if options.Selection.selective() {
+		return 0, fmt.Errorf("%w: selective compaction is preview-only", ErrSessionContinuation)
+	}
+
 	_, _, hash, err := readManualCompactionTarget(ctx, options)
 	if err != nil {
 		return 0, err
