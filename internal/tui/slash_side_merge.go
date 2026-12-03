@@ -250,12 +250,16 @@ func (console *RunConsole) updateSideApprovalPrompt(message tea.KeyMsg) (bool, t
 		prompt.promptOpen = false
 		return true, nil
 	case "tab":
-		if completed := completeCommand(strings.TrimSpace(prompt.commandField.Value())); strings.HasPrefix(completed, "/side") || completed == "/pin" || completed == "/pins" || completed == "/unpin" || completed == "/compact" || completed == "/recall" {
+		if completed := completeCommand(strings.TrimSpace(prompt.commandField.Value())); strings.HasPrefix(completed, "/side") || completed == "/pin" || completed == "/pins" || completed == "/unpin" || completed == "/compact" || completed == "/recall" || completed == "/context-inspect" {
 			prompt.commandField.SetValue(completed)
 		}
 		return true, nil
 	case "enter":
 		input := strings.TrimSpace(prompt.commandField.Value())
+		if handled, cmd := console.contextInspectCommand(input); handled {
+			prompt.promptOpen = false
+			return true, cmd
+		}
 		if handled, cmd := console.contextRecallCommand(input); handled {
 			prompt.promptOpen = false
 			return true, cmd
@@ -272,7 +276,7 @@ func (console *RunConsole) updateSideApprovalPrompt(message tea.KeyMsg) (bool, t
 			prompt.promptOpen = false
 			return true, cmd
 		}
-		console.side.status = "请输入旁路或上下文命令（/pin、/pins、/unpin、/compact、/recall）"
+		console.side.status = "请输入旁路或上下文命令（/pin、/pins、/unpin、/compact、/recall、/context-inspect）"
 		return true, nil
 	default:
 		var cmd tea.Cmd
