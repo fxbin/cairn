@@ -23,6 +23,9 @@ import type {
   FileNode,
   FilePreview,
   HealthResult,
+  ContextCompactAck,
+  ContextCompactPreview,
+  ContextCompactRequest,
   ContextInspection,
   ContextPinRecord,
   ContextPinRequest,
@@ -82,6 +85,8 @@ interface DesktopBindings {
   ListContextPins(request: ContextPinRequest): Promise<ContextPinRecord[]>;
   AddContextPin(request: ContextPinRequest): Promise<ContextPinRecord>;
   RemoveContextPin(request: ContextPinRequest): Promise<OKResult>;
+  PreviewContextCompaction(request: ContextCompactRequest): Promise<ContextCompactPreview>;
+  QueueContextCompaction(request: ContextCompactRequest): Promise<ContextCompactAck>;
   RecallContext(request: ContextRecallRequest): Promise<ContextRecallPage>;
   ListSideDiscussions(request: SideDiscussionRequest): Promise<string[]>;
   SideDiscussionHistory(request: SideDiscussionRequest): Promise<RunHistoryView[]>;

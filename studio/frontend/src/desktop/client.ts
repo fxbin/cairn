@@ -24,6 +24,9 @@ import type {
   FileNode,
   FilePreview,
   HealthResult,
+  ContextCompactAck,
+  ContextCompactPreview,
+  ContextCompactRequest,
   ContextInspection,
   ContextPinRecord,
   ContextPinRequest,
@@ -156,6 +159,10 @@ export const desktop = {
     call(() => DesktopAPI.AddContextPin(request)),
   removeContextPin: (request: ContextPinRequest): Promise<OKResult> =>
     call(() => DesktopAPI.RemoveContextPin(request)),
+  previewContextCompaction: (request: ContextCompactRequest): Promise<ContextCompactPreview> =>
+    call(() => DesktopAPI.PreviewContextCompaction(request)),
+  queueContextCompaction: (request: ContextCompactRequest): Promise<ContextCompactAck> =>
+    call(() => DesktopAPI.QueueContextCompaction(request)),
   recallContext: (request: ContextRecallRequest): Promise<ContextRecallPage> =>
     call(() => DesktopAPI.RecallContext(request)),
   evidence: (request: InspectRequest): Promise<EvidenceView> =>

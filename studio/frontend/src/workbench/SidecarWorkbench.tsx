@@ -22,6 +22,7 @@ import type {
   TimelineKind,
 } from "../desktop/timeline";
 import ContextPinPanel from "./ContextPinPanel";
+import ContextCompactionPanel from "./ContextCompactionPanel";
 import ContextRecallPanel from "./ContextRecallPanel";
 import ContextInspectorPanel from "./ContextInspectorPanel";
 import ChangesReviewPanel from "./ChangesReviewPanel";
@@ -1360,9 +1361,10 @@ export default function SidecarWorkbench({
                   </p>
                 </div>
               )}
-              {workspace && runId && <ContextInspectorPanel key={JSON.stringify([workspace, runId])} workspace={workspace} runId={runId} />}
-              {workspace && runId && <ContextRecallPanel key={JSON.stringify([workspace, runId])} workspace={workspace} runId={runId} />}
-              {workspace && runId && <ContextPinPanel key={JSON.stringify([workspace, runId])} workspace={workspace} runId={runId} canWrite={mainRunState === "running"} />}
+              {workspace && runId && <ContextInspectorPanel key={JSON.stringify(["inspector", workspace, runId])} workspace={workspace} runId={runId} />}
+              {workspace && runId && <ContextRecallPanel key={JSON.stringify(["recall", workspace, runId])} workspace={workspace} runId={runId} />}
+              {workspace && runId && <ContextPinPanel key={JSON.stringify(["pin", workspace, runId])} workspace={workspace} runId={runId} canWrite={mainRunState === "running"} />}
+              {workspace && runId && <ContextCompactionPanel key={JSON.stringify(["compaction", workspace, runId])} workspace={workspace} runId={runId} active={mainRunState === "running"} />}
               {compactions.length > 0 && (
                 <>
                   <div className="wb-panel-separator" />
