@@ -27,10 +27,12 @@ func (command Command) sessionRecall(ctx context.Context, args []string) int {
 	stateDir := flags.String("state-dir", "", "state directory")
 	configPath := flags.String("config", "", "configuration path")
 	before := flags.Uint64("before-seq", 0, "exclusive event sequence from the previous page")
+	chain := flags.Bool("chain", false, "include verified previous runs of the same session")
+	cursorRun := flags.String("cursor-run", "", "resume at this run from the previous chain page")
 	limit := flags.Int("limit", app.DefaultContextRecallLimit, "maximum matches")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--limit": {},
+		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--limit": {}, "--cursor-run": {},
 	})); err != nil {
 		return ExitUsage
 	}
@@ -38,15 +40,28 @@ func (command Command) sessionRecall(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" requires a run ID, query and valid limit")
 		return ExitUsage
 	}
+	if (!*chain && *cursorRun != "") || (*chain && *before != 0 && *cursorRun == "") {
+		fmt.Fprintln(command.Stderr, "chain pagination requires --chain and the --cursor-run from the prior page")
+		return ExitUsage
+	}
 	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	page, err := command.Service.RecallContext(ctx, app.ContextRecallOptions{
+	options := app.ContextRecallOptions{
 		Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration},
 		RunID: domain.RunID(flags.Arg(0)), Query: flags.Arg(1), BeforeSeq: *before, Limit: *limit,
-	})
+	}
+	if *chain {
+		input := app.ContextRecallChainOptions{ContextRecallOptions: options}
+		input.BeforeSeq = 0
+		if *cursorRun != "" {
+			input.Cursor = &app.ContextRecallChainCursor{RunID: domain.RunID(*cursorRun), BeforeSeq: *before}
+		}
+		return command.sessionRecallChain(ctx, label, input, *jsonOutput)
+	}
+	page, err := command.Service.RecallContext(ctx, options)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -59,6 +74,28 @@ func (command Command) sessionRecall(ctx context.Context, args []string) int {
 	}
 	if page.NextBeforeSeq > 0 {
 		fmt.Fprintf(command.Stdout, "下一页: --before-seq %d\n", page.NextBeforeSeq)
+	}
+	return ExitOK
+}
+
+// sessionRecallChain 显示运行标识及绑定的分页位置，不改动原有单 Run 输出。
+func (command Command) sessionRecallChain(ctx context.Context, label string, options app.ContextRecallChainOptions, jsonOutput bool) int {
+	page, err := command.Service.RecallContextChain(ctx, options)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if jsonOutput {
+		return command.writeJSONOutput(label, page)
+	}
+	for _, hit := range page.Hits {
+		fmt.Fprintf(command.Stdout, "Run %s · 事件 %d · %s · %s\n%s\n", hit.RunID, hit.Seq, hit.Source, hit.EventHash, hit.Excerpt)
+	}
+	if page.Next != nil {
+		fmt.Fprintf(command.Stdout, "下一页: --chain --cursor-run %s --before-seq %d\n", page.Next.RunID, page.Next.BeforeSeq)
+	}
+	if page.ChainLimited {
+		fmt.Fprintf(command.Stdout, "仅检索最近 %d 次运行的会话前驱链\n", app.MaxContextRecallChainRuns)
 	}
 	return ExitOK
 }
