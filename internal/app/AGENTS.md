@@ -152,6 +152,7 @@ workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作�
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
 workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告。
 workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链。查询不启动调度器。
+workflow_schedule_preview.go: 纯计算演练定时规则；不装配执行、写入计划或证明实际授权。
 
 workflow_store.go: 连接能力 SQLite 叶子与制品。任务时间线复用同批原事件与链投影核验。
 workflow_verify.go: 冻结脚本、验收合同与目标版本。程序验证复用原授权、沙箱及恢复入口。
