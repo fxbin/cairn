@@ -452,6 +452,8 @@ export function createBrowserBridge() {
     ListContextPins: async () => { throw new Error("演示环境没有真实 Pin"); },
     AddContextPin: async () => { throw new Error("演示环境不写入 Pin"); },
     RemoveContextPin: async () => { throw new Error("演示环境不撤销 Pin"); },
+    PreviewContextCompaction: async () => { throw new Error("演示环境没有可核验的运行范围"); },
+    QueueContextCompaction: async () => { throw new Error("演示环境不会排队压缩"); },
     InspectContext: async (request: { run_id: string }) => {
       record("InspectContext", [request]);
       throw new Error("演示环境没有可核验的上下文用量");
