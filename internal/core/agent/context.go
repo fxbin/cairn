@@ -55,7 +55,7 @@ func ProbeContextCompaction(maximumBytes, inventoryBudgetPercent int) Compaction
 // 状态，因此 resume 后立即压缩也能产出正确证据。
 func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain.RunProjection, input RunInput, messages []ports.Message) ([]ports.Message, error) {
 	requestSeq := projection.PendingManualCompactionSeq
-	action := planContextCompaction(projection, loop.ContextAutoCompact, loop.ContextMaxPromptTokens)
+	action := planContextCompaction(projection, loop.ContextAutoCompact, loop.ContextAdaptiveProtectedPrefix, loop.ContextMaxPromptTokens)
 	switch action {
 	case contextKeep:
 		return messages, nil
@@ -74,6 +74,9 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	}
 	if !needsContextPrefixCompaction(requestSeq != 0, before, loop.contextCompactionThreshold()) {
 		return messages, nil
+	}
+	if action == contextConsiderProtectedPrefix {
+		return loop.compactDisjointProtectedPrefix(ctx, projection, input, messages, pins, before)
 	}
 	// 观察点：即将压缩；仅收集动作，不改变压缩决策。
 	loop.dispatchLifecycleHooks(HookEventPreCompact, "")

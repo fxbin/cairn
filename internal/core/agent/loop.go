@@ -57,6 +57,7 @@ type Loop struct {
 	// contextBlocks 冻结安全点的纯文本投影，供消息重建、预算与压缩共用。
 	contextBlocks                  []string
 	ContextAutoCompact             bool
+	ContextAdaptiveProtectedPrefix bool
 	ContextMaxPromptTokens         int
 	ContextMaxSummaryBytes         int
 	ContextInventoryBudgetPercent  int

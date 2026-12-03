@@ -275,6 +275,9 @@ type ContextConfig struct {
 	MaxSummaryBytes         int  `yaml:"max_summary_bytes"`
 	InventoryBudgetPercent  int  `yaml:"inventory_budget_percent"`
 	ThresholdReservePercent int  `yaml:"threshold_reserve_percent"`
+	// AdaptiveProtectedPrefix 允许压力超过软阈值时尝试已保护中段之前的不相交前缀。
+	// 缺省关闭，省略 JSON 字段以保留现有冻结配置指纹。
+	AdaptiveProtectedPrefix bool `yaml:"adaptive_protected_prefix,omitempty" json:"AdaptiveProtectedPrefix,omitempty"`
 	// DecisionCheckpoint 是可选的软决策检查点：在仍无补丁提议且已有读取
 	// 证据时插入一次说明性反馈。指针 + omitempty：未配置时指纹与旧版逐位
 	// 一致，不影响既有冻结配置。
