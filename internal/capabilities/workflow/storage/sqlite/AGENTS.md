@@ -9,6 +9,7 @@ App 显式选择可写或只读打开，并关闭连接。
 AGENTS.md: 模块职责地图与成员入口。
 definition.go: 追加定义修订索引。记录正文摘要，校验预期修订。
 schedule_registration.go: 独立 SQLite 草案库；显式新建、幂等重读、不覆盖。
+schedule_consent.go: 独立登记库中的单次确认、按任务排重和保留撤销事实。
 store.go: 单连接 SQLite、迁移校验、CAS 追加、实例列表、Run 归属查找与完整性检查。已观察取消先于解码，不代表内容损坏。
 scan_cancellation_test.go: 真实查询和已观察取消窗口回归。字段损坏仍拒绝。
 store_test.go: 持久化、只读不建库、链头冲突与损坏拒绝回归。
