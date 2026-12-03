@@ -293,6 +293,10 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if message, ok := msg.(tea.KeyMsg); ok {
 		return console.updateKey(message)
 	}
+	if recallResult, ok := msg.(contextRecallResult); ok {
+		console.showContextRecallResult(recallResult)
+		return console, nil
+	}
 	if compactResult, ok := msg.(manualCompactResult); ok {
 		if compactResult.err != nil {
 			console.appendLine(warnStyle.Render(fmt.Sprintf("Run %s 的手动压缩操作失败：%v", compactResult.runID, compactResult.err)))
@@ -605,6 +609,9 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			console.queueField.Reset()
 			if text == "" {
 				return console, nil
+			}
+			if handled, cmd := console.contextRecallCommand(text); handled {
+				return console, cmd
 			}
 			if handled, cmd := console.manualCompactCommand(text); handled {
 				return console, cmd

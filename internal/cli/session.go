@@ -40,6 +40,8 @@ func (command Command) sessionCommand(ctx context.Context, arguments []string) i
 		return command.sessionContext(ctx, arguments[1:])
 	case "context-turns":
 		return command.sessionContextTurns(ctx, arguments[1:])
+	case "recall":
+		return command.sessionRecall(ctx, arguments[1:])
 	case "compact":
 		return command.sessionCompact(ctx, arguments[1:])
 	case "pin", "pins", "unpin":
