@@ -430,6 +430,7 @@ var consoleCommands = []struct {
 	{"/unpin", "撤销当前主 Run 的指定 Pin"},
 	{"/compact", "运行中请求手动压缩，--preview 只读预览"},
 	{"/recall", "只读查询当前 Run 的任务及可见答复"},
+	{"/context-inspect", "只读查看用量来源与压缩覆盖"},
 	{"/clear", "清屏（保留会话链与统计）"},
 	{"/context", "展示上下文预算与压缩策略"},
 	{"/doctor", "只读环境与配置诊断"},
