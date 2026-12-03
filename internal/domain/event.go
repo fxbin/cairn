@@ -67,6 +67,8 @@ const (
 	EventAssistantMessageAppended     EventType = "assistant_message_appended"
 	EventVerificationFeedbackAppended EventType = "verification_feedback_appended"
 	EventContextCompacted             EventType = "context_compacted"
+	EventContextPinAdded              EventType = "context_pin_added"
+	EventContextPinRemoved            EventType = "context_pin_removed"
 	EventVerificationStarted          EventType = "verification_started"
 	EventVerificationFinished         EventType = "verification_finished"
 	EventSteeringInputSubmitted       EventType = "steering_input_submitted"
@@ -157,6 +159,8 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 		"payload_version": {}, "through_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}, "strategy": {},
 		"summary_version": {}, "trigger": {}, "units_source": {}, "last_provider_prompt_tokens": {}, "compacted_turn_ids": {}, "retained_turn_ids": {},
 	},
+	EventContextPinAdded:   {"payload_version": {}, "pin_id": {}, "content_ref": {}},
+	EventContextPinRemoved: {"payload_version": {}, "pin_id": {}},
 	EventVerificationStarted: {
 		"payload_version": {}, "verification_id": {}, "plan_ref": {}, "last_mutation_seq": {}, "commands_fingerprint": {}, "workspace_observation": {},
 	},
@@ -823,6 +827,10 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 	case EventVerificationFeedbackAppended:
 		if _, err := validateRequiredPayloadString(eventType, object, "text", false); err != nil {
 			return err
+		}
+	case EventContextPinAdded, EventContextPinRemoved:
+		if _, err := decodeContextPin(eventType, raw); err != nil {
+			return fmt.Errorf("%s payload: %w", eventType, err)
 		}
 	case EventContextCompacted:
 		var payload struct {

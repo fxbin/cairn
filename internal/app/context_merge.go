@@ -34,6 +34,9 @@ const (
 // contextMergeInvocationPrefix 标记实际启动的 Core 支持合并。旧调用标识仍可回放。
 const contextMergeInvocationPrefix = "invoke_merge_v1"
 
+// contextPinInvocationPrefix 标记当前 Core 支持 Pin；保留已有合并前缀兼容。
+const contextPinInvocationPrefix = contextMergeInvocationPrefix + "_pin_v1"
+
 var contextSnapshotAnchorLine = regexp.MustCompile(`(?m)^来源 Run (\S+) · Session (.+) · 事件 ([0-9]+) · (sha256:[a-f0-9]{64})$`)
 
 // ContextMergeOptions 选择完成的旁路回复、主 Run 和确认的原文片段。
@@ -337,6 +340,11 @@ func acceptsContextMerge(target domain.RunProjection) bool {
 
 // contextMergeInvocation 校验最近的实际启动或恢复者声明支持合并。
 func contextMergeInvocation(events []domain.Event) bool {
+	return supportsContextInvocation(events, contextMergeInvocationPrefix)
+}
+
+// supportsContextInvocation 核对活跃进程声明的实际能力，不从当前 CLI 版本猜测。
+func supportsContextInvocation(events []domain.Event, prefix string) bool {
 	for index := len(events) - 1; index >= 0; index-- {
 		event := events[index]
 		// 对账与拒绝仍在写收尾事件时，不接受外部追加。
@@ -356,7 +364,7 @@ func contextMergeInvocation(events []domain.Event) bool {
 			Invocation string `json:"invocation"`
 		}
 		return json.Unmarshal(event.Payload, &payload) == nil &&
-			strings.HasPrefix(payload.Invocation, contextMergeInvocationPrefix+"_")
+			strings.HasPrefix(payload.Invocation, prefix+"_")
 	}
 	return false
 }

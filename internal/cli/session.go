@@ -26,7 +26,7 @@ import (
 // sessionCommand 分派会话域的固定子命令；不接受任意 shell 命令。
 func (command Command) sessionCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, snapshot, fork, continue or side")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, context-turns, pin, pins, unpin, snapshot, fork, continue or side")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -38,6 +38,10 @@ func (command Command) sessionCommand(ctx context.Context, arguments []string) i
 		return command.sessionTree(ctx, arguments[1:])
 	case "context":
 		return command.sessionContext(ctx, arguments[1:])
+	case "context-turns":
+		return command.sessionContextTurns(ctx, arguments[1:])
+	case "pin", "pins", "unpin":
+		return command.sessionPins(ctx, arguments[0], arguments[1:])
 	case "snapshot":
 		return command.sessionSnapshot(ctx, arguments[1:])
 	case "side":
@@ -47,7 +51,7 @@ func (command Command) sessionCommand(ctx context.Context, arguments []string) i
 	case "continue":
 		return command.sessionContinue(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, snapshot, fork, continue or side")
+		fmt.Fprintln(command.Stderr, "session requires list, show, tree, context, context-turns, pin, pins, unpin, snapshot, fork, continue or side")
 		return ExitUsage
 	}
 }

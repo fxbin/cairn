@@ -172,6 +172,7 @@ type rewindState struct {
 // 生命周期，operationParent 接收调用方取消，operationCtx 仅覆盖当前 Run、
 // Resume 或 Rewind，避免单次取消污染后续操作。
 type RunConsole struct {
+	pinBusy bool
 	// diffRequest 隔离异步工作区状态查询的新旧回执。
 	diffRequest         uint64
 	rootCtx             context.Context
@@ -291,6 +292,10 @@ func (console RunConsole) Init() tea.Cmd {
 func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if message, ok := msg.(tea.KeyMsg); ok {
 		return console.updateKey(message)
+	}
+	if pinResult, ok := msg.(contextPinResult); ok {
+		console.showContextPinResult(pinResult)
+		return console, nil
 	}
 	if handled, cmd := console.updateSideMessage(msg); handled {
 		return console, cmd
@@ -592,6 +597,9 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			console.queueField.Reset()
 			if text == "" {
 				return console, nil
+			}
+			if handled, cmd := console.contextPinCommand(text); handled {
+				return console, cmd
 			}
 			if handled, cmd := console.sideCommand(text); handled {
 				return console, cmd

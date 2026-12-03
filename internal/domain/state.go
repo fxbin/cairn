@@ -59,6 +59,7 @@ type RunProjection struct {
 	reconciledFingerprints   map[string]struct{}
 	operations               map[OperationID]*operationRecord
 	contextMerges            map[string]contextMergeState
+	contextPins              map[string]ContextPinRecord
 	// Children 记录父子运行身份与子任务结果投影；不改变父 run 终态。
 	Children map[string]SubagentRecord
 }
@@ -145,6 +146,7 @@ func (projection RunProjection) clone() RunProjection {
 	}
 	candidate := projection
 	candidate.contextMerges = maps.Clone(projection.contextMerges)
+	candidate.contextPins = maps.Clone(projection.contextPins)
 	if projection.Children != nil {
 		candidate.Children = make(map[string]SubagentRecord, len(projection.Children))
 		for id, record := range projection.Children {
@@ -568,6 +570,10 @@ func (projection *RunProjection) Apply(event Event) error {
 		projection.LastVerificationSeq = event.Seq
 		projection.unfinishedVerification = nil
 		projection.unfinishedVerificationID = ""
+	case EventContextPinAdded, EventContextPinRemoved:
+		if err := projection.applyContextPin(event); err != nil {
+			return err
+		}
 	case EventContextCompacted:
 		if projection.State != RunRunning || projection.CurrentTurn != nil || projection.PendingApproval != nil || hasInFlightOperation(projection) {
 			return fmt.Errorf("context_compacted is not legal for run state %s", projection.State)

@@ -62,6 +62,11 @@ func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash s
 func checkRunArtifactsForControl(events []domain.Event, stateDir, workspaceHash string, stopOnly bool) error {
 	root := manifestArtifactRoot(stateDir, workspaceHash)
 	for _, event := range events {
+		// Pin 的有效正文由 Core 在启动模型请求前绑定和校验。这里不读已撤销
+		// 或损坏的 Pin，避免阻断显式终止或撤销后的恢复。
+		if event.Type == domain.EventContextPinAdded || event.Type == domain.EventContextPinRemoved {
+			continue
+		}
 		if event.Type == domain.EventSteeringInputSubmitted || event.Type == domain.EventSteeringInputConsumed {
 			var input domain.ContextMergeInput
 			if json.Unmarshal(event.Payload, &input) == nil && input.Kind == domain.ContextMergeKind {
