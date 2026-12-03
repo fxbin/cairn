@@ -18,4 +18,6 @@ session_fork_test.go: 验证跨会话分支锚点。
 state.go: 按事件推进 Run、轮次、审批和操作投影。
 state_test.go: 验证合法及非法状态迁移。
 
+context_pin.go: 校验同一运行的文字 Pin 与撤销事件；正文仅用制品引用表示。
+
 [PROTOCOL]: Update this header on change, then check AGENTS.md
