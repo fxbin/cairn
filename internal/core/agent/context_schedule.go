@@ -7,7 +7,11 @@
 // Author: fxbin
 package agent
 
-import "github.com/fxbin/cairn/internal/domain"
+import (
+	"encoding/json"
+
+	"github.com/fxbin/cairn/internal/domain"
+)
 
 type contextScheduleAction uint8
 
@@ -45,4 +49,38 @@ func planContextCompaction(projection *domain.RunProjection, automatic bool, max
 // needsContextPrefixCompaction 判断是否达到严格超过软阈值的条件，显式请求仍保留。
 func needsContextPrefixCompaction(manual bool, currentEstimate, threshold int) bool {
 	return manual || currentEstimate > threshold
+}
+
+// selectProtectedPrefixCandidate 找到保护区间前安全关闭的最近轮次。
+// 自动候选不得摘要化模型签名、验证或补充用户指导；遇到这些事实前停止扩张。
+func selectProtectedPrefixCandidate(events []domain.Event, previousThrough, protectedStart uint64) domain.ContextCompactionAnchor {
+	var candidate domain.ContextCompactionAnchor
+	if protectedStart == 0 || previousThrough >= protectedStart {
+		return candidate
+	}
+	for _, event := range events {
+		if event.Seq >= protectedStart {
+			break
+		}
+		switch event.Type {
+		case domain.EventVerificationStarted, domain.EventVerificationFinished,
+			domain.EventVerificationFeedbackAppended, domain.EventSteeringInputConsumed:
+			return candidate
+		case domain.EventModelResponseFinished:
+			var response modelResponsePayload
+			if json.Unmarshal(event.Payload, &response) != nil || response.ProtocolBlocksRef != nil {
+				return candidate
+			}
+		case domain.EventTurnClosed:
+			var closed domain.TurnClosedPayload
+			if event.TurnID == nil || json.Unmarshal(event.Payload, &closed) != nil ||
+				(closed.Outcome != "continue" && closed.Outcome != "final") {
+				return candidate
+			}
+			if event.Seq > previousThrough {
+				candidate = domain.ContextCompactionAnchor{ThroughSeq: event.Seq, ThroughEventHash: "sha256:" + event.EventHash}
+			}
+		}
+	}
+	return candidate
 }
