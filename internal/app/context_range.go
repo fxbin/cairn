@@ -10,9 +10,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/domain"
+	"github.com/fxbin/cairn/internal/ports"
 )
 
 // CompactionRangeSelection 用两个已关闭事件序号定义含首尾的连续区间。
@@ -100,4 +102,60 @@ func (service Service) PreviewManualCompactionRange(ctx context.Context, options
 		return CompactionRangeBoundary{}, err
 	}
 	return previewClosedCompactionRange(events, projection.ContextCompactedThrough, selection)
+}
+
+// RequestManualCompactionRange 以确认过的双锚点排队；旧运行、重复覆盖和锚点漂移均拒绝。
+func (service Service) RequestManualCompactionRange(ctx context.Context, options ManualCompactionOptions, selection domain.ContextCompactionRange) (uint64, error) {
+	_, _, hash, err := readManualCompactionTarget(ctx, options)
+	if err != nil {
+		return 0, err
+	}
+	journal, err := openJournal(options.Scope.StateDir, hash)
+	if err != nil {
+		return 0, err
+	}
+	defer journal.Close()
+	for attempt := 0; attempt < maxManualCompactionAttempts; attempt++ {
+		events, err := journal.Load(ctx, options.RunID)
+		if err != nil {
+			return 0, err
+		}
+		projection, err := contextPinTarget(events, hash)
+		if err != nil {
+			return 0, err
+		}
+		if !acceptsContextMerge(projection) || !supportsContextInvocation(events, rangeCompactInvocationPrefix) ||
+			options.Scope.Config.Context.MaxPromptTokens <= 0 {
+			return 0, fmt.Errorf("%w: range compaction requires a supported active main run and prompt budget", ErrSessionContinuation)
+		}
+		if projection.ContextRangeCheckpointSeq != 0 {
+			return 0, fmt.Errorf("%w: this run already has a range checkpoint", ErrSessionContinuation)
+		}
+		if _, err := domain.ResolveContextCompactionRange(events, projection.ContextCompactedThrough, selection); err != nil {
+			return 0, fmt.Errorf("%w: %v", ErrSessionContinuation, err)
+		}
+		if projection.PendingManualCompactionSeq != 0 {
+			if projection.PendingContextCompactionRange == selection {
+				return projection.PendingManualCompactionSeq, nil
+			}
+			return 0, fmt.Errorf("%w: another compaction request is already queued", ErrSessionContinuation)
+		}
+		payload, err := json.Marshal(selection)
+		if err != nil {
+			return 0, err
+		}
+		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextRangeCompactionRequested, Payload: payload}
+		if err := projection.ValidateDraft(draft); err != nil {
+			return 0, fmt.Errorf("%w: %v", ErrSessionContinuation, err)
+		}
+		event, err := journal.Append(ctx, projection.LastSeq, draft)
+		if errors.Is(err, ports.ErrJournalConflict) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		return event.Seq, nil
+	}
+	return 0, ports.ErrJournalConflict
 }

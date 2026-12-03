@@ -547,6 +547,7 @@ Usage:
   cairn session compact <run-id> [--preview] [scope flags] [--json]
   cairn session compact <run-id> --preview [--before-seq <seq> | --keep-last <n>] [scope flags] [--json]
   cairn session compact <run-id> --preview --range <first-close-seq:last-close-seq> [scope flags] [--json]
+  cairn session compact <run-id> --range <first-close-seq:last-close-seq> --first-hash <hash> --last-hash <hash> [scope flags] [--json]
   cairn session compact <run-id> --through-seq <seq> --event-hash <hash> [scope flags] [--json]
   cairn session pin <run-id> <text> [scope flags] [--json]
   cairn session pins <run-id> [scope flags] [--json]
