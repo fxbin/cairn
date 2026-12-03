@@ -33,6 +33,8 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskGet(ctx, arguments[1:])
 	case "context":
 		return command.taskContext(ctx, arguments[1:])
+	case "plan-admission", "prepare-reviewed-plan", "run-reviewed-plan":
+		return command.taskReviewedExecution(ctx, arguments[0], arguments[1:])
 	case "plan-ready":
 		return command.taskPlanReady(ctx, arguments[1:])
 	case "plan", "save-plan":
