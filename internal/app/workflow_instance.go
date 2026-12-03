@@ -66,6 +66,11 @@ func createWorkflowInstanceAt(ctx context.Context, scope WorkflowScope, hash str
 		taskID != "" && ref.ID != taskWorkflowDefinitionID(TaskID(taskID)) {
 		return WorkflowStatusView{}, errors.New("task workflow definitions require their owning task")
 	}
+	return appendAuthorizedWorkflowInstance(ctx, scope, hash, definition, ref, id, taskID)
+}
+
+// appendAuthorizedWorkflowInstance 写入调用方已核对的冻结归属，不能从通用草稿直接访问。
+func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID string) (WorkflowStatusView, error) {
 	store, err := workflowsqlite.Open(workflowDBPath(scope.StateDir, hash))
 	if err != nil {
 		return WorkflowStatusView{}, err

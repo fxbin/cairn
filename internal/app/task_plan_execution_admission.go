@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
+	tasksqlite "github.com/fxbin/cairn/internal/capabilities/task/sqlite"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
@@ -84,4 +85,69 @@ func (service Service) CheckReviewedTaskExecution(ctx context.Context, scope Tas
 		return ReviewedTaskExecutionAdmission{}, err
 	}
 	return ReviewedTaskExecutionAdmission{TaskPlanReadiness: ready, ConfigFingerprint: scope.Config.Fingerprint()}, nil
+}
+
+// PrepareReviewedTaskWorkflow 持久化用户明确确认的绑定意图，不创建实例或启动模型。
+func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor, configFingerprint string) (TaskView, error) {
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return TaskView{}, err
+	}
+	if configFingerprint == "" || configFingerprint != scope.Config.Fingerprint() {
+		return TaskView{}, ErrConfigDrift
+	}
+	lease, err := acquireWorkspaceLock(scope.StateDir, hash)
+	if err != nil {
+		return TaskView{}, err
+	}
+	defer lease.Release()
+	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), false)
+	if err != nil {
+		return TaskView{}, err
+	}
+	defer store.Close()
+	view, err := readTaskView(ctx, store, scope.StateDir, hash, id)
+	if err != nil {
+		return TaskView{}, err
+	}
+	if prior := view.WorkflowBinding; prior != nil {
+		if prior.DefinitionID != string(taskPlanDefinitionID(id)) || prior.AuthorizedRevision != anchor.TaskRevision ||
+			prior.DefinitionRevision != anchor.DefinitionRevision || prior.ReviewedPlanDigest != anchor.Digest ||
+			prior.ConfigFingerprint != configFingerprint {
+			return view, ErrTaskConflict
+		}
+		return view, nil
+	}
+	admission, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
+	if err != nil {
+		return view, err
+	}
+	ref := admission.Definition
+	binding := task.WorkflowBinding{
+		WorkflowID: string(workflow.NewID()), DefinitionID: string(ref.ID), DefinitionRevision: ref.Revision, DefinitionArtifact: ref.Artifact,
+		ConfigFingerprint: admission.ConfigFingerprint, AuthorizedRevision: anchor.TaskRevision, ReviewedPlanDigest: anchor.Digest,
+	}
+	if err := view.PrepareWorkflow(binding); err != nil {
+		return view, err
+	}
+	if err := commitTaskWorkflowBinding(ctx, store, &view.Task); err != nil {
+		return view, err
+	}
+	return readTaskView(ctx, store, scope.StateDir, hash, id)
+}
+
+// createReviewedTaskWorkflowInstance 私有续接通道只认已持久化的精确审阅绑定。
+func createReviewedTaskWorkflowInstance(ctx context.Context, scope TaskScope, current task.Task, definition WorkflowDefinition, ref WorkflowDefinitionRef) (WorkflowStatusView, error) {
+	binding := current.WorkflowBinding
+	if binding == nil || binding.Attached || binding.ReviewedPlanDigest == "" || current.State != task.Active ||
+		binding.ConfigFingerprint != scope.Config.Fingerprint() || ref != taskWorkflowDefinitionRef(*binding) {
+		return WorkflowStatusView{}, ErrTaskConflict
+	}
+	if err := validateTaskWorkflowBinding(current); err != nil {
+		return WorkflowStatusView{}, err
+	}
+	if err := validateReviewedTaskExecutionDefinition(current, definition); err != nil {
+		return WorkflowStatusView{}, err
+	}
+	return appendAuthorizedWorkflowInstance(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID))
 }
