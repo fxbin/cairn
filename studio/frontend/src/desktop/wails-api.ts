@@ -24,6 +24,8 @@ import type {
   FilePreview,
   HealthResult,
   ContextInspection,
+  ContextRecallPage,
+  ContextRecallRequest,
   InspectRequest,
   OKResult,
   QueueActionRequest,
@@ -75,6 +77,7 @@ interface DesktopBindings {
   SetSessionFlags(sessionID: string, pinned: boolean, archived: boolean): Promise<OKResult>;
   InspectRun(request: InspectRequest): Promise<RunDetail>;
   InspectContext(request: InspectRequest): Promise<ContextInspection>;
+  RecallContext(request: ContextRecallRequest): Promise<ContextRecallPage>;
   ListSideDiscussions(request: SideDiscussionRequest): Promise<string[]>;
   SideDiscussionHistory(request: SideDiscussionRequest): Promise<RunHistoryView[]>;
   InspectSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionRun>;

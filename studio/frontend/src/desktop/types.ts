@@ -200,6 +200,32 @@ export interface ContextInspection {
   pending_compaction_seq?: number;
 }
 
+export interface ContextRecallCursor {
+  run_id: string;
+  before_seq?: number;
+}
+
+export interface ContextRecallRequest {
+  workspace: string;
+  run_id: string;
+  query: string;
+  include_chain?: boolean;
+  cursor?: ContextRecallCursor;
+}
+
+export interface ContextRecallHit extends ContextInspectionSource {
+  run_id: string;
+  source: "task" | "assistant";
+  excerpt: string;
+}
+
+export interface ContextRecallPage {
+  run_id: string;
+  hits: ContextRecallHit[];
+  next?: ContextRecallCursor;
+  chain_limited?: boolean;
+}
+
 export interface InspectRequest {
   workspace: string;
   state_dir?: string;
