@@ -58,12 +58,14 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 			return ManualCompactionPreview{}, err
 		}
 		view.Selective, view.NewClosedTurns, view.RetainedClosedTurns = true, count, retained
-		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix)
+		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix) &&
+			(projection.ContextRangeStart == 0 || anchor.Seq < projection.ContextRangeStart)
 		if anchor.Seq != 0 {
 			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
 		}
 		return view, nil
 	}
+	view.CanRequest = view.CanRequest && projection.ContextRangeStart == 0
 	end := contextSnapshotBoundary(events, 0)
 	if end == 0 {
 		return view, nil

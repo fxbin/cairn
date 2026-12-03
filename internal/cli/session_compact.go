@@ -112,6 +112,9 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stdout, "只读区间预览；不执行压缩")
 		fmt.Fprintf(command.Stdout, "首尾关闭序号 %d:%d · 区间内 %d 轮 · 区间外 %d 轮\n首锚点 %s\n尾锚点 %s\n",
 			view.First.ClosedSeq, view.Last.ClosedSeq, view.Inside, view.Outside, view.First.ClosedEventHash, view.Last.ClosedEventHash)
+		if !view.CanRequest {
+			fmt.Fprintln(command.Stdout, "当前运行不能排队执行此区间")
+		}
 		return ExitOK
 	}
 	if *preview {
