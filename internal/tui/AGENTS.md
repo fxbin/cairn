@@ -56,6 +56,7 @@
 | `slash_models.go` | 按 Provider 读取和筛选模型目录。 |
 | `slash_more.go` | 展示计划、审查、审批和工作区 Git 差异。 |
 | `slash_side.go` | 主任务执行期间启动或恢复旁路。旁路回复和取消独立。 |
+| `slash_side_merge.go` | 选择旁路并分页预览原文。显式提交单段摘录，读取持久回执。 |
 | `slash_search.go` | 搜索当前会话记录。 |
 | `slash_subagents.go` | 按运行标识读取子运行摘要与详情。 |
 | `slash_tools.go` | 展示当前工具目录。 |

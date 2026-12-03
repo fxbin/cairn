@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 App、键盘消息及运行事件通道。
 // [OUTPUT]: 提供主控制台状态与运行消息分派。
-// [POS]: 主任务和旁路各有取消域。业务事实来自 App。
+// [POS]: 主任务和旁路各有输入及取消域。业务事实来自 App。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // run.go 实现单任务运行闭环的终端主界面：任务输入、已持久化事件的实时滚
@@ -292,22 +292,8 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if message, ok := msg.(tea.KeyMsg); ok {
 		return console.updateKey(message)
 	}
-	if identity, ok := msg.(sideConsoleCreated); ok {
-		if console.side.cancel != nil && identity.request == console.side.request {
-			console.side.sessionID, console.side.runID = identity.sessionID, identity.runID
-		}
-		return console, nil
-	}
-	if result, ok := msg.(sideConsoleResult); ok {
-		if result.request != console.side.request {
-			return console, nil
-		}
-		console.receiveSideResult(result)
-		if console.shutdownRequested {
-			cmd := console.finishConsoleShutdown()
-			return console, cmd
-		}
-		return console, nil
+	if handled, cmd := console.updateSideMessage(msg); handled {
+		return console, cmd
 	}
 	if edited, isEditor := msg.(editorClosedMsg); isEditor {
 		if console.mode == consoleInput {
@@ -630,6 +616,9 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return console, tea.Batch(focus, cmd)
 		}
 	case consoleApproval:
+		if handled, cmd := console.updateSideApprovalPrompt(message); handled {
+			return console, cmd
+		}
 		switch message.String() {
 		case "enter":
 			console.beginOperation()
