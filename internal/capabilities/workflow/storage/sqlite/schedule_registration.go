@@ -72,7 +72,7 @@ func OpenScheduleRegistrationStore(ctx context.Context, path string, readOnly bo
 // Close 释放已打开的调度登记数据库连接。
 func (store *ScheduleRegistrationStore) Close() error { return store.db.Close() }
 
-// ensureSchema 只初始化真正空白的库，不迁移或接受其他数据库。
+// ensureSchema 初始化库或只读打开已知版本，不接受其他数据库。
 func (store *ScheduleRegistrationStore) ensureSchema(ctx context.Context, readOnly bool) error {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -86,7 +86,7 @@ func (store *ScheduleRegistrationStore) ensureSchema(ctx context.Context, readOn
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if id == scheduleApplicationID && version == scheduleSchemaVersion {
+	if id == scheduleApplicationID && (version == scheduleSchemaVersion || version == scheduleConsentSchemaVersion) {
 		return tx.Commit()
 	}
 	if readOnly || id != 0 || version != 0 {
