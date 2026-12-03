@@ -123,6 +123,8 @@ task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详�
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
 task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
 task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
+task_plan_execution_admission.go: 显式已审阅计划的结构化验收与人工终审准入，不启动运行。
+
 
 task_context_test.go: 回归任务上下文的确定性、只读、逐字段落状态、制品在位判定与返工期间证据不回退。
 task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。游标按原记录续读。来源校验失败显示缺口。
