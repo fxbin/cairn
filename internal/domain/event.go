@@ -162,7 +162,7 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	EventContextCompactionRequested:      {"payload_version": {}, "through_seq": {}, "through_event_hash": {}},
 	EventContextRangeCompactionRequested: {"payload_version": {}, "first": {}, "last": {}},
 	EventContextRangeCompacted:           {"payload_version": {}, "request_seq": {}, "range": {}, "start_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}},
-	EventContextCompactionSkipped:        {"payload_version": {}, "request_seq": {}},
+	EventContextCompactionSkipped:        {"payload_version": {}, "request_seq": {}, "reason": {}},
 	EventContextCompacted: {
 		"payload_version": {}, "through_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}, "strategy": {},
 		"summary_version": {}, "trigger": {}, "units_source": {}, "last_provider_prompt_tokens": {}, "compacted_turn_ids": {}, "retained_turn_ids": {}, "request_seq": {},

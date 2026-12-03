@@ -25,10 +25,11 @@ type CompactionRangeSelection struct {
 
 // CompactionRangeBoundary 为未来执行保留精确来源，不承诺可压缩所有正文或省下 Token。
 type CompactionRangeBoundary struct {
-	First   ContextTurnAnchor `json:"first"`
-	Last    ContextTurnAnchor `json:"last"`
-	Inside  int               `json:"inside"`
-	Outside int               `json:"outside"`
+	First      ContextTurnAnchor `json:"first"`
+	Last       ContextTurnAnchor `json:"last"`
+	Inside     int               `json:"inside"`
+	Outside    int               `json:"outside"`
+	CanRequest bool              `json:"can_request"`
 }
 
 // previewClosedCompactionRange 拒绝未关闭的端点和已被检查点覆盖的范围。
@@ -101,7 +102,13 @@ func (service Service) PreviewManualCompactionRange(ctx context.Context, options
 	if err != nil {
 		return CompactionRangeBoundary{}, err
 	}
-	return previewClosedCompactionRange(events, projection.ContextCompactedThrough, selection)
+	view, err := previewClosedCompactionRange(events, projection.ContextCompactedThrough, selection)
+	if err != nil {
+		return view, err
+	}
+	view.CanRequest = acceptsContextMerge(projection) && supportsContextInvocation(events, rangeCompactInvocationPrefix) &&
+		options.Scope.Config.Context.MaxPromptTokens > 0 && projection.ContextRangeCheckpointSeq == 0
+	return view, nil
 }
 
 // RequestManualCompactionRange 以确认过的双锚点排队；旧运行、重复覆盖和锚点漂移均拒绝。

@@ -123,7 +123,9 @@ func (loop *Loop) compactSelectedRange(ctx context.Context, projection *domain.R
 		checkpoint, through := latestContextCheckpoint(events)
 		span, err := domain.ResolveContextCompactionRange(events, through, selection)
 		if err != nil || validateContextRangeMessages(events, span) != nil {
-			return current, loop.skipManualCompaction(ctx, projection, input, request)
+			skip := domain.ContextCompactionSkip{RequestSeq: request, Reason: domain.ContextCompactionSkipIncompatibleRange}
+			return current, loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash,
+				Type: domain.EventContextCompactionSkipped, Payload: mustJSON(skip)})
 		}
 		pins, err := loop.contextPinMessages(projection)
 		if err != nil {
