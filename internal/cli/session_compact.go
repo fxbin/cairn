@@ -27,9 +27,11 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 	stateDir := flags.String("state-dir", "", "state directory")
 	configPath := flags.String("config", "", "configuration path")
 	preview := flags.Bool("preview", false, "show current safe prefix without requesting compaction")
+	before := flags.Uint64("before-seq", 0, "preview prefix strictly before this close sequence")
+	keep := flags.Int("keep-last", 0, "preview with this many recent closed turns kept verbatim")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {},
+		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--keep-last": {},
 	})); err != nil {
 		return ExitUsage
 	}
@@ -37,12 +39,32 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" requires a run ID")
 		return ExitUsage
 	}
+	var selection app.CompactionPrefixSelection
+	var beforeSet, keepSet bool
+	flags.Visit(func(option *flag.Flag) {
+		beforeSet = beforeSet || option.Name == "before-seq"
+		keepSet = keepSet || option.Name == "keep-last"
+	})
+	if (beforeSet || keepSet) && !*preview || (beforeSet && (*before == 0 || keepSet)) {
+		fmt.Fprintln(command.Stderr, "choose --preview with one of --before-seq (positive) or --keep-last")
+		return ExitUsage
+	}
+	if beforeSet {
+		selection.BeforeSeq = *before
+	}
+	if keepSet {
+		if *keep < 0 || *keep > app.MaxCompactionKeepLast {
+			fmt.Fprintf(command.Stderr, "--keep-last must be between 0 and %d\n", app.MaxCompactionKeepLast)
+			return ExitUsage
+		}
+		selection.KeepLast = keep
+	}
 	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	options := app.ManualCompactionOptions{Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration}, RunID: domain.RunID(flags.Arg(0))}
+	options := app.ManualCompactionOptions{Selection: selection, Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration}, RunID: domain.RunID(flags.Arg(0))}
 	if *preview {
 		view, err := command.Service.PreviewManualCompaction(ctx, options)
 		if err != nil {
@@ -51,6 +73,11 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		}
 		if *jsonOutput {
 			return command.writeJSONOutput(label+" preview", view)
+		}
+		if view.Selective {
+			fmt.Fprintf(command.Stdout, "选择性预览（不执行）· 关闭序号 %d · 锚点 %s · 候选轮次 %d · 保留尾部 %d\n",
+				view.ThroughSeq, view.ThroughEventHash, view.NewClosedTurns, view.RetainedClosedTurns)
+			return ExitOK
 		}
 		fmt.Fprintf(command.Stdout, "只读预览 · 安全点 %d · 新关闭轮次 %d · 活动 Pin %d · 已排队请求 %d\n",
 			view.ThroughSeq, view.NewClosedTurns, view.ActivePins, view.PendingRequestSeq)
