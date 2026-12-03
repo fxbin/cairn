@@ -18,6 +18,8 @@ SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视�
 SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板。
 SideDiscussionPanel.tsx: 旁路历史、独立取消和原文片段确认。
 ContextInspectorPanel.tsx: 按需展示不含正文的上下文用量和覆盖证据。
+ContextPinPanel.tsx: 显式操作主运行的 Pin，按事件标记活动项。
+
 ContextRecallPanel.tsx: 按需查询有来源的可见历史，不把结果隐式发送给模型。
 
 
