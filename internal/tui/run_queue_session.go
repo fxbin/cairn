@@ -319,6 +319,9 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 	if !strings.HasPrefix(task, "/") || strings.HasPrefix(task, "/skill:") {
 		return false, nil
 	}
+	if handled, cmd := console.manualCompactCommand(task); handled {
+		return true, cmd
+	}
 	if handled, cmd := console.contextPinCommand(task); handled {
 		return true, cmd
 	}
@@ -471,8 +474,6 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 	case "/init":
 		console.initProjectInstructionsLines(strings.TrimSpace(remainder))
 		return true, nil
-	case "/compact":
-		console.appendCompactStatus()
 	case "/clear":
 		console.lines = nil
 		console.appendLine(dimStyle.Render("已清屏（会话链、统计与事件日志保留）"))

@@ -38,6 +38,7 @@ root.go: CLI 入口、分发与核心子命令。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
 session.go: 会话查询、分叉与续链命令。context 预览默认前情，snapshot 只读读取安全点。
 session_context_turns.go: 只读查询会话轮次及关闭锚点。
+session_compact.go: 手动压缩的只读预览或下一安全点排队。
 session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。
 session_side.go: 启动与恢复独立旁路。按来源事件预览、提交原文摘录并查询回执。
 session_test.go: 会话只读输出与用法回归。缺少分叉来源时拒绝。

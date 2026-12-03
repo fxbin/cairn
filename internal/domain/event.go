@@ -67,6 +67,8 @@ const (
 	EventAssistantMessageAppended     EventType = "assistant_message_appended"
 	EventVerificationFeedbackAppended EventType = "verification_feedback_appended"
 	EventContextCompacted             EventType = "context_compacted"
+	EventContextCompactionRequested   EventType = "context_compaction_requested"
+	EventContextCompactionSkipped     EventType = "context_compaction_skipped"
 	EventContextPinAdded              EventType = "context_pin_added"
 	EventContextPinRemoved            EventType = "context_pin_removed"
 	EventVerificationStarted          EventType = "verification_started"
@@ -155,9 +157,11 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	// 证据字段（ADR-0007）：全部可选，旧事件缺省合法；retained_turn_ids 在
 	// v1 摘要格式下恒为空（不保留任何完整轮次），compacted_turn_ids 与
 	// through_seq 共同界定检查点替代的轮次区间。
+	EventContextCompactionRequested: {"payload_version": {}},
+	EventContextCompactionSkipped:   {"payload_version": {}, "request_seq": {}},
 	EventContextCompacted: {
 		"payload_version": {}, "through_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}, "strategy": {},
-		"summary_version": {}, "trigger": {}, "units_source": {}, "last_provider_prompt_tokens": {}, "compacted_turn_ids": {}, "retained_turn_ids": {},
+		"summary_version": {}, "trigger": {}, "units_source": {}, "last_provider_prompt_tokens": {}, "compacted_turn_ids": {}, "retained_turn_ids": {}, "request_seq": {},
 	},
 	EventContextPinAdded:   {"payload_version": {}, "pin_id": {}, "content_ref": {}},
 	EventContextPinRemoved: {"payload_version": {}, "pin_id": {}},
@@ -832,6 +836,12 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		if _, err := decodeContextPin(eventType, raw); err != nil {
 			return fmt.Errorf("%s payload: %w", eventType, err)
 		}
+	case EventContextCompactionRequested:
+		// 请求无正文；信封允许字段已在通用校验中检查。
+	case EventContextCompactionSkipped:
+		if _, err := validateContextCompactionSkip(raw); err != nil {
+			return err
+		}
 	case EventContextCompacted:
 		var payload struct {
 			ThroughSeq               *uint64   `json:"through_seq"`
@@ -845,6 +855,7 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 			LastProviderPromptTokens *int64    `json:"last_provider_prompt_tokens"`
 			CompactedTurnIDs         *[]string `json:"compacted_turn_ids"`
 			RetainedTurnIDs          *[]string `json:"retained_turn_ids"`
+			RequestSeq               uint64    `json:"request_seq"`
 		}
 		if err := json.Unmarshal(raw, &payload); err != nil {
 			return fmt.Errorf("decode context_compacted payload semantics: %w", err)
@@ -861,8 +872,12 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		if payload.SummaryVersion != nil && (*payload.SummaryVersion < 0 || *payload.SummaryVersion > ContextSummaryVersion) {
 			return fmt.Errorf("%s summary_version %d is unsupported", eventType, *payload.SummaryVersion)
 		}
-		if payload.Trigger != nil && *payload.Trigger != ContextCompactionTriggerPromptEstimate {
-			return fmt.Errorf("%s trigger %q is unsupported", eventType, *payload.Trigger)
+		trigger := ""
+		if payload.Trigger != nil {
+			trigger = *payload.Trigger
+		}
+		if err := validateContextCompactionTrigger(trigger, payload.RequestSeq); err != nil {
+			return err
 		}
 		if payload.UnitsSource != nil && *payload.UnitsSource != ContextUnitsSourceEstimateBytesDiv2 {
 			return fmt.Errorf("%s units_source %q is unsupported", eventType, *payload.UnitsSource)

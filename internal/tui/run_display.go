@@ -205,6 +205,10 @@ func summarizeEvent(event domain.Event) string {
 			return okStyle.Render("✓ 验证通过")
 		}
 		return errStyle.Render("✗ 验证未通过")
+	case domain.EventContextCompactionSkipped:
+		var skip domain.ContextCompactionSkip
+		eventPayload(event, &skip)
+		return dimStyle.Render(fmt.Sprintf("· 手动压缩 #%d 无收益，保留现有上下文", skip.RequestSeq))
 	case domain.EventContextCompacted:
 		var payload struct {
 			UnitsBefore int `json:"estimated_units_before"`
@@ -424,7 +428,7 @@ var consoleCommands = []struct {
 	{"/pin", "固定当前主 Run 的用户约束"},
 	{"/pins", "列出当前主 Run 的活动 Pin"},
 	{"/unpin", "撤销当前主 Run 的指定 Pin"},
-	{"/compact", "查看上下文用量与压缩检查点"},
+	{"/compact", "运行中请求手动压缩，--preview 只读预览"},
 	{"/clear", "清屏（保留会话链与统计）"},
 	{"/context", "展示上下文预算与压缩策略"},
 	{"/doctor", "只读环境与配置诊断"},

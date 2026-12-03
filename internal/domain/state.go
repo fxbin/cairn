@@ -29,37 +29,38 @@ const (
 
 // RunProjection 是由事件序列重放得到的当前运行状态与恢复依据。
 type RunProjection struct {
-	ID                       RunID
-	Task                     string
-	Workspace                string
-	WorkspaceHash            string
-	ConfigFingerprint        string         `json:"config_fingerprint,omitempty"`
-	Build                    *BuildIdentity `json:"build,omitempty"`
-	SessionID                string
-	PrevRunID                RunID
-	ParentRunID              RunID
-	ForkSource               *SessionForkSource
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
-	WorkspaceObservation     string
-	State                    RunState
-	LastSeq                  uint64
-	CurrentTurn              *TurnID
-	LastAssistantMessage     string
-	VerificationSucceeded    bool
-	LastVerificationSeq      uint64
-	LastMutationSeq          uint64
-	LastContextCompactSeq    uint64
-	ContextCompactedThrough  uint64
-	PendingApproval          *PendingApproval
-	PendingOperation         *PendingOperation
-	unfinishedVerification   *TurnID
-	unfinishedVerificationID string
-	operationFingerprints    map[OperationID]string
-	reconciledFingerprints   map[string]struct{}
-	operations               map[OperationID]*operationRecord
-	contextMerges            map[string]contextMergeState
-	contextPins              map[string]ContextPinRecord
+	ID                         RunID
+	Task                       string
+	Workspace                  string
+	WorkspaceHash              string
+	ConfigFingerprint          string         `json:"config_fingerprint,omitempty"`
+	Build                      *BuildIdentity `json:"build,omitempty"`
+	SessionID                  string
+	PrevRunID                  RunID
+	ParentRunID                RunID
+	ForkSource                 *SessionForkSource
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
+	WorkspaceObservation       string
+	State                      RunState
+	LastSeq                    uint64
+	CurrentTurn                *TurnID
+	LastAssistantMessage       string
+	VerificationSucceeded      bool
+	LastVerificationSeq        uint64
+	LastMutationSeq            uint64
+	LastContextCompactSeq      uint64
+	ContextCompactedThrough    uint64
+	PendingManualCompactionSeq uint64 `json:"pending_manual_compaction_seq,omitempty"`
+	PendingApproval            *PendingApproval
+	PendingOperation           *PendingOperation
+	unfinishedVerification     *TurnID
+	unfinishedVerificationID   string
+	operationFingerprints      map[OperationID]string
+	reconciledFingerprints     map[string]struct{}
+	operations                 map[OperationID]*operationRecord
+	contextMerges              map[string]contextMergeState
+	contextPins                map[string]ContextPinRecord
 	// Children 记录父子运行身份与子任务结果投影；不改变父 run 终态。
 	Children map[string]SubagentRecord
 }
@@ -423,6 +424,7 @@ type ContextCompactedPayload struct {
 	LastProviderPromptTokens int64    `json:"last_provider_prompt_tokens,omitempty"`
 	CompactedTurnIDs         []string `json:"compacted_turn_ids,omitempty"`
 	RetainedTurnIDs          []string `json:"retained_turn_ids"`
+	RequestSeq               uint64   `json:"request_seq,omitempty"`
 }
 
 // RunCompletedPayload 保存已完成运行的最终回复。
@@ -574,6 +576,10 @@ func (projection *RunProjection) Apply(event Event) error {
 		if err := projection.applyContextPin(event); err != nil {
 			return err
 		}
+	case EventContextCompactionRequested, EventContextCompactionSkipped:
+		if err := projection.applyContextCompactionControl(event); err != nil {
+			return err
+		}
 	case EventContextCompacted:
 		if projection.State != RunRunning || projection.CurrentTurn != nil || projection.PendingApproval != nil || hasInFlightOperation(projection) {
 			return fmt.Errorf("context_compacted is not legal for run state %s", projection.State)
@@ -590,8 +596,8 @@ func (projection *RunProjection) Apply(event Event) error {
 		if payload.SummaryVersion < 0 || payload.SummaryVersion > ContextSummaryVersion {
 			return fmt.Errorf("context_compacted summary_version %d is unsupported", payload.SummaryVersion)
 		}
-		if payload.Trigger != "" && payload.Trigger != ContextCompactionTriggerPromptEstimate {
-			return fmt.Errorf("context_compacted trigger %q is unsupported", payload.Trigger)
+		if err := validateContextCompactionTrigger(payload.Trigger, payload.RequestSeq); err != nil {
+			return err
 		}
 		if payload.UnitsSource != "" && payload.UnitsSource != ContextUnitsSourceEstimateBytesDiv2 {
 			return fmt.Errorf("context_compacted units_source %q is unsupported", payload.UnitsSource)
@@ -602,6 +608,14 @@ func (projection *RunProjection) Apply(event Event) error {
 		// v1 摘要格式不保留任何完整轮次；声明非空 retained 清单即是矛盾证据。
 		if payload.SummaryVersion == ContextSummaryVersion && len(payload.RetainedTurnIDs) != 0 {
 			return errors.New("context_compacted summary v1 must not retain full turns")
+		}
+		if payload.RequestSeq != 0 {
+			if payload.RequestSeq > payload.ThroughSeq {
+				return errors.New("manual compaction checkpoint precedes its request")
+			}
+			if err := projection.finishManualCompaction(payload.RequestSeq, event.Seq); err != nil {
+				return err
+			}
 		}
 		projection.LastContextCompactSeq = event.Seq
 		projection.ContextCompactedThrough = payload.ThroughSeq
