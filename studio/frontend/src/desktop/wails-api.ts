@@ -23,6 +23,7 @@ import type {
   FileNode,
   FilePreview,
   HealthResult,
+  ContextInspection,
   InspectRequest,
   OKResult,
   QueueActionRequest,
@@ -73,6 +74,7 @@ interface DesktopBindings {
   RenameSession(sessionID: string, title: string): Promise<OKResult>;
   SetSessionFlags(sessionID: string, pinned: boolean, archived: boolean): Promise<OKResult>;
   InspectRun(request: InspectRequest): Promise<RunDetail>;
+  InspectContext(request: InspectRequest): Promise<ContextInspection>;
   ListSideDiscussions(request: SideDiscussionRequest): Promise<string[]>;
   SideDiscussionHistory(request: SideDiscussionRequest): Promise<RunHistoryView[]>;
   InspectSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionRun>;

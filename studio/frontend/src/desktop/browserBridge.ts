@@ -445,6 +445,10 @@ export function createBrowserBridge() {
       record("SetSessionFlags", [sessionID, pinned, archived]);
       return ok();
     },
+    InspectContext: async (request: { run_id: string }) => {
+      record("InspectContext", [request]);
+      throw new Error("演示环境没有可核验的上下文用量");
+    },
     InspectRun: async (request: { run_id: string; include_events?: boolean }): Promise<RunDetail> => {
       record("InspectRun", [request]);
       return {

@@ -21,6 +21,7 @@ import type {
   TimelineItem,
   TimelineKind,
 } from "../desktop/timeline";
+import ContextInspectorPanel from "./ContextInspectorPanel";
 import ChangesReviewPanel from "./ChangesReviewPanel";
 import FilesPanel from "./FilesPanel";
 import SideDiscussionPanel from "./SideDiscussionPanel";
@@ -1357,6 +1358,7 @@ export default function SidecarWorkbench({
                   </p>
                 </div>
               )}
+              {workspace && runId && <ContextInspectorPanel key={JSON.stringify([workspace, runId])} workspace={workspace} runId={runId} />}
               {compactions.length > 0 && (
                 <>
                   <div className="wb-panel-separator" />

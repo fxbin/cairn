@@ -24,6 +24,7 @@ import type {
   FileNode,
   FilePreview,
   HealthResult,
+  ContextInspection,
   InspectRequest,
   OKResult,
   QueueActionRequest,
@@ -143,6 +144,8 @@ export const desktop = {
     call(() => DesktopAPI.SetSessionFlags(sessionId, pinned, archived)),
   inspectRun: (request: InspectRequest): Promise<RunDetail> =>
     call(() => DesktopAPI.InspectRun(request)),
+  inspectContext: (request: InspectRequest): Promise<ContextInspection> =>
+    call(() => DesktopAPI.InspectContext(request)),
   evidence: (request: InspectRequest): Promise<EvidenceView> =>
     call(() => DesktopAPI.Evidence(request)),
   startRun: (request: StartRunRequest): Promise<StartRunAck> =>
