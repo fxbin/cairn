@@ -36,3 +36,5 @@ workflow_runtime.go: 创建实例后调用 App 推进。投送持久状态和 Ru
 workspace.go: 规范化工作区路径与只读信息。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+api_context_recall.go: 只读桥接单 Run 和同会话前驱的可见历史检索。
