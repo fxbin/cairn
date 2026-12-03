@@ -1,5 +1,5 @@
 // [INPUT]: Provider、Journal、工具和显式上下文及生命周期端口。
-// [OUTPUT]: 串行驱动运行、恢复及安全点资源释放。
+// [OUTPUT]: 串行驱动运行、恢复、安全点合并和资源释放。
 // [POS]: 单 Agent 主循环，不创建协议客户端。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -336,6 +336,10 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		// 安全点：上一模型响应及其工具批次已结束，下一次模型请求之前。
 		// 排空并持久化 steering 消费，把补充指导注入消息。
 		messages, err = loop.consumeSteeringAtSafetyPoint(ctx, &projection, input, messages)
+		if err != nil {
+			return Result{RunID: input.RunID}, err
+		}
+		messages, err = loop.consumeContextMerges(ctx, &projection, input, messages)
 		if err != nil {
 			return Result{RunID: input.RunID}, err
 		}
@@ -692,8 +696,9 @@ func steeringConsumedFromEvents(events []domain.Event) map[string]struct{} {
 		}
 		var payload struct {
 			InputID string `json:"input_id"`
+			Kind    string `json:"kind"`
 		}
-		if json.Unmarshal(event.Payload, &payload) == nil && payload.InputID != "" {
+		if json.Unmarshal(event.Payload, &payload) == nil && payload.InputID != "" && payload.Kind != domain.ContextMergeKind {
 			consumed[payload.InputID] = struct{}{}
 		}
 	}

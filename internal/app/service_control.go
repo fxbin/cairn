@@ -72,7 +72,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifactsForControl(events, options.StateDir, boot.WorkspaceHash, options.Approval.Fingerprint != "" && !options.Approval.Approve); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {
@@ -117,7 +117,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 		return RunResult{ID: options.RunID}, err
 	}
 	defer cancelRun()
-	resumeInput := agent.RunInput{RunID: options.RunID, WorkspaceHash: boot.WorkspaceHash, ResumeInvocation: domain.NewID("invoke"), ResumeFromSeq: projection.LastSeq, ResumeObservation: observation}
+	resumeInput := agent.RunInput{RunID: options.RunID, WorkspaceHash: boot.WorkspaceHash, ResumeInvocation: domain.NewID(contextMergeInvocationPrefix), ResumeFromSeq: projection.LastSeq, ResumeObservation: observation}
 	boot.Loop.AdoptSteering(options.Steering)
 	result, err := boot.Loop.Resume(runContext, resumeInput, options.Approval)
 	if wallBudgetExpired(runContext) && !runReachedTerminal(boot.Journal, options.RunID) {
@@ -175,7 +175,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifactsForControl(events, options.StateDir, boot.WorkspaceHash, options.Verdict == "abort_run"); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {
@@ -296,7 +296,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 		Invocation           string `json:"invocation"`
 		FromSeq              uint64 `json:"from_seq"`
 		WorkspaceObservation string `json:"workspace_observation"`
-	}{Invocation: domain.NewID("invoke"), FromSeq: projection.LastSeq, WorkspaceObservation: observation})}
+	}{Invocation: domain.NewID(contextMergeInvocationPrefix), FromSeq: projection.LastSeq, WorkspaceObservation: observation})}
 	if err := projection.ValidateDraft(resumedDraft); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("validate run_resumed after sequence %d: %w", projection.LastSeq, err)
 	}
@@ -380,7 +380,7 @@ func (service Service) Abort(ctx context.Context, options AbortOptions) (outcome
 	if err := requireMatchingConfig(events, options.Config); err != nil {
 		return RunResult{ID: options.RunID}, err
 	}
-	if err := checkRunArtifactReferences(events, options.StateDir, boot.WorkspaceHash); err != nil {
+	if err := checkRunArtifactsForControl(events, options.StateDir, boot.WorkspaceHash, true); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
 	if err := checkFrozenRunContract(events, options.StateDir, boot.WorkspaceHash); err != nil {

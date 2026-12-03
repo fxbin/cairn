@@ -1,4 +1,4 @@
-// [INPUT]: 依赖运行事件、合同词表与显示主题。
+// [INPUT]: 依赖运行事件、旁路命令框、合同词表与显示主题。
 // [OUTPUT]: 提供事件摘要、命令清单与帮助视图。
 // [POS]: 控制台呈现层。命令表同时服务补全和帮助。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -312,7 +312,11 @@ func (console RunConsole) View() string {
 		sections = append(sections, "", console.statusLine())
 	case consoleApproval:
 		sections = append(sections, strings.Join(console.approvalDetail, "\n"))
-		sections = append(sections, "", warnStyle.Render("Enter 批准 / Esc 拒绝 / v 差异"))
+		if console.side.merge.promptOpen {
+			sections = append(sections, "", console.side.merge.commandField.View(), dimStyle.Render("Enter 提交旁路命令 · Esc 返回审批"))
+		} else {
+			sections = append(sections, "", warnStyle.Render("Enter 批准 / Esc 拒绝 / v 差异 · 按 / 打开旁路命令"))
+		}
 	case consoleModelWizard:
 		if console.wizard != nil {
 			sections = append(sections, console.wizard.View())
@@ -405,6 +409,10 @@ var consoleCommands = []struct {
 	{"/side-ask", "继续当前旁路 /side-ask <问题>"},
 	{"/side-resume", "恢复旁路 /side-resume <side-id> <run-id>"},
 	{"/side-cancel", "取消旁路运行（Ctrl+G 也可取消）"},
+	{"/side-select", "列出或选择旁路 /side-select [<旁路会话> [<旁路 Run>]]"},
+	{"/side-preview", "预览旁路原文 /side-preview [<页码>]"},
+	{"/side-merge", "确认提交单段原文 /side-merge <原文摘录>"},
+	{"/side-merge-status", "查询最近回执或指定 /side-merge-status <主 Run> <回执 ID>"},
 	{"/steer", "运行中补充当前任务（安全点生效）"},
 	{"/queue", "持久后续队列 add/confirm/cancel/list"},
 	{"/rewind", "回退会话对话链"},

@@ -1,5 +1,5 @@
 // [INPUT]: 主界面已持久化事件、旁路应用门面、控制台根取消域。
-// [OUTPUT]: 旁路启动、续问、恢复、取消及独立答复视图。
+// [OUTPUT]: 旁路讨论、摘录合并控制分派及独立答复和回执视图。
 // [POS]: 旁路结果走专用界面消息，主运行和事件查看器只读自身事件。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -27,6 +27,7 @@ type sideConsoleState struct {
 	runID     domain.RunID
 	status    string
 	response  string
+	merge     sideMergeConsoleState
 }
 
 // sideConsoleResult 只由旁路命令投递。它不进入主运行的事件通道。
@@ -46,12 +47,15 @@ type sideConsoleCreated struct {
 // sideCommand 同时处理输入态和运行态的旁路命令。
 func (console *RunConsole) sideCommand(text string) (bool, tea.Cmd) {
 	name, input, _ := strings.Cut(strings.TrimSpace(text), " ")
+	input = strings.TrimSpace(input)
+	if handled, cmd := console.sideMergeCommand(name, input); handled {
+		return true, cmd
+	}
 	switch name {
 	case "/side", "/side-ask", "/side-resume", "/side-cancel":
 	default:
 		return false, nil
 	}
-	input = strings.TrimSpace(input)
 	if name == "/side-cancel" {
 		switch {
 		case input != "":
@@ -61,6 +65,10 @@ func (console *RunConsole) sideCommand(text string) (bool, tea.Cmd) {
 		default:
 			console.cancelSide()
 		}
+		return true, nil
+	}
+	if console.side.merge.busy {
+		console.side.status = "请等待当前旁路操作结束"
 		return true, nil
 	}
 	if console.side.cancel != nil {
@@ -107,6 +115,7 @@ func (console *RunConsole) sideCommand(text string) (bool, tea.Cmd) {
 	}
 	ctx, cancel := context.WithCancel(console.rootCtx)
 	console.side.cancel = cancel
+	console.side.merge.preview = nil
 	console.side.status, console.side.response = "旁路运行中 · Ctrl+G 或 /side-cancel 取消", ""
 	stop := context.AfterFunc(console.operationParent, cancel)
 	console.side.request++
@@ -140,6 +149,30 @@ func (console *RunConsole) sideCommand(text string) (bool, tea.Cmd) {
 	})
 }
 
+// updateSideMessage 分派旁路控制和摘录回执。主 Run 的事件泵仍独立接收事件。
+func (console *RunConsole) updateSideMessage(message tea.Msg) (bool, tea.Cmd) {
+	switch message := message.(type) {
+	case sideConsoleCreated:
+		if console.side.cancel != nil && message.request == console.side.request {
+			console.side.sessionID, console.side.runID = message.sessionID, message.runID
+		}
+		return true, nil
+	case sideConsoleResult:
+		if message.request != console.side.request {
+			return true, nil
+		}
+		console.receiveSideResult(message)
+	case sideMergeConsoleResult:
+		console.receiveSideMergeResult(message)
+	default:
+		return false, nil
+	}
+	if console.shutdownRequested {
+		return true, console.finishConsoleShutdown()
+	}
+	return true, nil
+}
+
 // cancelSide 只向当前旁路发送取消信号。
 func (console *RunConsole) cancelSide() {
 	if console.side.cancel != nil {
@@ -150,7 +183,7 @@ func (console *RunConsole) cancelSide() {
 
 // finishConsoleShutdown 等待主运行、配置提交和旁路完成后关闭消息泵。
 func (console *RunConsole) finishConsoleShutdown() tea.Cmd {
-	if console.side.cancel != nil || console.operationCancel != nil ||
+	if console.side.cancel != nil || console.side.merge.busy || console.operationCancel != nil ||
 		(console.mode == consoleModelWizard && console.wizard != nil && console.wizard.step == stepCommitting) {
 		return nil
 	}
@@ -194,20 +227,29 @@ func (console RunConsole) sideDiscussionLines() []string {
 	if console.side.sessionID != "" {
 		lines = append(lines, dimStyle.Render(fmt.Sprintf("%s · %s", console.side.sessionID, console.side.runID)))
 	}
-	if response := strings.TrimSpace(strings.Map(func(ch rune) rune {
-		if unicode.IsControl(ch) && ch != '\n' && ch != '\t' {
-			return -1
-		}
-		return ch
-	}, console.side.response)); response != "" {
+	if response := strings.TrimSpace(sideVisibleText(console.side.response)); response != "" {
 		const previewLimit = 1200
 		const previewLines = 10
 		runes := []rune(response)
 		preview := strings.SplitN(string(runes[:min(len(runes), previewLimit)]), "\n", previewLines+1)
 		lines = append(lines, preview[:min(len(preview), previewLines)]...)
 		if len(runes) > previewLimit || len(preview) > previewLines {
-			lines = append(lines, dimStyle.Render("… 可用 cairn session side show 查看全文"))
+			hint := "… 可用 cairn session side show 查看全文"
+			if console.side.merge.preview != nil {
+				hint = "… 可用 cairn session side merge-preview 查看完整来源"
+			}
+			lines = append(lines, dimStyle.Render(hint))
 		}
 	}
 	return lines
+}
+
+// sideVisibleText 保留原文的换行和制表符，移除控制终端的字符。
+func sideVisibleText(text string) string {
+	return strings.Map(func(ch rune) rune {
+		if unicode.IsControl(ch) && ch != '\n' && ch != '\t' {
+			return -1
+		}
+		return ch
+	}, text)
 }

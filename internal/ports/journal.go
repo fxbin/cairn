@@ -1,3 +1,8 @@
+// [INPUT]: 领域运行标识、事件及上下文取消。
+// [OUTPUT]: 定义 Journal 追加、读取和合并事件查询端口。
+// [POS]: Core 查询持久化消息，具体索引由适配器实现。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package ports
 
 import (
@@ -17,4 +22,9 @@ type Journal interface {
 // RunLister 定义跨运行的只读标识枚举能力；结果按 RunID 升序排列并由调用方独占。
 type RunLister interface {
 	RunIDs(ctx context.Context) ([]domain.RunID, error)
+}
+
+// ContextMergeJournal 提供按序读取单个 Run 合并投递及消费的窄端口。
+type ContextMergeJournal interface {
+	ContextMergeEvents(ctx context.Context, runID domain.RunID) ([]domain.Event, error)
 }

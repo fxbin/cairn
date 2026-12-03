@@ -1,3 +1,8 @@
+// [INPUT]: Journal 事件、冻结合同与内容寻址制品。
+// [OUTPUT]: 验证运行引用并支持只读制品查询。
+// [POS]: 正常恢复核对合并正文。只结束运行仍允许撤销审批。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // 制品引用完整性检查与只读取回。
 // Author: fxbin
 package app
@@ -50,8 +55,24 @@ func checkArtifactReferences(ctx context.Context, journal *sqlite.Journal, state
 // checkRunArtifactReferences 校验单次 Run 的所有制品引用。Evidence 只能读取
 // 指定 Run，不能因其他 Run 的损坏而失去可用性；诊断则复用本函数遍历全部 Run。
 func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash string) error {
+	return checkRunArtifactsForControl(events, stateDir, workspaceHash, false)
+}
+
+// checkRunArtifactsForControl 只在明确的终止或拒绝路径忽略旁路合并正文。
+func checkRunArtifactsForControl(events []domain.Event, stateDir, workspaceHash string, stopOnly bool) error {
 	root := manifestArtifactRoot(stateDir, workspaceHash)
 	for _, event := range events {
+		if event.Type == domain.EventSteeringInputSubmitted || event.Type == domain.EventSteeringInputConsumed {
+			var input domain.ContextMergeInput
+			if json.Unmarshal(event.Payload, &input) == nil && input.Kind == domain.ContextMergeKind {
+				if !stopOnly {
+					if err := checkContextMergeArtifact(root, input.ContentRef); err != nil {
+						return fmt.Errorf("run %s event %d: %w", event.RunID, event.Seq, err)
+					}
+				}
+				continue
+			}
+		}
 		var payload struct {
 			ResultRef              *contract.Ref   `json:"result_ref"`
 			PlanRef                *contract.Ref   `json:"plan_ref"`
@@ -98,6 +119,23 @@ func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash s
 				return fmt.Errorf("run %s event %d: %w", event.RunID, event.Seq, err)
 			}
 		}
+	}
+	return nil
+}
+
+// checkContextMergeArtifact 校验正文大小及摘要，超界文件不进入无界读取。
+func checkContextMergeArtifact(root string, raw json.RawMessage) error {
+	var ref contract.Ref
+	if err := json.Unmarshal(raw, &ref); err != nil {
+		return err
+	}
+	store := artifact.Store{Root: root}
+	content, err := store.OpenBounded(ref, domain.ContextMergeMaxBytes)
+	if err != nil {
+		return err
+	}
+	if int64(len(content)) != ref.Bytes {
+		return errors.New("context merge artifact length differs from reference")
 	}
 	return nil
 }
