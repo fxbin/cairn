@@ -1,5 +1,5 @@
 // [INPUT]: Journal 事件、冻结合同与内容寻址制品。
-// [OUTPUT]: 验证运行引用并支持只读制品查询。
+// [OUTPUT]: 验证运行及冻结任务验收引用，支持只读制品查询。
 // [POS]: 正常恢复核对合并正文。只结束运行仍允许撤销审批。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -55,11 +55,16 @@ func checkArtifactReferences(ctx context.Context, journal *sqlite.Journal, state
 // checkRunArtifactReferences 校验单次 Run 的所有制品引用。Evidence 只能读取
 // 指定 Run，不能因其他 Run 的损坏而失去可用性；诊断则复用本函数遍历全部 Run。
 func checkRunArtifactReferences(events []domain.Event, stateDir, workspaceHash string) error {
-	return checkRunArtifactsForControl(events, stateDir, workspaceHash, false)
+	return checkRunArtifacts(events, stateDir, workspaceHash, false, true)
 }
 
-// checkRunArtifactsForControl 只在明确的终止或拒绝路径忽略旁路合并正文。
+// checkRunArtifactsForControl 在终止或拒绝时不读取旁路合并正文；实际续跑单独恢复验收合同。
 func checkRunArtifactsForControl(events []domain.Event, stateDir, workspaceHash string, stopOnly bool) error {
+	return checkRunArtifacts(events, stateDir, workspaceHash, stopOnly, false)
+}
+
+// checkRunArtifacts 为诊断与运行控制共享基础制品核验，独立控制两类附加引用。
+func checkRunArtifacts(events []domain.Event, stateDir, workspaceHash string, stopOnly, checkAssignedAcceptance bool) error {
 	root := manifestArtifactRoot(stateDir, workspaceHash)
 	for _, event := range events {
 		// Pin 的有效正文由 Core 在启动模型请求前绑定和校验。这里不读已撤销
@@ -79,6 +84,7 @@ func checkRunArtifactsForControl(events []domain.Event, stateDir, workspaceHash 
 			}
 		}
 		var payload struct {
+			TaskRef                *contract.Ref   `json:"task_ref"`
 			ResultRef              *contract.Ref   `json:"result_ref"`
 			PlanRef                *contract.Ref   `json:"plan_ref"`
 			ConfigRef              *contract.Ref   `json:"config_ref"`
@@ -91,6 +97,11 @@ func checkRunArtifactsForControl(events []domain.Event, stateDir, workspaceHash 
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			continue
+		}
+		if checkAssignedAcceptance && payload.TaskRef != nil && payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
+			if _, err := readAssignedAcceptance(&artifact.Store{Root: root}, *payload.TaskRef); err != nil {
+				return fmt.Errorf("run %s event %d: %w", event.RunID, event.Seq, err)
+			}
 		}
 		if len(payload.ProjectInstructionsRef) > 0 {
 			if _, err := contract.ReadProjectInstructions(&artifact.Store{Root: root}, payload.ProjectInstructionsRef); err != nil {
