@@ -29,7 +29,8 @@ provider_setup_regression_test.go: 回归 Provider 配置与验证。
 queue.go: 待处理任务的桌面入队与确认桥接。
 review_regression_test.go: 回归恢复、工作区和会话行为。
 run.go: 转发 Run 事实与命令存活刷新信号。跟踪取消与 Steering。
-service.go: 支持桌面运行的服务类型与事件入口。
+service.go: Wails 绑定门面。
+service_side_discussion.go: 旁路历史、独立取消及片段合并通过 App。
 types.go: Wails 请求、回执和共享事件形状。
 workflow_runtime.go: 创建实例后调用 App 推进。投送持久状态和 Run 通知。
 workspace.go: 规范化工作区路径与只读信息。

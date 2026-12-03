@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO、权威实例状态和任务历史分页。
+ * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态和任务历史分页。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -71,6 +71,46 @@ export interface RunHistoryView {
   operation_liveness?: "in_flight" | "unknown" | "owner_lost";
   /** 阶段展示词，由 Go 侧统一词表下发；前端只渲染。 */
   phase_label?: string;
+}
+
+export interface SideDiscussionRequest {
+  workspace: string;
+  side_session_id?: string;
+  side_run_id?: string;
+  target_run_id?: string;
+  source_event_hash?: string;
+  excerpts?: string[];
+  question?: string;
+  action?: "start" | "continue" | "resume" | "abort";
+  job_id?: string;
+  merge_id?: string;
+}
+
+export interface SideDiscussionJob {
+  id: string;
+  status: "" | "running" | "cancelling" | "finished" | "failed";
+  action?: SideDiscussionRequest["action"];
+  side_session_id?: string;
+  side_run_id?: string;
+  error?: string;
+}
+
+export interface SideDiscussionRun {
+  history: RunHistoryView;
+  response?: string;
+}
+
+export interface SideDiscussionMergePreview {
+  source_event_hash: string;
+  source_run_id: string;
+  target_run_id: string;
+  response: string;
+}
+
+export interface SideDiscussionMergeStatus {
+  id: string;
+  status: "queued" | "applied" | "rejected";
+  reason?: string;
 }
 
 export interface StartRunRequest {
