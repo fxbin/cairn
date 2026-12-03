@@ -588,6 +588,7 @@ Usage:
   cairn workflow accept <workflow-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow definitions|history [scope flags] [--json]
   cairn workflow save-definition <draft.json> [--expected-revision <n>] [scope flags] [--json]
+  cairn workflow schedule-preview --at <RFC3339> --due <RFC3339> --interval <duration> [--miss skip|run_once|fail] [--paused] [--assume-runtime] [--assume-owner] [--json]
   cairn workflow start <definition-id> --revision <n> [scope flags] [--json]
   cairn workflow pause|continue|cancel <workflow-id> --seq <n> --reason <text> [scope flags] [--json]
   cairn workflow approve|reject <workflow-id> <step-id> --seq <n> --reason <text> [--run <id> --operation <id> --fingerprint <digest>] [scope flags] [--json]
