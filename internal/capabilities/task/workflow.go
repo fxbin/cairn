@@ -18,6 +18,7 @@ type WorkflowBinding struct {
 	ConfigFingerprint  string       `json:"config_fingerprint"`
 	AuthorizedRevision uint64       `json:"authorized_revision"`
 	ReworkAttempts     int          `json:"rework_attempts"`
+	ReviewedPlanDigest string       `json:"reviewed_plan_digest,omitempty"`
 	Attached           bool         `json:"attached"`
 }
 
