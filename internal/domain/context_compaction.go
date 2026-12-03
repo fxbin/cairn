@@ -38,7 +38,11 @@ func decodeContextCompactionAnchor(raw []byte) (ContextCompactionAnchor, error) 
 // ContextCompactionSkip 关联无收益的请求；没有生成检查点。
 type ContextCompactionSkip struct {
 	RequestSeq uint64 `json:"request_seq"`
+	Reason     string `json:"reason,omitempty"`
 }
+
+// ContextCompactionSkipIncompatibleRange 区分不可安全重放的区间和没有预算收益的区间。
+const ContextCompactionSkipIncompatibleRange = "incompatible_range"
 
 // validateContextCompactionSkip 拒绝没有请求序号的无收益回执。
 func validateContextCompactionSkip(raw []byte) (ContextCompactionSkip, error) {
@@ -46,16 +50,15 @@ func validateContextCompactionSkip(raw []byte) (ContextCompactionSkip, error) {
 	if err := json.Unmarshal(raw, &skip); err != nil {
 		return skip, err
 	}
-	if skip.RequestSeq == 0 {
-		return skip, errors.New("context_compaction_skipped requires the request sequence")
+	if skip.RequestSeq == 0 || (skip.Reason != "" && skip.Reason != ContextCompactionSkipIncompatibleRange) {
+		return skip, errors.New("context_compaction_skipped requires a request sequence and a supported reason")
 	}
 	return skip, nil
 }
 
 // applyContextCompactionControl 允许等待审批期间排队，但只在已关闭轮次消费。
 func (projection *RunProjection) applyContextCompactionControl(event Event) error {
-	if projection.State != RunRunning || projection.SessionID == "" || projection.ParentRunID != "" ||
-		projection.Phase() == "waiting_reconcile" || event.TurnID != nil || event.OperationID != nil || event.AttemptID != nil {
+	if !projection.acceptsManualCompaction(event) {
 		return errors.New("manual context compaction requires an active main session run")
 	}
 	if event.Type == EventContextCompactionRequested {
@@ -77,6 +80,9 @@ func (projection *RunProjection) applyContextCompactionControl(event Event) erro
 	if err != nil {
 		return err
 	}
+	if skip.Reason == ContextCompactionSkipIncompatibleRange && projection.PendingContextCompactionRange.First.CloseSeq == 0 {
+		return errors.New("incompatible range skip requires a queued range")
+	}
 	return projection.finishManualCompaction(skip.RequestSeq, event.Seq)
 }
 
@@ -89,6 +95,7 @@ func (projection *RunProjection) finishManualCompaction(requestSeq, eventSeq uin
 	}
 	projection.PendingManualCompactionSeq = 0
 	projection.PendingManualCompactionAnchor = ContextCompactionAnchor{}
+	projection.PendingContextCompactionRange = ContextCompactionRange{}
 	return nil
 }
 
@@ -104,4 +111,10 @@ func validateContextCompactionTrigger(trigger string, requestSeq uint64) error {
 		return fmt.Errorf("context_compacted trigger %q is unsupported", trigger)
 	}
 	return errors.New("context compaction trigger and request sequence do not match")
+}
+
+// acceptsManualCompaction 约束全前缀与区间请求所属的运行和事件作用域。
+func (projection *RunProjection) acceptsManualCompaction(event Event) bool {
+	return projection.State == RunRunning && projection.SessionID != "" && projection.ParentRunID == "" &&
+		projection.Phase() != "waiting_reconcile" && event.TurnID == nil && event.OperationID == nil && event.AttemptID == nil
 }

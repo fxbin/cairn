@@ -43,6 +43,9 @@ const manualCompactInvocationPrefix = contextPinInvocationPrefix + "_compact_v1"
 // selectiveCompactInvocationPrefix 声明活跃 Core 支持精确关闭边界。
 const selectiveCompactInvocationPrefix = manualCompactInvocationPrefix + "_selective_v1"
 
+// rangeCompactInvocationPrefix 标识能消费独立区间请求的新 Core。
+const rangeCompactInvocationPrefix = selectiveCompactInvocationPrefix + "_range_v1"
+
 var contextSnapshotAnchorLine = regexp.MustCompile(`(?m)^来源 Run (\S+) · Session (.+) · 事件 ([0-9]+) · (sha256:[a-f0-9]{64})$`)
 
 // ContextMergeOptions 选择完成的旁路回复、主 Run 和确认的原文片段。

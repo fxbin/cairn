@@ -58,12 +58,14 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 			return ManualCompactionPreview{}, err
 		}
 		view.Selective, view.NewClosedTurns, view.RetainedClosedTurns = true, count, retained
-		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix)
+		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix) &&
+			(projection.ContextRangeStart == 0 || anchor.Seq < projection.ContextRangeStart)
 		if anchor.Seq != 0 {
 			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
 		}
 		return view, nil
 	}
+	view.CanRequest = view.CanRequest && projection.ContextRangeStart == 0
 	end := contextSnapshotBoundary(events, 0)
 	if end == 0 {
 		return view, nil
@@ -121,6 +123,9 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 			options.Scope.Config.Context.MaxPromptTokens <= 0 {
 			return 0, fmt.Errorf("%w: manual compaction requires a supported active main run and prompt budget", ErrSessionContinuation)
 		}
+		if projection.ContextRangeStart != 0 && (anchor.ThroughSeq == 0 || anchor.ThroughSeq >= projection.ContextRangeStart) {
+			return 0, fmt.Errorf("%w: prefix would overlap the existing range checkpoint", ErrSessionContinuation)
+		}
 		if anchor.ThroughSeq != 0 {
 			if !supportsContextInvocation(events, selectiveCompactInvocationPrefix) {
 				return 0, fmt.Errorf("%w: active run does not support selective compaction", ErrSessionContinuation)
@@ -130,7 +135,7 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 			}
 		}
 		if projection.PendingManualCompactionSeq != 0 {
-			if projection.PendingManualCompactionAnchor != anchor {
+			if projection.PendingContextCompactionRange.First.CloseSeq != 0 || projection.PendingManualCompactionAnchor != anchor {
 				return 0, fmt.Errorf("%w: another compaction request is already queued", ErrSessionContinuation)
 			}
 			return projection.PendingManualCompactionSeq, nil

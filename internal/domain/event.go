@@ -40,46 +40,48 @@ const ContextUnitsSourceEstimateBytesDiv2 = "estimate_bytes_div2"
 type EventType string
 
 const (
-	EventRunCreated                   EventType = "run_created"
-	EventRunStarted                   EventType = "run_started"
-	EventRunResumed                   EventType = "run_resumed"
-	EventRunCancelRequested           EventType = "run_cancel_requested"
-	EventRunCompleted                 EventType = "run_completed"
-	EventRunFailed                    EventType = "run_failed"
-	EventRunCancelled                 EventType = "run_cancelled"
-	EventTurnOpened                   EventType = "turn_opened"
-	EventTurnClosed                   EventType = "turn_closed"
-	EventModelRequestStarted          EventType = "model_request_started"
-	EventModelResponseFinished        EventType = "model_response_finished"
-	EventModelRequestFailed           EventType = "model_request_failed"
-	EventToolCallProposed             EventType = "tool_call_proposed"
-	EventVerificationCommandProposed  EventType = "verification_command_proposed"
-	EventPolicyDecided                EventType = "policy_decided"
-	EventApprovalRequested            EventType = "approval_requested"
-	EventApprovalGranted              EventType = "approval_granted"
-	EventApprovalDenied               EventType = "approval_denied"
-	EventOperationStarted             EventType = "operation_started"
-	EventOperationSucceeded           EventType = "operation_succeeded"
-	EventOperationFailed              EventType = "operation_failed"
-	EventOperationCancelled           EventType = "operation_cancelled"
-	EventOperationReconciled          EventType = "operation_reconciled"
-	EventToolResultAppended           EventType = "tool_result_appended"
-	EventAssistantMessageAppended     EventType = "assistant_message_appended"
-	EventVerificationFeedbackAppended EventType = "verification_feedback_appended"
-	EventContextCompacted             EventType = "context_compacted"
-	EventContextCompactionRequested   EventType = "context_compaction_requested"
-	EventContextCompactionSkipped     EventType = "context_compaction_skipped"
-	EventContextPinAdded              EventType = "context_pin_added"
-	EventContextPinRemoved            EventType = "context_pin_removed"
-	EventVerificationStarted          EventType = "verification_started"
-	EventVerificationFinished         EventType = "verification_finished"
-	EventSteeringInputSubmitted       EventType = "steering_input_submitted"
-	EventSteeringInputConsumed        EventType = "steering_input_consumed"
-	EventQueueInputSubmitted          EventType = "queue_input_submitted"
-	EventSubagentDelegated            EventType = "subagent_delegated"
-	EventSubagentCompleted            EventType = "subagent_completed"
-	EventQueueInputConsumed           EventType = "queue_input_consumed"
-	EventQueueInputCancelled          EventType = "queue_input_cancelled"
+	EventRunCreated                      EventType = "run_created"
+	EventRunStarted                      EventType = "run_started"
+	EventRunResumed                      EventType = "run_resumed"
+	EventRunCancelRequested              EventType = "run_cancel_requested"
+	EventRunCompleted                    EventType = "run_completed"
+	EventRunFailed                       EventType = "run_failed"
+	EventRunCancelled                    EventType = "run_cancelled"
+	EventTurnOpened                      EventType = "turn_opened"
+	EventTurnClosed                      EventType = "turn_closed"
+	EventModelRequestStarted             EventType = "model_request_started"
+	EventModelResponseFinished           EventType = "model_response_finished"
+	EventModelRequestFailed              EventType = "model_request_failed"
+	EventToolCallProposed                EventType = "tool_call_proposed"
+	EventVerificationCommandProposed     EventType = "verification_command_proposed"
+	EventPolicyDecided                   EventType = "policy_decided"
+	EventApprovalRequested               EventType = "approval_requested"
+	EventApprovalGranted                 EventType = "approval_granted"
+	EventApprovalDenied                  EventType = "approval_denied"
+	EventOperationStarted                EventType = "operation_started"
+	EventOperationSucceeded              EventType = "operation_succeeded"
+	EventOperationFailed                 EventType = "operation_failed"
+	EventOperationCancelled              EventType = "operation_cancelled"
+	EventOperationReconciled             EventType = "operation_reconciled"
+	EventToolResultAppended              EventType = "tool_result_appended"
+	EventAssistantMessageAppended        EventType = "assistant_message_appended"
+	EventVerificationFeedbackAppended    EventType = "verification_feedback_appended"
+	EventContextCompacted                EventType = "context_compacted"
+	EventContextCompactionRequested      EventType = "context_compaction_requested"
+	EventContextRangeCompactionRequested EventType = "context_range_compaction_requested"
+	EventContextRangeCompacted           EventType = "context_range_compacted"
+	EventContextCompactionSkipped        EventType = "context_compaction_skipped"
+	EventContextPinAdded                 EventType = "context_pin_added"
+	EventContextPinRemoved               EventType = "context_pin_removed"
+	EventVerificationStarted             EventType = "verification_started"
+	EventVerificationFinished            EventType = "verification_finished"
+	EventSteeringInputSubmitted          EventType = "steering_input_submitted"
+	EventSteeringInputConsumed           EventType = "steering_input_consumed"
+	EventQueueInputSubmitted             EventType = "queue_input_submitted"
+	EventSubagentDelegated               EventType = "subagent_delegated"
+	EventSubagentCompleted               EventType = "subagent_completed"
+	EventQueueInputConsumed              EventType = "queue_input_consumed"
+	EventQueueInputCancelled             EventType = "queue_input_cancelled"
 )
 
 // Event 是已规范化、串入哈希链且可持久化的领域事件。
@@ -157,8 +159,10 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	// 证据字段（ADR-0007）：全部可选，旧事件缺省合法；retained_turn_ids 在
 	// v1 摘要格式下恒为空（不保留任何完整轮次），compacted_turn_ids 与
 	// through_seq 共同界定检查点替代的轮次区间。
-	EventContextCompactionRequested: {"payload_version": {}, "through_seq": {}, "through_event_hash": {}},
-	EventContextCompactionSkipped:   {"payload_version": {}, "request_seq": {}},
+	EventContextCompactionRequested:      {"payload_version": {}, "through_seq": {}, "through_event_hash": {}},
+	EventContextRangeCompactionRequested: {"payload_version": {}, "first": {}, "last": {}},
+	EventContextRangeCompacted:           {"payload_version": {}, "request_seq": {}, "range": {}, "start_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}},
+	EventContextCompactionSkipped:        {"payload_version": {}, "request_seq": {}, "reason": {}},
 	EventContextCompacted: {
 		"payload_version": {}, "through_seq": {}, "summary": {}, "estimated_units_before": {}, "estimated_units_after": {}, "strategy": {},
 		"summary_version": {}, "trigger": {}, "units_source": {}, "last_provider_prompt_tokens": {}, "compacted_turn_ids": {}, "retained_turn_ids": {}, "request_seq": {},
@@ -838,6 +842,14 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		}
 	case EventContextCompactionRequested:
 		if _, err := decodeContextCompactionAnchor(raw); err != nil {
+			return err
+		}
+	case EventContextRangeCompactionRequested:
+		if _, err := decodeContextRangeRequest(raw); err != nil {
+			return err
+		}
+	case EventContextRangeCompacted:
+		if _, err := DecodeContextRangeCompacted(raw); err != nil {
 			return err
 		}
 	case EventContextCompactionSkipped:
