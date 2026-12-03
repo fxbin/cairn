@@ -30,12 +30,14 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 	preview := flags.Bool("preview", false, "show current safe prefix without requesting compaction")
 	before := flags.Uint64("before-seq", 0, "preview prefix strictly before this close sequence")
 	keep := flags.Int("keep-last", 0, "preview with this many recent closed turns kept verbatim")
-	rangeArg := flags.String("range", "", "preview inclusive first:last closed-event sequences")
+	rangeArg := flags.String("range", "", "select inclusive first:last closed-event sequences")
+	firstHash := flags.String("first-hash", "", "confirm the first close-event hash from range preview")
+	lastHash := flags.String("last-hash", "", "confirm the last close-event hash from range preview")
 	through := flags.Uint64("through-seq", 0, "confirm the exact sequence from a selective preview")
 	hash := flags.String("event-hash", "", "confirm the matching event hash from a selective preview")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--keep-last": {}, "--through-seq": {}, "--event-hash": {}, "--range": {},
+		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--keep-last": {}, "--through-seq": {}, "--event-hash": {}, "--range": {}, "--first-hash": {}, "--last-hash": {},
 	})); err != nil {
 		return ExitUsage
 	}
@@ -44,13 +46,15 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		return ExitUsage
 	}
 	var selection app.CompactionPrefixSelection
-	var beforeSet, keepSet, throughSet, hashSet, rangeSet bool
+	var beforeSet, keepSet, throughSet, hashSet, rangeSet, firstHashSet, lastHashSet bool
 	flags.Visit(func(option *flag.Flag) {
 		beforeSet = beforeSet || option.Name == "before-seq"
 		keepSet = keepSet || option.Name == "keep-last"
 		throughSet = throughSet || option.Name == "through-seq"
 		hashSet = hashSet || option.Name == "event-hash"
 		rangeSet = rangeSet || option.Name == "range"
+		firstHashSet = firstHashSet || option.Name == "first-hash"
+		lastHashSet = lastHashSet || option.Name == "last-hash"
 	})
 	if throughSet != hashSet || (throughSet && (*preview || *through == 0 || strings.TrimSpace(*hash) == "")) {
 		fmt.Fprintln(command.Stderr, "selective compaction requires paired --through-seq and --event-hash from preview")
@@ -71,9 +75,14 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		selection.KeepLast = keep
 	}
 	var interval app.CompactionRangeSelection
+	if !rangeSet && (firstHashSet || lastHashSet) {
+		fmt.Fprintln(command.Stderr, "range hashes require --range")
+		return ExitUsage
+	}
 	if rangeSet {
-		if !*preview || beforeSet || keepSet || throughSet {
-			fmt.Fprintln(command.Stderr, "--range only supports a standalone --preview")
+		if beforeSet || keepSet || throughSet || (*preview && (firstHashSet || lastHashSet)) ||
+			(!*preview && (!firstHashSet || !lastHashSet || *firstHash == "" || *lastHash == "")) {
+			fmt.Fprintln(command.Stderr, "--range requires either --preview or paired --first-hash and --last-hash")
 			return ExitUsage
 		}
 		start, end, ok := strings.Cut(*rangeArg, ":")
@@ -91,7 +100,7 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		return ExitUsage
 	}
 	options := app.ManualCompactionOptions{Selection: selection, Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration}, RunID: domain.RunID(flags.Arg(0))}
-	if rangeSet {
+	if rangeSet && *preview {
 		view, err := command.Service.PreviewManualCompactionRange(ctx, options, interval)
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" range preview failed:", err)
@@ -103,6 +112,9 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stdout, "只读区间预览；不执行压缩")
 		fmt.Fprintf(command.Stdout, "首尾关闭序号 %d:%d · 区间内 %d 轮 · 区间外 %d 轮\n首锚点 %s\n尾锚点 %s\n",
 			view.First.ClosedSeq, view.Last.ClosedSeq, view.Inside, view.Outside, view.First.ClosedEventHash, view.Last.ClosedEventHash)
+		if !view.CanRequest {
+			fmt.Fprintln(command.Stdout, "当前运行不能排队执行此区间")
+		}
 		return ExitOK
 	}
 	if *preview {
@@ -126,7 +138,15 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 	if throughSet {
 		options.ConfirmedAnchor = &domain.ContextCompactionAnchor{ThroughSeq: *through, ThroughEventHash: *hash}
 	}
-	seq, err := command.Service.RequestManualCompaction(ctx, options)
+	var seq uint64
+	if rangeSet {
+		seq, err = command.Service.RequestManualCompactionRange(ctx, options, domain.ContextCompactionRange{
+			First: domain.ContextRangeAnchor{CloseSeq: interval.FirstCloseSeq, EventHash: *firstHash},
+			Last:  domain.ContextRangeAnchor{CloseSeq: interval.LastCloseSeq, EventHash: *lastHash},
+		})
+	} else {
+		seq, err = command.Service.RequestManualCompaction(ctx, options)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
