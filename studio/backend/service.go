@@ -76,6 +76,11 @@ func (service *Service) InspectRun(ctx context.Context, request InspectRequest) 
 	return service.api.InspectRun(ctx, request)
 }
 
+// InspectContext 暴露不含正文的只读上下文检查投影。
+func (service *Service) InspectContext(ctx context.Context, request InspectRequest) (app.ContextInspection, error) {
+	return service.api.InspectContext(ctx, request)
+}
+
 // EvidenceFor 查询完成证据。
 func (service *Service) EvidenceFor(ctx context.Context, request InspectRequest) (contract.Result, error) {
 	return service.api.EvidenceFor(ctx, request)
