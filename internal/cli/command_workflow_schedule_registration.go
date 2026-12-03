@@ -85,3 +85,27 @@ func (command Command) reportScheduleRegistration(label string, view app.Workflo
 	fmt.Fprintf(command.Stdout, "First slot: %s, interval: %s, missed policy: %s\n", view.FirstAt.Format(time.RFC3339Nano), view.Interval, view.Miss)
 	return ExitOK
 }
+
+// workflowScheduleCheck 核对当前配置和冻结审阅锚点，不启用草案。
+func (command Command) workflowScheduleCheck(ctx context.Context, arguments []string) int {
+	const label = "workflow schedule-check"
+	flags := command.appFlags(label, "<schedule-id>")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.CheckWorkflowScheduleRegistration(ctx, scope, flags.Arg(0))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "%s: reviewed anchors match (draft, not enabled)\n", view.ID)
+	return ExitOK
+}
