@@ -29,9 +29,11 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 	preview := flags.Bool("preview", false, "show current safe prefix without requesting compaction")
 	before := flags.Uint64("before-seq", 0, "preview prefix strictly before this close sequence")
 	keep := flags.Int("keep-last", 0, "preview with this many recent closed turns kept verbatim")
+	through := flags.Uint64("through-seq", 0, "confirm the exact sequence from a selective preview")
+	hash := flags.String("event-hash", "", "confirm the matching event hash from a selective preview")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--keep-last": {},
+		"--workspace": {}, "--state-dir": {}, "--config": {}, "--before-seq": {}, "--keep-last": {}, "--through-seq": {}, "--event-hash": {},
 	})); err != nil {
 		return ExitUsage
 	}
@@ -40,11 +42,17 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		return ExitUsage
 	}
 	var selection app.CompactionPrefixSelection
-	var beforeSet, keepSet bool
+	var beforeSet, keepSet, throughSet, hashSet bool
 	flags.Visit(func(option *flag.Flag) {
 		beforeSet = beforeSet || option.Name == "before-seq"
 		keepSet = keepSet || option.Name == "keep-last"
+		throughSet = throughSet || option.Name == "through-seq"
+		hashSet = hashSet || option.Name == "event-hash"
 	})
+	if throughSet != hashSet || (throughSet && (*preview || *through == 0 || strings.TrimSpace(*hash) == "")) {
+		fmt.Fprintln(command.Stderr, "selective compaction requires paired --through-seq and --event-hash from preview")
+		return ExitUsage
+	}
 	if (beforeSet || keepSet) && !*preview || (beforeSet && (*before == 0 || keepSet)) {
 		fmt.Fprintln(command.Stderr, "choose --preview with one of --before-seq (positive) or --keep-last")
 		return ExitUsage
@@ -82,6 +90,9 @@ func (command Command) sessionCompact(ctx context.Context, args []string) int {
 		fmt.Fprintf(command.Stdout, "只读预览 · 安全点 %d · 新关闭轮次 %d · 活动 Pin %d · 已排队请求 %d\n",
 			view.ThroughSeq, view.NewClosedTurns, view.ActivePins, view.PendingRequestSeq)
 		return ExitOK
+	}
+	if throughSet {
+		options.ConfirmedAnchor = &domain.ContextCompactionAnchor{ThroughSeq: *through, ThroughEventHash: *hash}
 	}
 	seq, err := command.Service.RequestManualCompaction(ctx, options)
 	if err != nil {

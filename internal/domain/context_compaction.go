@@ -16,6 +16,25 @@ import (
 // ContextCompactionTriggerManual 标识已明确请求的压缩，不依赖自动阈值。
 const ContextCompactionTriggerManual = "manual_request"
 
+// ContextCompactionAnchor 是用户预览确认的前缀切点。零值沿用手动全前缀。
+type ContextCompactionAnchor struct {
+	ThroughSeq       uint64 `json:"through_seq,omitempty"`
+	ThroughEventHash string `json:"through_event_hash,omitempty"`
+}
+
+// decodeContextCompactionAnchor 校验成对出现的序号和摘要。
+func decodeContextCompactionAnchor(raw []byte) (ContextCompactionAnchor, error) {
+	var anchor ContextCompactionAnchor
+	if err := json.Unmarshal(raw, &anchor); err != nil {
+		return anchor, err
+	}
+	if (anchor.ThroughSeq == 0) != (anchor.ThroughEventHash == "") ||
+		(anchor.ThroughSeq != 0 && validateDigest(anchor.ThroughEventHash) != nil) {
+		return anchor, errors.New("context compaction requires a paired sequence and event hash")
+	}
+	return anchor, nil
+}
+
 // ContextCompactionSkip 关联无收益的请求；没有生成检查点。
 type ContextCompactionSkip struct {
 	RequestSeq uint64 `json:"request_seq"`
@@ -43,7 +62,15 @@ func (projection *RunProjection) applyContextCompactionControl(event Event) erro
 		if projection.PendingManualCompactionSeq != 0 {
 			return errors.New("a manual context compaction request is already queued")
 		}
+		anchor, err := decodeContextCompactionAnchor(event.Payload)
+		if err != nil {
+			return err
+		}
+		if anchor.ThroughSeq != 0 && (anchor.ThroughSeq <= projection.ContextCompactedThrough || anchor.ThroughSeq >= event.Seq) {
+			return errors.New("selected context compaction cut is stale or outside the run history")
+		}
 		projection.PendingManualCompactionSeq = event.Seq
+		projection.PendingManualCompactionAnchor = anchor
 		return nil
 	}
 	skip, err := validateContextCompactionSkip(event.Payload)
@@ -61,6 +88,7 @@ func (projection *RunProjection) finishManualCompaction(requestSeq, eventSeq uin
 		return errors.New("manual context compaction result does not match the pending safe point")
 	}
 	projection.PendingManualCompactionSeq = 0
+	projection.PendingManualCompactionAnchor = ContextCompactionAnchor{}
 	return nil
 }
 

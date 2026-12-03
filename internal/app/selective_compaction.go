@@ -73,3 +73,20 @@ func selectCompactionPrefix(events []domain.Event, previousThrough uint64, selec
 	}
 	return closed[count-1], count, len(closed) - count, nil
 }
+
+// verifyCompactionPrefixAnchor 复核预览所选的关闭事件和可前进的检查点。
+func verifyCompactionPrefixAnchor(events []domain.Event, previousThrough uint64, anchor domain.ContextCompactionAnchor) error {
+	end := contextSnapshotBoundary(events, 0)
+	if anchor.ThroughSeq > previousThrough && end > 0 && anchor.ThroughSeq <= events[end-1].Seq {
+		for _, event := range events[:end] {
+			if event.Seq != anchor.ThroughSeq || event.Type != domain.EventTurnClosed || "sha256:"+event.EventHash != anchor.ThroughEventHash {
+				continue
+			}
+			var closed domain.TurnClosedPayload
+			if json.Unmarshal(event.Payload, &closed) == nil && (closed.Outcome == "continue" || closed.Outcome == "final") {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%w: selective compaction anchor is stale or not a closed turn", ErrSessionContinuation)
+}

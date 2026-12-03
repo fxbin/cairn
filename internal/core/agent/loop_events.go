@@ -70,6 +70,12 @@ func (loop *Loop) messagesFromEvents(events []domain.Event, fallbackTask string)
 // rebuildMessagesFromEvents 共用持久化消息投影；压缩重建额外保留纯文本响应，
 // 防止最终说明遭验证失败后丢失决策。普通恢复沿用不重复注入最终说明的行为。
 func (loop *Loop) rebuildMessagesFromEvents(events []domain.Event, fallbackTask string, includeTextOnlyResponses bool) ([]ports.Message, error) {
+	checkpoint, throughSeq := latestContextCheckpoint(events)
+	return loop.rebuildMessagesWithCheckpoint(events, fallbackTask, includeTextOnlyResponses, checkpoint, throughSeq)
+}
+
+// rebuildMessagesWithCheckpoint 使用显式检查点投影尾部，供候选预算评估及冷恢复共用。
+func (loop *Loop) rebuildMessagesWithCheckpoint(events []domain.Event, fallbackTask string, includeTextOnlyResponses bool, checkpoint string, throughSeq uint64) ([]ports.Message, error) {
 	if err := loop.restoreProjectInstructions(events); err != nil {
 		return nil, err
 	}
@@ -79,7 +85,6 @@ func (loop *Loop) rebuildMessagesFromEvents(events []domain.Event, fallbackTask 
 	task := fallbackTask
 	priorContext := loop.PriorContext
 	priorRef := loop.PriorContextRef
-	checkpoint, throughSeq := latestContextCheckpoint(events)
 	proposals := make(map[domain.OperationID]ports.ToolCall)
 	completedCalls := make(map[string]bool)
 	for _, event := range events {
