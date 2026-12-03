@@ -21,11 +21,12 @@ const (
 	contextRecordSkip
 	contextApplySelectedPrefix
 	contextConsiderPrefix
+	contextConsiderProtectedPrefix
 )
 
 // planContextCompaction 按固定顺序解释显式请求和已存在的保护范围。
 // 自动决策只产生候选，真正预算与净收益仍依据下一输入进行。
-func planContextCompaction(projection *domain.RunProjection, automatic bool, maxPromptTokens int) contextScheduleAction {
+func planContextCompaction(projection *domain.RunProjection, automatic, adaptiveProtected bool, maxPromptTokens int) contextScheduleAction {
 	pending := projection.PendingManualCompactionSeq != 0
 	if maxPromptTokens <= 0 || (!pending && !automatic) {
 		return contextKeep
@@ -37,6 +38,9 @@ func planContextCompaction(projection *domain.RunProjection, automatic bool, max
 	if projection.ContextRangeStart != 0 && (!pending || cut == 0 || cut >= projection.ContextRangeStart) {
 		if pending {
 			return contextRecordSkip
+		}
+		if adaptiveProtected {
+			return contextConsiderProtectedPrefix
 		}
 		return contextKeep
 	}

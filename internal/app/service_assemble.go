@@ -225,6 +225,7 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		MaxCostUSD: configuration.Budget.MaxCostUSD, InputTokenUSD: configuration.Pricing.InputTokenUSD,
 		OutputTokenUSD:     configuration.Pricing.OutputTokenUSD,
 		ContextAutoCompact: configuration.Context.AutoCompact, ContextMaxPromptTokens: configuration.Context.MaxPromptTokens,
+		ContextAdaptiveProtectedPrefix: configuration.Context.AdaptiveProtectedPrefix,
 		ContextMaxSummaryBytes:         configuration.Context.MaxSummaryBytes,
 		ContextInventoryBudgetPercent:  configuration.Context.InventoryBudgetPercent,
 		ContextThresholdReservePercent: configuration.Context.ThresholdReservePercent,
