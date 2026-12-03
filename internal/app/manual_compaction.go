@@ -21,21 +21,25 @@ const maxManualCompactionAttempts = 4
 
 // ManualCompactionOptions 将读取和排队作用域绑定到同工作区的主 Run。
 type ManualCompactionOptions struct {
-	Scope SideSessionScope
-	RunID domain.RunID
+	ConfirmedAnchor *domain.ContextCompactionAnchor
+	Selection       CompactionPrefixSelection
+	Scope           SideSessionScope
+	RunID           domain.RunID
 }
 
 // ManualCompactionPreview 提供当前轮次范围的保守视图。实际压缩的阈值、
 // 预算和结果仍须在下一安全点由 Core 验证。
 type ManualCompactionPreview struct {
-	RunID              domain.RunID `json:"run_id"`
-	ThroughSeq         uint64       `json:"through_seq"`
-	ThroughEventHash   string       `json:"through_event_hash,omitempty"`
-	PreviousThroughSeq uint64       `json:"previous_through_seq"`
-	NewClosedTurns     int          `json:"new_closed_turns"`
-	ActivePins         int          `json:"active_pins"`
-	PendingRequestSeq  uint64       `json:"pending_request_seq,omitempty"`
-	CanRequest         bool         `json:"can_request"`
+	RetainedClosedTurns int          `json:"retained_closed_turns"`
+	Selective           bool         `json:"selective"`
+	RunID               domain.RunID `json:"run_id"`
+	ThroughSeq          uint64       `json:"through_seq"`
+	ThroughEventHash    string       `json:"through_event_hash,omitempty"`
+	PreviousThroughSeq  uint64       `json:"previous_through_seq"`
+	NewClosedTurns      int          `json:"new_closed_turns"`
+	ActivePins          int          `json:"active_pins"`
+	PendingRequestSeq   uint64       `json:"pending_request_seq,omitempty"`
+	CanRequest          bool         `json:"can_request"`
 }
 
 // PreviewManualCompaction 只读取截至最新已提交安全点的新轮次，不写日志、不发模型请求。
@@ -48,6 +52,18 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 		ActivePins: len(projection.ContextPins()), PendingRequestSeq: projection.PendingManualCompactionSeq,
 		CanRequest: acceptsContextMerge(projection) && supportsContextInvocation(events, manualCompactInvocationPrefix) &&
 			options.Scope.Config.Context.MaxPromptTokens > 0}
+	if options.Selection.selective() {
+		anchor, count, retained, err := selectCompactionPrefix(events, view.PreviousThroughSeq, options.Selection)
+		if err != nil {
+			return ManualCompactionPreview{}, err
+		}
+		view.Selective, view.NewClosedTurns, view.RetainedClosedTurns = true, count, retained
+		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix)
+		if anchor.Seq != 0 {
+			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
+		}
+		return view, nil
+	}
 	end := contextSnapshotBoundary(events, 0)
 	if end == 0 {
 		return view, nil
@@ -72,6 +88,17 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 // RequestManualCompaction 以 CAS 请求下一安全点的前缀压缩；已有同类待办
 // 时返回同一序号，序号是排队回执而非压缩成功。
 func (service Service) RequestManualCompaction(ctx context.Context, options ManualCompactionOptions) (uint64, error) {
+	if options.Selection.selective() {
+		return 0, fmt.Errorf("%w: selective compaction is preview-only", ErrSessionContinuation)
+	}
+
+	anchor := domain.ContextCompactionAnchor{}
+	if options.ConfirmedAnchor != nil {
+		anchor = *options.ConfirmedAnchor
+		if anchor.ThroughSeq == 0 || anchor.ThroughEventHash == "" {
+			return 0, fmt.Errorf("%w: selective compaction requires the previewed sequence and event hash", ErrSessionContinuation)
+		}
+	}
 	_, _, hash, err := readManualCompactionTarget(ctx, options)
 	if err != nil {
 		return 0, err
@@ -94,10 +121,25 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 			options.Scope.Config.Context.MaxPromptTokens <= 0 {
 			return 0, fmt.Errorf("%w: manual compaction requires a supported active main run and prompt budget", ErrSessionContinuation)
 		}
+		if anchor.ThroughSeq != 0 {
+			if !supportsContextInvocation(events, selectiveCompactInvocationPrefix) {
+				return 0, fmt.Errorf("%w: active run does not support selective compaction", ErrSessionContinuation)
+			}
+			if err := verifyCompactionPrefixAnchor(events, projection.ContextCompactedThrough, anchor); err != nil {
+				return 0, err
+			}
+		}
 		if projection.PendingManualCompactionSeq != 0 {
+			if projection.PendingManualCompactionAnchor != anchor {
+				return 0, fmt.Errorf("%w: another compaction request is already queued", ErrSessionContinuation)
+			}
 			return projection.PendingManualCompactionSeq, nil
 		}
-		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextCompactionRequested, Payload: json.RawMessage("{}")}
+		payload, err := json.Marshal(anchor)
+		if err != nil {
+			return 0, err
+		}
+		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextCompactionRequested, Payload: payload}
 		if err := projection.ValidateDraft(draft); err != nil {
 			return 0, fmt.Errorf("%w: %v", ErrSessionContinuation, err)
 		}

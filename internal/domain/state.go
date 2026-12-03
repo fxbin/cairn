@@ -29,38 +29,39 @@ const (
 
 // RunProjection 是由事件序列重放得到的当前运行状态与恢复依据。
 type RunProjection struct {
-	ID                         RunID
-	Task                       string
-	Workspace                  string
-	WorkspaceHash              string
-	ConfigFingerprint          string         `json:"config_fingerprint,omitempty"`
-	Build                      *BuildIdentity `json:"build,omitempty"`
-	SessionID                  string
-	PrevRunID                  RunID
-	ParentRunID                RunID
-	ForkSource                 *SessionForkSource
-	CreatedAt                  time.Time
-	UpdatedAt                  time.Time
-	WorkspaceObservation       string
-	State                      RunState
-	LastSeq                    uint64
-	CurrentTurn                *TurnID
-	LastAssistantMessage       string
-	VerificationSucceeded      bool
-	LastVerificationSeq        uint64
-	LastMutationSeq            uint64
-	LastContextCompactSeq      uint64
-	ContextCompactedThrough    uint64
-	PendingManualCompactionSeq uint64 `json:"pending_manual_compaction_seq,omitempty"`
-	PendingApproval            *PendingApproval
-	PendingOperation           *PendingOperation
-	unfinishedVerification     *TurnID
-	unfinishedVerificationID   string
-	operationFingerprints      map[OperationID]string
-	reconciledFingerprints     map[string]struct{}
-	operations                 map[OperationID]*operationRecord
-	contextMerges              map[string]contextMergeState
-	contextPins                map[string]ContextPinRecord
+	ID                            RunID
+	Task                          string
+	Workspace                     string
+	WorkspaceHash                 string
+	ConfigFingerprint             string         `json:"config_fingerprint,omitempty"`
+	Build                         *BuildIdentity `json:"build,omitempty"`
+	SessionID                     string
+	PrevRunID                     RunID
+	ParentRunID                   RunID
+	ForkSource                    *SessionForkSource
+	CreatedAt                     time.Time
+	UpdatedAt                     time.Time
+	WorkspaceObservation          string
+	State                         RunState
+	LastSeq                       uint64
+	CurrentTurn                   *TurnID
+	LastAssistantMessage          string
+	VerificationSucceeded         bool
+	LastVerificationSeq           uint64
+	LastMutationSeq               uint64
+	LastContextCompactSeq         uint64
+	ContextCompactedThrough       uint64
+	PendingManualCompactionSeq    uint64                  `json:"pending_manual_compaction_seq,omitempty"`
+	PendingManualCompactionAnchor ContextCompactionAnchor `json:"-"`
+	PendingApproval               *PendingApproval
+	PendingOperation              *PendingOperation
+	unfinishedVerification        *TurnID
+	unfinishedVerificationID      string
+	operationFingerprints         map[OperationID]string
+	reconciledFingerprints        map[string]struct{}
+	operations                    map[OperationID]*operationRecord
+	contextMerges                 map[string]contextMergeState
+	contextPins                   map[string]ContextPinRecord
 	// Children 记录父子运行身份与子任务结果投影；不改变父 run 终态。
 	Children map[string]SubagentRecord
 }
@@ -610,7 +611,11 @@ func (projection *RunProjection) Apply(event Event) error {
 			return errors.New("context_compacted summary v1 must not retain full turns")
 		}
 		if payload.RequestSeq != 0 {
-			if payload.RequestSeq > payload.ThroughSeq {
+			anchor := projection.PendingManualCompactionAnchor
+			if anchor.ThroughSeq != 0 && anchor.ThroughSeq != payload.ThroughSeq {
+				return errors.New("selective compaction checkpoint differs from the requested cut")
+			}
+			if anchor.ThroughSeq == 0 && payload.RequestSeq > payload.ThroughSeq {
 				return errors.New("manual compaction checkpoint precedes its request")
 			}
 			if err := projection.finishManualCompaction(payload.RequestSeq, event.Seq); err != nil {

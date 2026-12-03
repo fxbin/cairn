@@ -12,6 +12,7 @@ authorization.go: Authorizer 绑定策略判定、补丁计划与工作区观察
 batch_plan.go: BatchPlan 按只读分类投影工具分组。执行事件仍由 Loop 单写入。
 batch_plan_test.go: 回归 BatchPlan 按只读分类投影工具分组。执行事件仍由 Loop 单写入。
 context.go: Context 压缩消息并写入可恢复摘要。预算与正文投影共用冻结输入。
+context_selective.go: 按确认的闭合边界压缩前缀，与冷恢复共用尾部重建。
 context_pin.go: 在请求边界从活动 Pin 读取有界用户文字；不改变权限、历史或摘要。
 context_budget_test.go: 验证实际请求开销、极小预算与持久正文的压缩边界。
 context_inventory.go: ExplorationInventory 从成功配对回执提取读取范围。摘要不复制源码。
