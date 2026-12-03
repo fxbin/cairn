@@ -9,6 +9,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,7 +88,7 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		return TaskView{}, false, err
 	}
 	if view.WorkflowBinding != nil {
-		if options != nil && (view.WorkflowBinding.AuthorizedRevision != options.Revision ||
+		if options != nil && (view.WorkflowBinding.ReviewedPlanDigest != "" || view.WorkflowBinding.AuthorizedRevision != options.Revision ||
 			view.WorkflowBinding.ReworkAttempts != options.ReworkAttempts) {
 			return view, false, ErrTaskConflict
 		}
@@ -232,7 +234,11 @@ func ensureTaskWorkflowInstance(ctx context.Context, scope TaskScope, current ta
 	if err := validateWorkflowRuntime(definition, scope.Config); err != nil {
 		return err
 	}
-	_, err = createWorkflowInstanceAt(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID))
+	if binding.ReviewedPlanDigest != "" {
+		_, err = createReviewedTaskWorkflowInstance(ctx, scope, current, definition, ref)
+	} else {
+		_, err = createWorkflowInstanceAt(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID))
+	}
 	return err
 }
 
@@ -273,7 +279,7 @@ func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current
 func validateTaskWorkflowBinding(current task.Task) error {
 	binding := current.WorkflowBinding
 	if binding == nil || !WorkflowDefinitionID(binding.WorkflowID).Valid() ||
-		WorkflowDefinitionID(binding.DefinitionID) != taskWorkflowDefinitionID(current.ID) ||
+		!validTaskWorkflowDefinitionIdentity(current.ID, *binding) ||
 		binding.AuthorizedRevision == 0 || binding.AuthorizedRevision >= current.Revision ||
 		binding.Attached && current.Revision-binding.AuthorizedRevision < 2 ||
 		binding.ReworkAttempts < 0 || binding.ReworkAttempts > MaxTaskWorkflowReworkAttempts ||
@@ -284,6 +290,18 @@ func validateTaskWorkflowBinding(current task.Task) error {
 		return fmt.Errorf("%w: invalid task workflow definition reference: %v", ErrStateCorrupt, err)
 	}
 	return nil
+}
+
+// validTaskWorkflowDefinitionIdentity 区分任务私有自动定义和显式审阅定义。
+func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding) bool {
+	definitionID := WorkflowDefinitionID(binding.DefinitionID)
+	if binding.ReviewedPlanDigest == "" {
+		return definitionID == taskWorkflowDefinitionID(id)
+	}
+	encoded, ok := strings.CutPrefix(binding.ReviewedPlanDigest, "sha256:")
+	decoded, err := hex.DecodeString(encoded)
+	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 &&
+		definitionID == taskPlanDefinitionID(id)
 }
 
 // validateTaskWorkflowSnapshot 拒绝跨任务、跨实例、跨定义的绑定及未确认推进。
@@ -301,6 +319,15 @@ func validateTaskWorkflowSnapshot(current task.Task, snapshot *workflow.Snapshot
 
 // validateTaskWorkflowDefinition 将工作流的验收合同和有界返工与任务授权比较。
 func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefinition) error {
+	if current.WorkflowBinding != nil && current.WorkflowBinding.ReviewedPlanDigest != "" {
+		if definition == nil {
+			return fmt.Errorf("%w: missing reviewed plan definition", ErrStateCorrupt)
+		}
+		if err := validateReviewedTaskExecutionDefinition(current, *definition); err != nil {
+			return fmt.Errorf("%w: reviewed plan definition mismatch: %v", ErrStateCorrupt, err)
+		}
+		return nil
+	}
 	acceptance, found, err := current.Definition.Contract()
 	if err != nil {
 		return fmt.Errorf("%w: task workflow acceptance contract: %v", ErrStateCorrupt, err)
