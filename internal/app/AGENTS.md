@@ -16,6 +16,7 @@ hooks_test.go: 真实运行与Workflow入口拒绝非法规则。冻结投影和
 command_home_test.go: 回归受控 HOME 第一次使用时才创建、随关闭回收；释放或目录被删后命令失败关闭，装配本身不创建目录。
 context_merge.go: 复核冻结旁路来源与主会话链。用目标 Journal CAS 提交原文选段。
 context_snapshot.go: 从普通会话安全点生成有界脱敏快照。事件锚点支持历史重读。
+context_range.go: 只读预览中段压缩可复核的两个关闭事件。
 selective_compaction.go: 从关闭轮次选择可复核前缀，保留未选尾部。
 manual_compaction.go: 只读预览主 Run 的历史压缩范围，并向日志安全排队。
 context_recall.go: 有界检索单个运行的脱敏任务与可见答复，不访问长期记忆。
