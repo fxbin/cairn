@@ -543,6 +543,7 @@ Usage:
   cairn session show <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session context <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session context-turns <run-id> [--before-seq <seq>] [--limit <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
+  cairn session compact <run-id> [--preview] [scope flags] [--json]
   cairn session pin <run-id> <text> [scope flags] [--json]
   cairn session pins <run-id> [scope flags] [--json]
   cairn session unpin <run-id> <pin-id> [scope flags] [--json]

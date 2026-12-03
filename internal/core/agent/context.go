@@ -54,7 +54,8 @@ func ProbeContextCompaction(maximumBytes, inventoryBudgetPercent int) Compaction
 // 最近一次实际 Provider 输入计数与上一检查点切点都取自日志，不做 Loop 内存
 // 状态，因此 resume 后立即压缩也能产出正确证据。
 func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain.RunProjection, input RunInput, messages []ports.Message) ([]ports.Message, error) {
-	if !loop.ContextAutoCompact || loop.ContextMaxPromptTokens <= 0 {
+	requestSeq := projection.PendingManualCompactionSeq
+	if (requestSeq == 0 && !loop.ContextAutoCompact) || loop.ContextMaxPromptTokens <= 0 {
 		return messages, nil
 	}
 	pins, err := loop.contextPinMessages(projection)
@@ -62,7 +63,7 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		return nil, err
 	}
 	before := loop.estimatePromptTokens(withContextPins(messages, pins))
-	if before <= loop.contextCompactionThreshold() {
+	if requestSeq == 0 && before <= loop.contextCompactionThreshold() {
 		return messages, nil
 	}
 	// 观察点：即将压缩；仅收集动作，不改变压缩决策。
@@ -102,7 +103,7 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 			}
 			return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 		}
-		return history, nil
+		return history, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
 	maximumSummaryBytes := loop.compactionSummaryLimitWithPins(task, priorContext, pins)
 	if maximumSummaryBytes < 1 {
@@ -115,7 +116,7 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	compacted := loop.contextMessages(task, priorContext, summary)
 	after := loop.estimatePromptTokens(withContextPins(compacted, pins))
 	if after >= before && before <= loop.ContextMaxPromptTokens {
-		return messages, nil
+		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
 	if after > loop.ContextMaxPromptTokens {
 		if len(pins) > 0 {
@@ -124,6 +125,10 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		return nil, fmt.Errorf("context checkpoint requires %d tokens, exceeding configured limit %d", after, loop.ContextMaxPromptTokens)
 	}
 	evidence := compactionEvidenceFromEvents(boundedEvents)
+	trigger := domain.ContextCompactionTriggerPromptEstimate
+	if requestSeq != 0 {
+		trigger = domain.ContextCompactionTriggerManual
+	}
 	payload := domain.ContextCompactedPayload{
 		ThroughSeq:               projection.LastSeq,
 		Summary:                  summary,
@@ -131,7 +136,8 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		EstimatedTokensAfter:     after,
 		Strategy:                 contextCompactionStrategy,
 		SummaryVersion:           domain.ContextSummaryVersion,
-		Trigger:                  domain.ContextCompactionTriggerPromptEstimate,
+		Trigger:                  trigger,
+		RequestSeq:               requestSeq,
 		UnitsSource:              domain.ContextUnitsSourceEstimateBytesDiv2,
 		LastProviderPromptTokens: evidence.lastProviderPromptTokens,
 		CompactedTurnIDs:         evidence.compactedTurnIDs,
@@ -141,6 +147,15 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		return nil, err
 	}
 	return compacted, nil
+}
+
+// skipManualCompaction 记下没有收益的手动请求，不伪造压缩检查点。
+func (loop *Loop) skipManualCompaction(ctx context.Context, projection *domain.RunProjection, input RunInput, requestSeq uint64) error {
+	if requestSeq == 0 {
+		return nil
+	}
+	return loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash,
+		Type: domain.EventContextCompactionSkipped, Payload: mustJSON(domain.ContextCompactionSkip{RequestSeq: requestSeq})})
 }
 
 // compactionEvidence 保存压缩时刻从事件流派生的证据：被替代的 turn 清单与

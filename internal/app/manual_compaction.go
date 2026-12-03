@@ -1,0 +1,136 @@
+// [INPUT]: 已选择主 Run、工作区归属与用户的手动压缩意图。
+// [OUTPUT]: 只读前缀预览或已排队的安全点请求回执。
+// [POS]: App 以目标 Journal CAS 排队，不在当前轮次直接改写上下文。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// 手动压缩命令及其只读预览。
+// Author: fxbin
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/fxbin/cairn/internal/domain"
+	"github.com/fxbin/cairn/internal/ports"
+)
+
+const maxManualCompactionAttempts = 4
+
+// ManualCompactionOptions 将读取和排队作用域绑定到同工作区的主 Run。
+type ManualCompactionOptions struct {
+	Scope SideSessionScope
+	RunID domain.RunID
+}
+
+// ManualCompactionPreview 提供当前轮次范围的保守视图。实际压缩的阈值、
+// 预算和结果仍须在下一安全点由 Core 验证。
+type ManualCompactionPreview struct {
+	RunID              domain.RunID `json:"run_id"`
+	ThroughSeq         uint64       `json:"through_seq"`
+	ThroughEventHash   string       `json:"through_event_hash,omitempty"`
+	PreviousThroughSeq uint64       `json:"previous_through_seq"`
+	NewClosedTurns     int          `json:"new_closed_turns"`
+	ActivePins         int          `json:"active_pins"`
+	PendingRequestSeq  uint64       `json:"pending_request_seq,omitempty"`
+	CanRequest         bool         `json:"can_request"`
+}
+
+// PreviewManualCompaction 只读取截至最新已提交安全点的新轮次，不写日志、不发模型请求。
+func (service Service) PreviewManualCompaction(ctx context.Context, options ManualCompactionOptions) (ManualCompactionPreview, error) {
+	events, projection, _, err := readManualCompactionTarget(ctx, options)
+	if err != nil {
+		return ManualCompactionPreview{}, err
+	}
+	view := ManualCompactionPreview{RunID: options.RunID, PreviousThroughSeq: projection.ContextCompactedThrough,
+		ActivePins: len(projection.ContextPins()), PendingRequestSeq: projection.PendingManualCompactionSeq,
+		CanRequest: acceptsContextMerge(projection) && supportsContextInvocation(events, manualCompactInvocationPrefix) &&
+			options.Scope.Config.Context.MaxPromptTokens > 0}
+	end := contextSnapshotBoundary(events, 0)
+	if end == 0 {
+		return view, nil
+	}
+	anchor := events[end-1]
+	view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
+	for _, event := range events[:end] {
+		if event.Seq <= view.PreviousThroughSeq || event.Type != domain.EventTurnClosed {
+			continue
+		}
+		var closed domain.TurnClosedPayload
+		if err := json.Unmarshal(event.Payload, &closed); err != nil {
+			return ManualCompactionPreview{}, fmt.Errorf("%w: invalid closed turn in compaction preview", ErrStateCorrupt)
+		}
+		if closed.Outcome == "continue" || closed.Outcome == "final" {
+			view.NewClosedTurns++
+		}
+	}
+	return view, nil
+}
+
+// RequestManualCompaction 以 CAS 请求下一安全点的前缀压缩；已有同类待办
+// 时返回同一序号，序号是排队回执而非压缩成功。
+func (service Service) RequestManualCompaction(ctx context.Context, options ManualCompactionOptions) (uint64, error) {
+	_, _, hash, err := readManualCompactionTarget(ctx, options)
+	if err != nil {
+		return 0, err
+	}
+	journal, err := openJournal(options.Scope.StateDir, hash)
+	if err != nil {
+		return 0, err
+	}
+	defer journal.Close()
+	for attempt := 0; attempt < maxManualCompactionAttempts; attempt++ {
+		events, err := journal.Load(ctx, options.RunID)
+		if err != nil {
+			return 0, err
+		}
+		projection, err := contextPinTarget(events, hash)
+		if err != nil {
+			return 0, err
+		}
+		if !acceptsContextMerge(projection) || !supportsContextInvocation(events, manualCompactInvocationPrefix) ||
+			options.Scope.Config.Context.MaxPromptTokens <= 0 {
+			return 0, fmt.Errorf("%w: manual compaction requires a supported active main run and prompt budget", ErrSessionContinuation)
+		}
+		if projection.PendingManualCompactionSeq != 0 {
+			return projection.PendingManualCompactionSeq, nil
+		}
+		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextCompactionRequested, Payload: json.RawMessage("{}")}
+		if err := projection.ValidateDraft(draft); err != nil {
+			return 0, fmt.Errorf("%w: %v", ErrSessionContinuation, err)
+		}
+		event, err := journal.Append(ctx, projection.LastSeq, draft)
+		if errors.Is(err, ports.ErrJournalConflict) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		return event.Seq, nil
+	}
+	return 0, ports.ErrJournalConflict
+}
+
+// readManualCompactionTarget 检查当前工作区及运行链，不为找不到的 Run 创建状态根。
+func readManualCompactionTarget(ctx context.Context, options ManualCompactionOptions) ([]domain.Event, domain.RunProjection, string, error) {
+	if !validContextPinRun(options.RunID) {
+		return nil, domain.RunProjection{}, "", fmt.Errorf("%w: manual compaction requires a main run ID", ErrSessionContinuation)
+	}
+	_, hash, err := workspaceFor(options.Scope.Workspace, options.Scope.Config)
+	if err != nil {
+		return nil, domain.RunProjection{}, "", err
+	}
+	journal, err := openReadOnlyJournalContext(ctx, options.Scope.StateDir, hash)
+	if err != nil {
+		return nil, domain.RunProjection{}, "", err
+	}
+	defer journal.Close()
+	events, err := journal.Load(ctx, options.RunID)
+	if err != nil {
+		return nil, domain.RunProjection{}, "", err
+	}
+	projection, err := contextPinTarget(events, hash)
+	return events, projection, hash, err
+}
