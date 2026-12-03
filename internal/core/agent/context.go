@@ -57,7 +57,11 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	if !loop.ContextAutoCompact || loop.ContextMaxPromptTokens <= 0 {
 		return messages, nil
 	}
-	before := loop.estimatePromptTokens(messages)
+	pins, err := loop.contextPinMessages(projection)
+	if err != nil {
+		return nil, err
+	}
+	before := loop.estimatePromptTokens(withContextPins(messages, pins))
 	if before <= loop.contextCompactionThreshold() {
 		return messages, nil
 	}
@@ -92,18 +96,18 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	// 固定提示超过预留阈值但仍在硬上限内时，没有历史可供压缩，不能添加
 	// 空检查点反而放大请求；真实超限仍失败关闭。
 	if len(history) == historyStart {
-		if loop.estimatePromptTokens(history) > loop.ContextMaxPromptTokens {
+		if loop.estimatePromptTokens(withContextPins(history, pins)) > loop.ContextMaxPromptTokens {
 			return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 		}
 		return history, nil
 	}
-	maximumSummaryBytes := loop.compactionSummaryLimit(task, priorContext)
+	maximumSummaryBytes := loop.compactionSummaryLimitWithPins(task, priorContext, pins)
 	if maximumSummaryBytes < 1 {
 		return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 	}
 	summary := summarizeMessagesWithInventoryBudgetFrom(history, maximumSummaryBytes, loop.contextInventoryBudgetPercent(), historyStart)
 	compacted := loop.contextMessages(task, priorContext, summary)
-	after := loop.estimatePromptTokens(compacted)
+	after := loop.estimatePromptTokens(withContextPins(compacted, pins))
 	if after >= before && before <= loop.ContextMaxPromptTokens {
 		return messages, nil
 	}
@@ -220,9 +224,14 @@ func (loop *Loop) contextMessages(task, priorContext, summary string) []ports.Me
 
 // compactionSummaryLimit 在静态工具定义和固定消息之后，为检查点预留字节空间。
 func (loop *Loop) compactionSummaryLimit(task, priorContext string) int {
+	return loop.compactionSummaryLimitWithPins(task, priorContext, nil)
+}
+
+// compactionSummaryLimitWithPins 为固定文字保留预算，摘要本身不含文字副本。
+func (loop *Loop) compactionSummaryLimitWithPins(task, priorContext string, pins []ports.Message) int {
 	// 非空占位符让估算包含检查点角色和前缀；额外保留该字节作为舍入余量。
 	persistent := loop.contextMessages(task, priorContext, " ")
-	remaining := (loop.ContextMaxPromptTokens - loop.estimatePromptTokens(persistent)) * contextBytesPerEstimatedToken
+	remaining := (loop.ContextMaxPromptTokens - loop.estimatePromptTokens(withContextPins(persistent, pins))) * contextBytesPerEstimatedToken
 	if remaining < 1 {
 		return 0
 	}

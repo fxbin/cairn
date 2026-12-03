@@ -319,6 +319,9 @@ func (console *RunConsole) runCommand(task string) (bool, tea.Cmd) {
 	if !strings.HasPrefix(task, "/") || strings.HasPrefix(task, "/skill:") {
 		return false, nil
 	}
+	if handled, cmd := console.contextPinCommand(task); handled {
+		return true, cmd
+	}
 	if handled, cmd := console.sideCommand(task); handled {
 		return true, cmd
 	}
