@@ -63,6 +63,9 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		return nil, err
 	}
 	before := loop.estimatePromptTokens(withContextPins(messages, pins))
+	if requestSeq != 0 && projection.PendingManualCompactionAnchor.ThroughSeq != 0 {
+		return loop.compactSelectedPrefix(ctx, projection, input, messages, pins, before)
+	}
 	if requestSeq == 0 && before <= loop.contextCompactionThreshold() {
 		return messages, nil
 	}

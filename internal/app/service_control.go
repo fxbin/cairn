@@ -117,7 +117,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 		return RunResult{ID: options.RunID}, err
 	}
 	defer cancelRun()
-	resumeInput := agent.RunInput{RunID: options.RunID, WorkspaceHash: boot.WorkspaceHash, ResumeInvocation: domain.NewID(manualCompactInvocationPrefix), ResumeFromSeq: projection.LastSeq, ResumeObservation: observation}
+	resumeInput := agent.RunInput{RunID: options.RunID, WorkspaceHash: boot.WorkspaceHash, ResumeInvocation: domain.NewID(selectiveCompactInvocationPrefix), ResumeFromSeq: projection.LastSeq, ResumeObservation: observation}
 	boot.Loop.AdoptSteering(options.Steering)
 	result, err := boot.Loop.Resume(runContext, resumeInput, options.Approval)
 	if wallBudgetExpired(runContext) && !runReachedTerminal(boot.Journal, options.RunID) {
@@ -296,7 +296,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 		Invocation           string `json:"invocation"`
 		FromSeq              uint64 `json:"from_seq"`
 		WorkspaceObservation string `json:"workspace_observation"`
-	}{Invocation: domain.NewID(manualCompactInvocationPrefix), FromSeq: projection.LastSeq, WorkspaceObservation: observation})}
+	}{Invocation: domain.NewID(selectiveCompactInvocationPrefix), FromSeq: projection.LastSeq, WorkspaceObservation: observation})}
 	if err := projection.ValidateDraft(resumedDraft); err != nil {
 		return RunResult{ID: options.RunID}, fmt.Errorf("validate run_resumed after sequence %d: %w", projection.LastSeq, err)
 	}

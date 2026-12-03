@@ -21,9 +21,10 @@ const maxManualCompactionAttempts = 4
 
 // ManualCompactionOptions 将读取和排队作用域绑定到同工作区的主 Run。
 type ManualCompactionOptions struct {
-	Selection CompactionPrefixSelection
-	Scope     SideSessionScope
-	RunID     domain.RunID
+	ConfirmedAnchor *domain.ContextCompactionAnchor
+	Selection       CompactionPrefixSelection
+	Scope           SideSessionScope
+	RunID           domain.RunID
 }
 
 // ManualCompactionPreview 提供当前轮次范围的保守视图。实际压缩的阈值、
@@ -56,7 +57,8 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 		if err != nil {
 			return ManualCompactionPreview{}, err
 		}
-		view.Selective, view.CanRequest, view.NewClosedTurns, view.RetainedClosedTurns = true, false, count, retained
+		view.Selective, view.NewClosedTurns, view.RetainedClosedTurns = true, count, retained
+		view.CanRequest = view.CanRequest && anchor.Seq != 0 && supportsContextInvocation(events, selectiveCompactInvocationPrefix)
 		if anchor.Seq != 0 {
 			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
 		}
@@ -90,6 +92,13 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 		return 0, fmt.Errorf("%w: selective compaction is preview-only", ErrSessionContinuation)
 	}
 
+	anchor := domain.ContextCompactionAnchor{}
+	if options.ConfirmedAnchor != nil {
+		anchor = *options.ConfirmedAnchor
+		if anchor.ThroughSeq == 0 || anchor.ThroughEventHash == "" {
+			return 0, fmt.Errorf("%w: selective compaction requires the previewed sequence and event hash", ErrSessionContinuation)
+		}
+	}
 	_, _, hash, err := readManualCompactionTarget(ctx, options)
 	if err != nil {
 		return 0, err
@@ -112,10 +121,25 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 			options.Scope.Config.Context.MaxPromptTokens <= 0 {
 			return 0, fmt.Errorf("%w: manual compaction requires a supported active main run and prompt budget", ErrSessionContinuation)
 		}
+		if anchor.ThroughSeq != 0 {
+			if !supportsContextInvocation(events, selectiveCompactInvocationPrefix) {
+				return 0, fmt.Errorf("%w: active run does not support selective compaction", ErrSessionContinuation)
+			}
+			if err := verifyCompactionPrefixAnchor(events, projection.ContextCompactedThrough, anchor); err != nil {
+				return 0, err
+			}
+		}
 		if projection.PendingManualCompactionSeq != 0 {
+			if projection.PendingManualCompactionAnchor != anchor {
+				return 0, fmt.Errorf("%w: another compaction request is already queued", ErrSessionContinuation)
+			}
 			return projection.PendingManualCompactionSeq, nil
 		}
-		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextCompactionRequested, Payload: json.RawMessage("{}")}
+		payload, err := json.Marshal(anchor)
+		if err != nil {
+			return 0, err
+		}
+		draft := domain.EventDraft{RunID: options.RunID, WorkspaceHash: hash, Type: domain.EventContextCompactionRequested, Payload: payload}
 		if err := projection.ValidateDraft(draft); err != nil {
 			return 0, fmt.Errorf("%w: %v", ErrSessionContinuation, err)
 		}
