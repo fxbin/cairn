@@ -1,8 +1,8 @@
 /**
- * INPUT: 会话态势（ChangeSet、EvidenceView、Timeline、SessionTree、队列计数）与多标签交互回调。
- * OUTPUT: 可拖拽宽度的右侧多标签伴随工作台（启动台、变更审查、项目文件、单文件标签、证据、子智能体与队列）。
- * POS: studio/frontend/src/workbench 右侧主伴随工作台容器，只读消费 desktop 桥接与 Journal 投影。
- *
+ * [INPUT]: 当前主 Run、工作区、运行证据和标签动作。
+ * [OUTPUT]: 伴随工作台的文件、证据、队列和旁路讨论标签。
+ * [POS]: 旁路面板通过独立桌面入口操作旁路；其余面板消费原运行投影。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +23,7 @@ import type {
 } from "../desktop/timeline";
 import ChangesReviewPanel from "./ChangesReviewPanel";
 import FilesPanel from "./FilesPanel";
+import SideDiscussionPanel from "./SideDiscussionPanel";
 import OpenLocationIcon from "./OpenLocationIcon";
 import { QueuePanel } from "./QueuePanel";
 
@@ -36,6 +37,7 @@ export type SidecarTabKind =
   | "file"
   | "evidence"
   | "subagents"
+  | "discussion"
   | "queue";
 
 /**
@@ -69,6 +71,7 @@ interface FlatFileItem {
 
 const SIDECAR_WIDTH_STORAGE_KEY = "cairn.gui.sidecarWidth";
 const DEFAULT_SIDECAR_WIDTH = 500;
+const DEFAULT_DISCUSSION_SIDECAR_WIDTH = 420;
 const DEFAULT_REVIEW_SIDECAR_WIDTH = 840;
 const MIN_SIDECAR_WIDTH = 360;
 const MAX_SIDECAR_WIDTH = 1120;
@@ -145,6 +148,8 @@ export function buildBuiltinSidecarTab(kind: Exclude<SidecarTabKind, "file">): S
       return { id: "evidence", kind: "evidence", title: "验证与证据" };
     case "subagents":
       return { id: "subagents", kind: "subagents", title: "子智能体" };
+    case "discussion":
+      return { id: "discussion", kind: "discussion", title: "旁路讨论" };
     case "queue":
       return { id: "queue", kind: "queue", title: "候选队列" };
   }
@@ -211,6 +216,13 @@ function SidecarKindIcon({ kind }: { kind: SidecarTabKind | "fork" | "terminal" 
           <circle cx="4" cy="12" r="1.6" />
           <circle cx="12" cy="12" r="1.6" />
           <path d="M8 5.1v2.6M8 7.7 4.6 10.5M8 7.7l3.4 2.8" />
+        </svg>
+      );
+    case "discussion":
+      return (
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 3h7a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6l-3 2v-2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+          <path d="M5 6.5h3M13.8 7.5A2 2 0 0 1 15 9.4v2a2 2 0 0 1-2 2h-2l-2 1.4v-1.4" />
         </svg>
       );
     case "fork":
@@ -448,6 +460,7 @@ export interface SidecarWorkbenchProps {
   workspace: string;
   runId: string | null;
   selectedRun?: RunHistoryView;
+  mainRunState?: string;
   runStatusText: string;
   tabs: SidecarTab[];
   activeTabId: string;
@@ -493,6 +506,7 @@ export default function SidecarWorkbench({
   workspace,
   runId,
   selectedRun,
+  mainRunState,
   runStatusText,
   tabs,
   activeTabId,
@@ -618,9 +632,9 @@ export default function SidecarWorkbench({
   const isWideCodeTab =
     activeTab.kind === "changes" || activeTab.kind === "files" || activeTab.kind === "file";
 
-  const effectiveDefaultWidth = isWideCodeTab
-    ? DEFAULT_REVIEW_SIDECAR_WIDTH
-    : DEFAULT_SIDECAR_WIDTH;
+  const effectiveDefaultWidth = activeTab.kind === "discussion"
+    ? DEFAULT_DISCUSSION_SIDECAR_WIDTH
+    : isWideCodeTab ? DEFAULT_REVIEW_SIDECAR_WIDTH : DEFAULT_SIDECAR_WIDTH;
 
   const resolvedWidth = customWidth ?? effectiveDefaultWidth;
 
@@ -1154,6 +1168,10 @@ export default function SidecarWorkbench({
       )}
 
       {/* 标签页四：候选队列 */}
+      {activeTab.kind === "discussion" && (
+        <SideDiscussionPanel key={workspace} workspace={workspace} targetRunId={runId} targetState={mainRunState} />
+      )}
+
       {activeTab.kind === "queue" && (
         <QueuePanel
           workspace={workspace}

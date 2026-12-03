@@ -32,6 +32,11 @@ import type {
   ResolveRequest,
   ResumeRequest,
   RunDetail,
+  SideDiscussionRequest,
+  SideDiscussionJob,
+  SideDiscussionRun,
+  SideDiscussionMergePreview,
+  SideDiscussionMergeStatus,
   RunHistoryView,
   SessionTreeView,
   StartRunAck,
@@ -68,6 +73,15 @@ interface DesktopBindings {
   RenameSession(sessionID: string, title: string): Promise<OKResult>;
   SetSessionFlags(sessionID: string, pinned: boolean, archived: boolean): Promise<OKResult>;
   InspectRun(request: InspectRequest): Promise<RunDetail>;
+  ListSideDiscussions(request: SideDiscussionRequest): Promise<string[]>;
+  SideDiscussionHistory(request: SideDiscussionRequest): Promise<RunHistoryView[]>;
+  InspectSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionRun>;
+  StartSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionJob>;
+  SideDiscussionJobStatus(request: SideDiscussionRequest): Promise<SideDiscussionJob>;
+  CancelSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionJob>;
+  PreviewSideDiscussionMerge(request: SideDiscussionRequest): Promise<SideDiscussionMergePreview>;
+  MergeSideDiscussion(request: SideDiscussionRequest): Promise<SideDiscussionMergeStatus>;
+  SideDiscussionMergeReceipt(request: SideDiscussionRequest): Promise<SideDiscussionMergeStatus>;
   Evidence(request: InspectRequest): Promise<EvidenceView>;
   EvidenceFor(request: InspectRequest): Promise<unknown>;
   StartRun(request: StartRunRequest): Promise<StartRunAck>;

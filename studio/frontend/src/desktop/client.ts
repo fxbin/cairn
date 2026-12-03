@@ -33,6 +33,11 @@ import type {
   ResolveRequest,
   ResumeRequest,
   RunDetail,
+  SideDiscussionRequest,
+  SideDiscussionJob,
+  SideDiscussionRun,
+  SideDiscussionMergePreview,
+  SideDiscussionMergeStatus,
   RunHistoryView,
   SessionTreeView,
   StartRunAck,
@@ -91,6 +96,24 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const desktop = {
+  listSideDiscussions: (request: SideDiscussionRequest): Promise<string[]> =>
+    call(() => DesktopAPI.ListSideDiscussions(request)),
+  sideDiscussionHistory: (request: SideDiscussionRequest): Promise<RunHistoryView[]> =>
+    call(() => DesktopAPI.SideDiscussionHistory(request)),
+  inspectSideDiscussion: (request: SideDiscussionRequest): Promise<SideDiscussionRun> =>
+    call(() => DesktopAPI.InspectSideDiscussion(request)),
+  startSideDiscussion: (request: SideDiscussionRequest): Promise<SideDiscussionJob> =>
+    call(() => DesktopAPI.StartSideDiscussion(request)),
+  sideDiscussionJobStatus: (request: SideDiscussionRequest): Promise<SideDiscussionJob> =>
+    call(() => DesktopAPI.SideDiscussionJobStatus(request)),
+  cancelSideDiscussion: (request: SideDiscussionRequest): Promise<SideDiscussionJob> =>
+    call(() => DesktopAPI.CancelSideDiscussion(request)),
+  previewSideDiscussionMerge: (request: SideDiscussionRequest): Promise<SideDiscussionMergePreview> =>
+    call(() => DesktopAPI.PreviewSideDiscussionMerge(request)),
+  mergeSideDiscussion: (request: SideDiscussionRequest): Promise<SideDiscussionMergeStatus> =>
+    call(() => DesktopAPI.MergeSideDiscussion(request)),
+  sideDiscussionMergeReceipt: (request: SideDiscussionRequest): Promise<SideDiscussionMergeStatus> =>
+    call(() => DesktopAPI.SideDiscussionMergeReceipt(request)),
   listTasks: (request: TaskListRequest): Promise<TaskListPage> =>
     call(() => DesktopAPI.ListTasks(request)),
   getTask: (request: TaskContextReadRequest): Promise<TaskDetail> =>

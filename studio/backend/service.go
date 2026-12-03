@@ -1,5 +1,5 @@
 // [INPUT]: 依赖桌面 API 用例和受限绑定 DTO。
-// [OUTPUT]: 为 Wails 注册持久任务、工作流和基础工具门面。
+// [OUTPUT]: 为 Wails 注册旁路讨论、持久任务、工作流和基础工具门面。
 // [POS]: 前端调用统一经过 API。内部控制器未绑定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -17,7 +17,8 @@ import (
 // Service 是注册到 Wails 的前端门面：只暴露 UI 需要的用例方法。
 // 事件出口注入、生命周期等桌面控制留在 API，不进入 bindings。
 type Service struct {
-	api *API
+	api             *API
+	sideDiscussions sideDiscussionJobs
 }
 
 // NewService 创建前端门面。
