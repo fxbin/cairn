@@ -356,6 +356,16 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		}{Turn: turn + 1})}); err != nil {
 			return Result{}, err
 		}
+		// TurnOpened 的 CAS 划定本次请求可见的固定文字，后续追加留到下一轮。
+		pins, pinErr := loop.contextPinMessages(&projection)
+		if pinErr != nil {
+			return loop.persistRunFailure(ctx, &projection, input, &turnID, runFailurePayload{Error: pinErr.Error(), ErrorClass: "context_pin_invalid"}, pinErr)
+		}
+		requestMessages := withContextPins(messages, pins)
+		if len(pins) > 0 && loop.ContextMaxPromptTokens > 0 && loop.estimatePromptTokens(requestMessages) > loop.ContextMaxPromptTokens {
+			pinErr = fmt.Errorf("active context pins exceed the configured prompt budget of %d tokens", loop.ContextMaxPromptTokens)
+			return loop.persistRunFailure(ctx, &projection, input, &turnID, runFailurePayload{Error: pinErr.Error(), ErrorClass: "context_pin_budget"}, pinErr)
+		}
 		loop.dispatchLifecycleHooks(HookEventTurnStart, "")
 		if ctx.Err() != nil {
 			return loop.persistCancellation(ctx, &projection, input, &turnID)
@@ -368,7 +378,7 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		if err := loop.append(ctx, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventModelRequestStarted, TurnID: &turnID, AttemptID: &attemptID, Payload: mustJSON(modelRequestPayload{Provider: providerKind, Model: loop.Model})}); err != nil {
 			return Result{}, err
 		}
-		response, err := loop.callModel(ctx, messages)
+		response, err := loop.callModel(ctx, requestMessages)
 		if err != nil {
 			if ctx.Err() != nil {
 				return loop.persistCancellation(ctx, &projection, input, &turnID)
@@ -427,7 +437,7 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		usageEstimated := false
 		if response.Usage == nil {
 			usageEstimated = true
-			response.Usage = &ports.Usage{PromptTokens: loop.estimatePromptTokens(messages), CompletionTokens: estimateResponseTokens(response)}
+			response.Usage = &ports.Usage{PromptTokens: loop.estimatePromptTokens(requestMessages), CompletionTokens: estimateResponseTokens(response)}
 			response.Usage.TotalTokens = response.Usage.PromptTokens + response.Usage.CompletionTokens
 		}
 		// 连续性块（thinking 签名等）写入受保护制品，事件只带引用；正文不进普通事件。

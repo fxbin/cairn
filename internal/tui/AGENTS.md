@@ -84,4 +84,6 @@ go test ./internal/tui/...
 go build ./cmd/cairn
 ```
 
+slash_context_pin.go: 用户显式固定、列出和撤销主 Run 约束；不改审批。
+
 [PROTOCOL]: Update this header on change, then check AGENTS.md

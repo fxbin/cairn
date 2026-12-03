@@ -112,7 +112,7 @@ func (service Service) appendContextPin(ctx context.Context, options ContextPinO
 		if err != nil {
 			return domain.ContextPinRecord{}, err
 		}
-		if !acceptsContextMerge(projection) || !contextMergeInvocation(events) {
+		if !acceptsContextMerge(projection) || !supportsContextInvocation(events, contextPinInvocationPrefix) {
 			return domain.ContextPinRecord{}, fmt.Errorf("%w: context pin requires an active main run", ErrSessionContinuation)
 		}
 		pins := projection.ContextPins()
