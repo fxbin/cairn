@@ -84,6 +84,7 @@ go test ./internal/tui/...
 go build ./cmd/cairn
 ```
 
+slash_context_inspect.go: 只读展示历史输入用量和检查点，不发送消息给模型。
 slash_context_recall.go: 只读检索当前 Run 的可见历史，不自动注入上下文。
 slash_manual_compaction.go: 手动压缩与只读预览，不改审批。
 slash_context_pin.go: 用户显式固定、列出和撤销主 Run 约束；不改审批。
