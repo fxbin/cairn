@@ -1,3 +1,8 @@
+// [INPUT]: 依赖 Run Journal、补丁前态制品和脚本化执行。
+// [OUTPUT]: 提供工作区回退计划及其审批、续跑入口。
+// [POS]: 只识别回退计划。手工任务验收制品由运行恢复用例读取。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // rewind.go 提供工作区回退用例：从会话链各 run 的已生效补丁事件逆序推导反
 // 放计划，在新 run 中以脚本化工具计划逐项走完整审批链执行。执行前会全量预
 // 校验；执行阶段逐操作持久化，每个单文件操作原子，逻辑补丁及整批均非原子。
@@ -421,7 +426,7 @@ func rewindPlanOfRun(ctx context.Context, journal *sqlite.Journal, artifacts *ar
 	if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
 		return rewindPlanArtifact{}, false, err
 	}
-	if payload.TaskRef == nil {
+	if payload.TaskRef == nil || payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
 		return rewindPlanArtifact{}, false, nil
 	}
 	content, err := artifacts.Open(*payload.TaskRef)

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖 Core 脚本化执行、固定命令合同与内容寻址制品。
  * [OUTPUT]: 提供冻结脚本与验证 Run 的启动、识别和续跑。
- * [POS]: 应用桥接。沿用 Run 的审批、预算与独立验证。
+ * [POS]: 识别工作流脚本制品。手工任务验收制品由普通 Run 恢复用例读取。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 // Package app 连接工作流能力与既有运行入口。
@@ -251,7 +251,7 @@ func workflowScriptCallsOfRun(first domain.Event, boot *Boot, checkSubject bool)
 	if err := json.Unmarshal(first.Payload, &payload); err != nil {
 		return nil, false, fmt.Errorf("%w: decode run task reference: %w", ErrStateCorrupt, err)
 	}
-	if payload.TaskRef == nil {
+	if payload.TaskRef == nil || payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
 		return nil, false, nil
 	}
 	tagged := payload.TaskRef.MediaType == workflowScriptPlanMediaType

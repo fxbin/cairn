@@ -1,6 +1,6 @@
 // [INPUT]: 依赖运行输入、冻结配置与Boot。
 // [OUTPUT]: 提供新运行、前情与Journal驱动结果。
-// [POS]: 普通运行与脚本步骤共用装配和创建锁。应用能力在锁内绑定创建事件。
+// [POS]: 普通运行与脚本步骤共用创建锁。在创建事件绑定分配和验收制品。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package app 装配面向 CLI 的 Cairn 运行、恢复与诊断用例。
@@ -375,6 +375,12 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		reference, err := storeWorkflowRunLink(boot, *options.workflowLink)
 		if err != nil {
 			return RunResult{}, err
+		}
+		taskRef = &reference
+	} else if boot.Loop.Acceptance != nil {
+		reference, err := storeAssignedAcceptance(boot.Artifacts, *boot.Loop.Acceptance)
+		if err != nil {
+			return RunResult{}, fmt.Errorf("freeze assigned task acceptance: %w", err)
 		}
 		taskRef = &reference
 	}
