@@ -1,0 +1,106 @@
+// [INPUT]: 同一工作区的主 Run 和已校验的 Journal。
+// [OUTPUT]: 有来源的用量、检查点与固定内容数量，不包含消息正文。
+// [POS]: 只读证据投影；不承诺现在的请求大小或 Provider 未回报的数据。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// 上下文用量和压缩证据检查。
+// Author: fxbin
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/fxbin/cairn/internal/domain"
+)
+
+// ContextInspectionSource 为观察绑定日志位置，不暴露原始载荷。
+type ContextInspectionSource struct {
+	Seq  uint64 `json:"seq"`
+	Hash string `json:"event_hash"`
+}
+
+// ContextPromptMeasurement 是已完成的一次请求输入计数，不是下一次请求预测。
+type ContextPromptMeasurement struct {
+	ContextInspectionSource
+	Tokens int64 `json:"tokens"`
+}
+
+// ContextCheckpointInspection 分开记录前缀与区间检查点的覆盖范围及估算对照。
+type ContextCheckpointInspection struct {
+	ContextInspectionSource
+	FirstSeq        uint64 `json:"first_seq"`
+	LastSeq         uint64 `json:"last_seq"`
+	EstimatedBefore int    `json:"estimated_before"`
+	EstimatedAfter  int    `json:"estimated_after"`
+	UnitsSource     string `json:"units_source,omitempty"`
+}
+
+// ContextInspection 区分 Provider 回报、运行时估算和未观测的数据。
+type ContextInspection struct {
+	RunID                domain.RunID                 `json:"run_id"`
+	ObservedAt           ContextInspectionSource      `json:"observed_at"`
+	LastProvider         *ContextPromptMeasurement    `json:"last_provider,omitempty"`
+	LastEstimated        *ContextPromptMeasurement    `json:"last_estimated,omitempty"`
+	Prefix               *ContextCheckpointInspection `json:"prefix,omitempty"`
+	Range                *ContextCheckpointInspection `json:"range,omitempty"`
+	ActivePins           int                          `json:"active_pins"`
+	PendingCompactionSeq uint64                       `json:"pending_compaction_seq,omitempty"`
+}
+
+// InspectContext 不装配 Provider，仅汇总工作区现有的可核验上下文事实。
+func (service Service) InspectContext(ctx context.Context, options ManualCompactionOptions) (ContextInspection, error) {
+	events, projection, _, err := readManualCompactionTarget(ctx, options)
+	if err != nil {
+		return ContextInspection{}, err
+	}
+	view := ContextInspection{RunID: projection.ID, ObservedAt: contextInspectionSource(events[len(events)-1]),
+		ActivePins: len(projection.ContextPins()), PendingCompactionSeq: projection.PendingManualCompactionSeq}
+	for _, event := range events {
+		if err := ctx.Err(); err != nil {
+			return ContextInspection{}, err
+		}
+		switch event.Type {
+		case domain.EventModelResponseFinished:
+			var p struct {
+				Usage *struct {
+					Prompt *int64 `json:"prompt_tokens"`
+				} `json:"usage"`
+				Estimated bool `json:"usage_estimated"`
+			}
+			if err := json.Unmarshal(event.Payload, &p); err != nil {
+				return ContextInspection{}, fmt.Errorf("%w: invalid context usage at event %d", ErrStateCorrupt, event.Seq)
+			}
+			if p.Usage == nil || p.Usage.Prompt == nil {
+				continue
+			}
+			m := &ContextPromptMeasurement{ContextInspectionSource: contextInspectionSource(event), Tokens: *p.Usage.Prompt}
+			if p.Estimated {
+				view.LastEstimated = m
+			} else {
+				view.LastProvider = m
+			}
+		case domain.EventContextCompacted:
+			var p domain.ContextCompactedPayload
+			if err := json.Unmarshal(event.Payload, &p); err != nil {
+				return ContextInspection{}, fmt.Errorf("%w: invalid prefix checkpoint at event %d", ErrStateCorrupt, event.Seq)
+			}
+			view.Prefix = &ContextCheckpointInspection{ContextInspectionSource: contextInspectionSource(event), FirstSeq: 1, LastSeq: p.ThroughSeq,
+				EstimatedBefore: p.EstimatedTokensBefore, EstimatedAfter: p.EstimatedTokensAfter, UnitsSource: p.UnitsSource}
+		case domain.EventContextRangeCompacted:
+			p, err := domain.DecodeContextRangeCompacted(event.Payload)
+			if err != nil {
+				return ContextInspection{}, fmt.Errorf("%w: invalid range checkpoint at event %d", ErrStateCorrupt, event.Seq)
+			}
+			view.Range = &ContextCheckpointInspection{ContextInspectionSource: contextInspectionSource(event), FirstSeq: p.StartSeq, LastSeq: p.Range.Last.CloseSeq,
+				EstimatedBefore: p.Before, EstimatedAfter: p.After, UnitsSource: domain.ContextUnitsSourceEstimateBytesDiv2}
+		}
+	}
+	return view, nil
+}
+
+// contextInspectionSource 投影统一的序号和事件哈希。
+func contextInspectionSource(event domain.Event) ContextInspectionSource {
+	return ContextInspectionSource{Seq: event.Seq, Hash: "sha256:" + event.EventHash}
+}
