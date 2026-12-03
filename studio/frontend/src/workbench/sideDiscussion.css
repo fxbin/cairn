@@ -1,0 +1,113 @@
+/*
+ * [INPUT]: 伴随工作台现有标题、面板和按钮样式。
+ * [OUTPUT]: 旁路对话、原文选段和回执的布局。
+ * [POS]: 只作用于旁路标签。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ * Author: fxbin
+ */
+.wb-side-discussion {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 16px;
+}
+
+.wb-side-discussion-heading,
+.wb-side-discussion-status,
+.wb-side-discussion-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-side-discussion h2,
+.wb-side-discussion h3,
+.wb-side-discussion p {
+  margin: 0;
+}
+
+.wb-side-discussion h2 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+.wb-side-discussion h3 {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wb-side-discussion p,
+.wb-side-discussion label {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.wb-side-discussion code {
+  overflow-wrap: anywhere;
+}
+
+.wb-side-discussion label,
+.wb-side-discussion-selectors,
+.wb-side-discussion-question,
+.wb-side-discussion-answer,
+.wb-side-discussion-merge {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.wb-side-discussion textarea,
+.wb-side-discussion select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+.wb-side-discussion textarea {
+  resize: vertical;
+}
+
+.wb-side-discussion-answer,
+.wb-side-discussion-merge {
+  border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+  border-radius: 9px;
+  padding: 12px;
+}
+
+.wb-side-discussion-text,
+.wb-side-discussion-excerpts blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-size: 13px;
+}
+
+.wb-side-discussion-excerpts {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.wb-side-discussion-excerpts li + li {
+  margin-top: 8px;
+}
+
+.wb-side-discussion-excerpts blockquote {
+  margin: 0 0 4px;
+}
+
+.wb-side-discussion-error {
+  color: var(--wb-danger, #b54739);
+  overflow-wrap: anywhere;
+}
