@@ -409,7 +409,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	}
 	second, err := boot.Journal.Append(ctx, 1, domain.EventDraft{RunID: runID, WorkspaceHash: boot.WorkspaceHash, Type: domain.EventRunStarted, Payload: contract.MustEncodeRedactedJSON(struct {
 		Invocation string `json:"invocation"`
-	}{Invocation: domain.NewID(contextPinInvocationPrefix)})})
+	}{Invocation: domain.NewID(manualCompactInvocationPrefix)})})
 	if err != nil {
 		return RunResult{}, err
 	}
