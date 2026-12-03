@@ -8,11 +8,13 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/domain"
+	"github.com/fxbin/cairn/internal/ports"
 )
 
 const contextRangeSummaryPrefix = "[所选历史区间摘要；仅供参考]\n"
@@ -98,3 +100,87 @@ func (overlay contextRangeOverlay) replaces(event domain.Event) bool {
 		return false
 	}
 }
+
+// compactSelectedRange 只在安全点提交有净收益的候选，保留显式 Pin 预算。
+func (loop *Loop) compactSelectedRange(ctx context.Context, projection *domain.RunProjection, input RunInput, current []ports.Message) ([]ports.Message, error) {
+	request := projection.PendingManualCompactionSeq
+	selection := projection.PendingContextCompactionRange
+	if projection.CurrentTurn != nil || projection.PendingApproval != nil || projection.PendingOperation != nil {
+		return nil, errors.New("range compaction requires a closed turn without pending work")
+	}
+	for attempt := 0; attempt < maxContextRangeAppendAttempts; attempt++ {
+		loaded, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
+		if err != nil {
+			return nil, err
+		}
+		events := make([]domain.Event, 0, len(loaded))
+		for _, event := range loaded {
+			if event.Seq > projection.LastSeq {
+				break
+			}
+			events = append(events, event)
+		}
+		checkpoint, through := latestContextCheckpoint(events)
+		span, err := domain.ResolveContextCompactionRange(events, through, selection)
+		if err != nil || validateContextRangeMessages(events, span) != nil {
+			return current, loop.skipManualCompaction(ctx, projection, input, request)
+		}
+		pins, err := loop.contextPinMessages(projection)
+		if err != nil {
+			return nil, err
+		}
+		overlay := contextRangeOverlay{span: span, summary: " "}
+		source := make([]domain.Event, 0)
+		for _, event := range events {
+			if event.Type == domain.EventRunCreated || overlay.replaces(event) {
+				source = append(source, event)
+			}
+		}
+		selected, err := loop.rebuildMessagesWithRange(source, input.Task, true, "", 0, contextRangeOverlay{})
+		if err != nil {
+			return nil, err
+		}
+		placeholder, err := loop.rebuildMessagesWithRange(events, input.Task, false, checkpoint, through, overlay)
+		if err != nil {
+			return nil, err
+		}
+		budget := (loop.ContextMaxPromptTokens - loop.estimatePromptTokens(withContextPins(placeholder, pins))) * contextBytesPerEstimatedToken
+		budget = min(budget, domain.MaxContextRangeSummaryBytes)
+		if loop.ContextMaxSummaryBytes > 0 {
+			budget = min(budget, loop.ContextMaxSummaryBytes)
+		}
+		overlay.summary = summarizeMessagesWithInventoryBudgetFrom(selected, budget, loop.contextInventoryBudgetPercent(),
+			len(loop.contextMessages(input.Task, loop.PriorContext, "")))
+		if overlay.summary == "" {
+			return current, loop.skipManualCompaction(ctx, projection, input, request)
+		}
+		next, err := loop.rebuildMessagesWithRange(events, input.Task, false, checkpoint, through, overlay)
+		if err != nil {
+			return nil, err
+		}
+		original, err := loop.rebuildMessagesWithRange(events, input.Task, false, checkpoint, through, contextRangeOverlay{})
+		if err != nil {
+			return nil, err
+		}
+		before, after := loop.estimatePromptTokens(withContextPins(original, pins)), loop.estimatePromptTokens(withContextPins(next, pins))
+		if after >= before || after > loop.ContextMaxPromptTokens {
+			return current, loop.skipManualCompaction(ctx, projection, input, request)
+		}
+
+		payload := domain.ContextRangeCompactedPayload{
+			RequestSeq: request, Range: selection, StartSeq: span.StartSeq, Summary: overlay.summary, Before: before, After: after,
+		}
+		err = loop.appendOnce(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash,
+			Type: domain.EventContextRangeCompacted, Payload: mustJSON(payload)})
+		if !errors.Is(err, ports.ErrJournalConflict) {
+			return next, err
+		}
+		if err := loop.resyncProjection(ctx, projection); err != nil {
+			return nil, err
+		}
+	}
+	return nil, ports.ErrJournalConflict
+}
+
+// maxContextRangeAppendAttempts 限制与并发 Pin/补充输入事件竞争时的预算重算。
+const maxContextRangeAppendAttempts = 3

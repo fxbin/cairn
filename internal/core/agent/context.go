@@ -58,6 +58,15 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	if (requestSeq == 0 && !loop.ContextAutoCompact) || loop.ContextMaxPromptTokens <= 0 {
 		return messages, nil
 	}
+	if requestSeq != 0 && projection.PendingContextCompactionRange.First.CloseSeq != 0 {
+		return loop.compactSelectedRange(ctx, projection, input, messages)
+	}
+	if projection.ContextRangeStart != 0 {
+		cut := projection.PendingManualCompactionAnchor.ThroughSeq
+		if requestSeq == 0 || cut == 0 || cut >= projection.ContextRangeStart {
+			return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
+		}
+	}
 	pins, err := loop.contextPinMessages(projection)
 	if err != nil {
 		return nil, err

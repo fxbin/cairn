@@ -76,15 +76,20 @@ func (loop *Loop) rebuildMessagesFromEvents(events []domain.Event, fallbackTask 
 
 // rebuildMessagesWithCheckpoint 使用显式检查点投影尾部，供候选预算评估及冷恢复共用。
 func (loop *Loop) rebuildMessagesWithCheckpoint(events []domain.Event, fallbackTask string, includeTextOnlyResponses bool, checkpoint string, throughSeq uint64) ([]ports.Message, error) {
+	overlay, err := resolveContextRangeOverlay(events, throughSeq)
+	if err != nil {
+		return nil, fmt.Errorf("replay context range: %w", err)
+	}
+	return loop.rebuildMessagesWithRange(events, fallbackTask, includeTextOnlyResponses, checkpoint, throughSeq, overlay)
+}
+
+// rebuildMessagesWithRange 让预写候选与持久化回放共享完全相同的消息投影。
+func (loop *Loop) rebuildMessagesWithRange(events []domain.Event, fallbackTask string, includeTextOnlyResponses bool, checkpoint string, throughSeq uint64, overlay contextRangeOverlay) ([]ports.Message, error) {
 	if err := loop.restoreProjectInstructions(events); err != nil {
 		return nil, err
 	}
 	if _, err := loop.refreshContextProviders(); err != nil {
 		return nil, err
-	}
-	overlay, err := resolveContextRangeOverlay(events, throughSeq)
-	if err != nil {
-		return nil, fmt.Errorf("replay context range: %w", err)
 	}
 	task := fallbackTask
 	priorContext := loop.PriorContext
