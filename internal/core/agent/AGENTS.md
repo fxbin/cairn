@@ -88,3 +88,5 @@ verification_summary_test.go: 回归 VerificationFeedback 生成有界失败摘�
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 context_range.go: 重放区间摘要，保留未选消息及用户和验证事实。
+
+context_schedule.go: 安全点按已选范围、历史覆盖和配置确定压缩候选。
