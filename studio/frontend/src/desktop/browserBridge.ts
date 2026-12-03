@@ -449,6 +449,9 @@ export function createBrowserBridge() {
       record("RecallContext", []);
       throw new Error("演示环境没有可核验的历史记录");
     },
+    ListContextPins: async () => { throw new Error("演示环境没有真实 Pin"); },
+    AddContextPin: async () => { throw new Error("演示环境不写入 Pin"); },
+    RemoveContextPin: async () => { throw new Error("演示环境不撤销 Pin"); },
     InspectContext: async (request: { run_id: string }) => {
       record("InspectContext", [request]);
       throw new Error("演示环境没有可核验的上下文用量");
