@@ -18,6 +18,7 @@ context_merge.go: 复核冻结旁路来源与主会话链。用目标 Journal CA
 context_snapshot.go: 从普通会话安全点生成有界脱敏快照。事件锚点支持历史重读。
 selective_compaction.go: 从关闭轮次选择可复核前缀，保留未选尾部。
 manual_compaction.go: 只读预览主 Run 的历史压缩范围，并向日志安全排队。
+context_recall.go: 有界检索单个运行的脱敏任务与可见答复，不访问长期记忆。
 context_pin.go: 通过目标 Journal CAS 固定与撤销有界正文；目录只读投影。
 context_turns.go: 从运行日志列出关闭的模型轮次与来源锚点，不读取对话正文。
 side_session.go: 旁路从快照启动。每个旁路使用独立日志、制品与运行锁。
