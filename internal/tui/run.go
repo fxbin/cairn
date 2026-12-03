@@ -293,6 +293,10 @@ func (console RunConsole) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if message, ok := msg.(tea.KeyMsg); ok {
 		return console.updateKey(message)
 	}
+	if inspectResult, ok := msg.(contextInspectResult); ok {
+		console.showContextInspectResult(inspectResult)
+		return console, nil
+	}
 	if recallResult, ok := msg.(contextRecallResult); ok {
 		console.showContextRecallResult(recallResult)
 		return console, nil
@@ -609,6 +613,9 @@ func (console RunConsole) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 			console.queueField.Reset()
 			if text == "" {
 				return console, nil
+			}
+			if handled, cmd := console.contextInspectCommand(text); handled {
+				return console, cmd
 			}
 			if handled, cmd := console.contextRecallCommand(text); handled {
 				return console, cmd
