@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖标准时间与显式运行能力标记。
- * [OUTPUT]: 提供Scheduler、触发配置与内存记录。
+ * [OUTPUT]: 提供 Scheduler、触发配置、只读判断与内存记录。
  * [POS]: 能力的未接线调度合同；不启动 Run 或宿主 cron。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -131,6 +131,67 @@ func (scheduler *Scheduler) Resume(id string) error {
 	return nil
 }
 
+// SchedulePreview 是给定观察时刻的假设性决定；不会预留并发槽，也不代表授权或已经触发。
+type SchedulePreview struct {
+	ScheduleID string    `json:"schedule_id"`
+	ObservedAt time.Time `json:"observed_at"`
+	DueAt      time.Time `json:"due_at"`
+	Decision   string    `json:"decision"`
+	Reason     string    `json:"reason,omitempty"`
+	CatchUp    bool      `json:"catch_up"`
+}
+
+// Preview 用显式时刻预演一次已注册调度，不改变时间、状态、并发或记录。
+func (scheduler *Scheduler) Preview(id string, at time.Time) (SchedulePreview, error) {
+	if at.IsZero() {
+		return SchedulePreview{}, fmt.Errorf("preview time is required")
+	}
+	spec, found := scheduler.specs[id]
+	if !found {
+		return SchedulePreview{}, fmt.Errorf("schedule %q not found", id)
+	}
+	return evaluateSchedule(*spec, scheduler.running[id], at), nil
+}
+
+// evaluateSchedule 统一预览与 Tick 的规则，避免展示可触发而 Tick 判定跳过。
+func evaluateSchedule(spec ScheduleSpec, running int, at time.Time) SchedulePreview {
+	view := SchedulePreview{ScheduleID: spec.ID, ObservedAt: at.UTC(), DueAt: spec.NextAt.UTC(), Decision: "waiting"}
+	switch spec.State {
+	case TriggerPaused:
+		view.Decision = "paused"
+		return view
+	case TriggerBlocked:
+		view.Decision, view.Reason = "blocked", "runtime unavailable"
+		return view
+	}
+	if at.Before(spec.NextAt) {
+		return view
+	}
+	if at.Sub(spec.NextAt) > spec.Interval {
+		switch spec.Miss {
+		case MissSkip:
+			view.Decision, view.Reason = "missed", "skipped by policy"
+			return view
+		case MissFail:
+			view.Decision, view.Reason = "missed", "marked failed"
+			return view
+		case MissRunOnce:
+			view.CatchUp = true
+		}
+	}
+	switch {
+	case running > 0 && spec.MaxConcurrent == 0:
+		view.Decision, view.Reason = "skipped", "previous run still active"
+	case spec.MaxConcurrent > 0 && running >= spec.MaxConcurrent:
+		view.Decision, view.Reason = "skipped", "concurrency limit"
+	case strings.TrimSpace(spec.OwnerRun) == "":
+		view.Decision, view.Reason = "skipped", "no authorized owner run"
+	default:
+		view.Decision = "eligible"
+	}
+	return view
+}
+
 // NextAt 返回下次触发时刻。
 func (scheduler *Scheduler) NextAt(id string) (time.Time, error) {
 	spec, found := scheduler.specs[id]
@@ -147,53 +208,36 @@ func (scheduler *Scheduler) Tick(now time.Time) []string {
 	}
 	fired := make([]string, 0, 2)
 	for id, spec := range scheduler.specs {
-		if spec.State == TriggerPaused {
+		view := evaluateSchedule(*spec, scheduler.running[id], now)
+		switch view.Decision {
+		case "paused", "waiting":
 			continue
-		}
-		if spec.State == TriggerBlocked {
+		case "blocked":
 			if now.After(spec.NextAt) {
-				scheduler.record(id, "blocked", "runtime unavailable")
+				scheduler.record(id, "blocked", view.Reason)
 				spec.NextAt = now.Add(spec.Interval)
 			}
 			continue
-		}
-		if now.Before(spec.NextAt) {
-			continue
-		}
-		// 休眠/错过：now 远超 NextAt 时按 MissPolicy 处理
-		missed := now.Sub(spec.NextAt) > spec.Interval
-		if missed {
-			switch spec.Miss {
-			case MissSkip:
-				scheduler.record(id, "missed", "skipped by policy")
-				spec.NextAt = now.Add(spec.Interval)
-				continue
-			case MissFail:
-				scheduler.record(id, "missed", "marked failed")
+		case "missed":
+			scheduler.record(id, "missed", view.Reason)
+			if spec.Miss == MissFail {
 				spec.State = TriggerPaused
-				continue
-			case MissRunOnce:
-				scheduler.record(id, "missed", "catch-up once")
+			} else {
+				spec.NextAt = now.Add(spec.Interval)
 			}
-		}
-		if scheduler.running[id] > 0 && spec.MaxConcurrent == 0 {
-			scheduler.record(id, "skipped", "previous run still active")
-			spec.NextAt = now.Add(spec.Interval)
 			continue
 		}
-		if spec.MaxConcurrent > 0 && scheduler.running[id] >= spec.MaxConcurrent {
-			scheduler.record(id, "skipped", "concurrency limit")
-			spec.NextAt = now.Add(spec.Interval)
-			continue
+		if view.CatchUp {
+			scheduler.record(id, "missed", "catch-up once")
 		}
-		if strings.TrimSpace(spec.OwnerRun) == "" {
-			scheduler.record(id, "skipped", "no authorized owner run")
-			spec.NextAt = now.Add(spec.Interval)
-			continue
+		switch view.Decision {
+		case "skipped":
+			scheduler.record(id, "skipped", view.Reason)
+		case "eligible":
+			scheduler.running[id]++
+			scheduler.record(id, "fired", "")
+			fired = append(fired, id)
 		}
-		scheduler.running[id]++
-		scheduler.record(id, "fired", "")
-		fired = append(fired, id)
 		spec.NextAt = now.Add(spec.Interval)
 	}
 	return fired

@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, schedule-preview, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -38,6 +38,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowSaveDefinition(ctx, arguments[1:])
 	case "start":
 		return command.workflowStart(ctx, arguments[1:])
+	case "schedule-preview":
+		return command.workflowSchedulePreview(arguments[1:])
 	case "history":
 		return command.workflowHistory(ctx, arguments[1:])
 	case "pause", "continue", "cancel", "retry":
