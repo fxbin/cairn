@@ -590,6 +590,7 @@ Usage:
   cairn workflow save-definition <draft.json> [--expected-revision <n>] [scope flags] [--json]
   cairn workflow schedule-register <schedule-id> <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --first-at <RFC3339> --interval <duration> [--miss skip|run_once|fail] [scope flags] [--json]
   cairn workflow schedule-registration <schedule-id> [scope flags] [--json]
+  cairn workflow schedule-check <schedule-id> [scope flags] [--json]
   cairn workflow schedule-preview --at <RFC3339> --due <RFC3339> --interval <duration> [--miss skip|run_once|fail] [--paused] [--assume-runtime] [--assume-owner] [--json]
   cairn workflow start <definition-id> --revision <n> [scope flags] [--json]
   cairn workflow pause|continue|cancel <workflow-id> --seq <n> --reason <text> [scope flags] [--json]
