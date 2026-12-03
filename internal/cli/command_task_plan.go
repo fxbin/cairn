@@ -72,3 +72,37 @@ func (command Command) taskPlan(ctx context.Context, subcommand string, argument
 	}
 	return ExitOK
 }
+
+// taskPlanReady 核对用户提供的精确审阅锚点；只读，不启动工作流。
+func (command Command) taskPlanReady(ctx context.Context, arguments []string) int {
+	const label = "task plan-ready"
+	flags := command.appFlags(label, "<task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...>")
+	taskRevision := flags.Uint64("task-revision", 0, "observed task revision")
+	definitionRevision := flags.Uint64("definition-revision", 0, "saved definition revision")
+	digest := flags.String("plan-digest", "", "reviewed plan digest")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if *taskRevision == 0 || *definitionRevision == 0 || *digest == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.CheckTaskPlanReadiness(ctx, scope, app.TaskID(flags.Arg(0)), app.TaskPlanReviewAnchor{
+		TaskRevision: *taskRevision, DefinitionRevision: *definitionRevision, Digest: *digest,
+	})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "审阅锚点与已保存模板一致：%s · rev %d\n仅核对，没有绑定工作流或启动运行。\n",
+		view.Definition.ID, view.Definition.Revision)
+	return ExitOK
+}
