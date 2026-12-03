@@ -4,6 +4,6 @@
 SQLite 持久化任务与分配。读事务返回同一版本的快照和分配历史。
 
 AGENTS.md: Task SQLite 的模块地图。
-store.go: 管理版本化 schema、版本比较事务和主键分页。分配只追加。
+store.go: 管理版本化 schema、版本比较事务和主键分页。分配只追加，可按 Run 定位任务。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
