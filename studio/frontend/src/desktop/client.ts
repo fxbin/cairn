@@ -25,6 +25,8 @@ import type {
   FilePreview,
   HealthResult,
   ContextInspection,
+  ContextPinRecord,
+  ContextPinRequest,
   ContextRecallPage,
   ContextRecallRequest,
   InspectRequest,
@@ -148,6 +150,12 @@ export const desktop = {
     call(() => DesktopAPI.InspectRun(request)),
   inspectContext: (request: InspectRequest): Promise<ContextInspection> =>
     call(() => DesktopAPI.InspectContext(request)),
+  listContextPins: (request: ContextPinRequest): Promise<ContextPinRecord[]> =>
+    call(() => DesktopAPI.ListContextPins(request)),
+  addContextPin: (request: ContextPinRequest): Promise<ContextPinRecord> =>
+    call(() => DesktopAPI.AddContextPin(request)),
+  removeContextPin: (request: ContextPinRequest): Promise<OKResult> =>
+    call(() => DesktopAPI.RemoveContextPin(request)),
   recallContext: (request: ContextRecallRequest): Promise<ContextRecallPage> =>
     call(() => DesktopAPI.RecallContext(request)),
   evidence: (request: InspectRequest): Promise<EvidenceView> =>
