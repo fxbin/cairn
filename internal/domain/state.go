@@ -53,6 +53,9 @@ type RunProjection struct {
 	ContextCompactedThrough       uint64
 	PendingManualCompactionSeq    uint64                  `json:"pending_manual_compaction_seq,omitempty"`
 	PendingManualCompactionAnchor ContextCompactionAnchor `json:"-"`
+	PendingContextCompactionRange ContextCompactionRange  `json:"-"`
+	ContextRangeCheckpointSeq     uint64                  `json:"context_range_checkpoint_seq,omitempty"`
+	ContextRangeStart             uint64                  `json:"-"`
 	PendingApproval               *PendingApproval
 	PendingOperation              *PendingOperation
 	unfinishedVerification        *TurnID
@@ -581,6 +584,10 @@ func (projection *RunProjection) Apply(event Event) error {
 		if err := projection.applyContextCompactionControl(event); err != nil {
 			return err
 		}
+	case EventContextRangeCompactionRequested, EventContextRangeCompacted:
+		if err := projection.applyContextRangeCompaction(event); err != nil {
+			return err
+		}
 	case EventContextCompacted:
 		if projection.State != RunRunning || projection.CurrentTurn != nil || projection.PendingApproval != nil || hasInFlightOperation(projection) {
 			return fmt.Errorf("context_compacted is not legal for run state %s", projection.State)
@@ -610,7 +617,13 @@ func (projection *RunProjection) Apply(event Event) error {
 		if payload.SummaryVersion == ContextSummaryVersion && len(payload.RetainedTurnIDs) != 0 {
 			return errors.New("context_compacted summary v1 must not retain full turns")
 		}
+		if projection.ContextRangeStart != 0 && payload.ThroughSeq >= projection.ContextRangeStart {
+			return errors.New("prefix checkpoint overlaps the preserved range checkpoint")
+		}
 		if payload.RequestSeq != 0 {
+			if projection.PendingContextCompactionRange.First.CloseSeq != 0 {
+				return errors.New("prefix checkpoint cannot satisfy a range request")
+			}
 			anchor := projection.PendingManualCompactionAnchor
 			if anchor.ThroughSeq != 0 && anchor.ThroughSeq != payload.ThroughSeq {
 				return errors.New("selective compaction checkpoint differs from the requested cut")
