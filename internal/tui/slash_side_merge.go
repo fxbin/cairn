@@ -241,7 +241,7 @@ func (console *RunConsole) updateSideApprovalPrompt(message tea.KeyMsg) (bool, t
 			return false, nil
 		}
 		prompt.promptOpen = true
-		prompt.commandField = newTaskArea("旁路命令")
+		prompt.commandField = newTaskArea("旁路或 Pin 命令")
 		prompt.commandField.SetValue("/")
 		return true, prompt.commandField.Focus()
 	}
@@ -250,17 +250,21 @@ func (console *RunConsole) updateSideApprovalPrompt(message tea.KeyMsg) (bool, t
 		prompt.promptOpen = false
 		return true, nil
 	case "tab":
-		if completed := completeCommand(strings.TrimSpace(prompt.commandField.Value())); strings.HasPrefix(completed, "/side") {
+		if completed := completeCommand(strings.TrimSpace(prompt.commandField.Value())); strings.HasPrefix(completed, "/side") || completed == "/pin" || completed == "/pins" || completed == "/unpin" {
 			prompt.commandField.SetValue(completed)
 		}
 		return true, nil
 	case "enter":
 		input := strings.TrimSpace(prompt.commandField.Value())
+		if handled, cmd := console.contextPinCommand(input); handled {
+			prompt.promptOpen = false
+			return true, cmd
+		}
 		if handled, cmd := console.sideCommand(input); handled {
 			prompt.promptOpen = false
 			return true, cmd
 		}
-		console.side.status = "请输入 /side 开头的旁路命令"
+		console.side.status = "请输入旁路命令或 /pin、/pins、/unpin"
 		return true, nil
 	default:
 		var cmd tea.Cmd

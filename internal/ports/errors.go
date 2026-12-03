@@ -11,6 +11,15 @@ import (
 // 循环产生、被 contract 失败分类消费，并由 CLI/TUI 展示；放在此处可避免
 // 合同投影与界面反向依赖执行层。错误文本不得包含密钥、原始模型输出或本地路径。
 
+// ContextPinBudgetError 表示固定内容与当前请求无法共同装入上下文预算。
+// 它不携带正文，也不冒充累计轮次耗尽。
+type ContextPinBudgetError struct{ Limit int }
+
+// Error 提示固定内容超出请求预算，模型请求尚未发送。
+func (err *ContextPinBudgetError) Error() string {
+	return fmt.Sprintf("active context pins exceed the configured prompt budget of %d tokens", err.Limit)
+}
+
 // ErrTurnBudgetExceeded 表示运行耗尽了允许的模型轮次。
 var ErrTurnBudgetExceeded = errors.New("turn budget exhausted")
 

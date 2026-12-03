@@ -8,6 +8,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -70,6 +71,10 @@ func MapError(err error) ErrorBody {
 	var denied *ports.PolicyDeniedError
 	if errors.As(err, &denied) {
 		return ErrorBody{Code: CodePolicyDenied, Message: "策略拒绝了该操作"}
+	}
+	var pinBudget *ports.ContextPinBudgetError
+	if errors.As(err, &pinBudget) {
+		return ErrorBody{Code: CodeBudget, Message: fmt.Sprintf("固定上下文超出请求预算（%d tokens），未发送模型请求", pinBudget.Limit)}
 	}
 	var budget *ports.BudgetExceededError
 	if errors.As(err, &budget) {
