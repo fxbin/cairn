@@ -97,12 +97,18 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 	// 空检查点反而放大请求；真实超限仍失败关闭。
 	if len(history) == historyStart {
 		if loop.estimatePromptTokens(withContextPins(history, pins)) > loop.ContextMaxPromptTokens {
+			if len(pins) > 0 {
+				return nil, &ports.ContextPinBudgetError{Limit: loop.ContextMaxPromptTokens}
+			}
 			return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 		}
 		return history, nil
 	}
 	maximumSummaryBytes := loop.compactionSummaryLimitWithPins(task, priorContext, pins)
 	if maximumSummaryBytes < 1 {
+		if len(pins) > 0 {
+			return nil, &ports.ContextPinBudgetError{Limit: loop.ContextMaxPromptTokens}
+		}
 		return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 	}
 	summary := summarizeMessagesWithInventoryBudgetFrom(history, maximumSummaryBytes, loop.contextInventoryBudgetPercent(), historyStart)
@@ -112,6 +118,9 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		return messages, nil
 	}
 	if after > loop.ContextMaxPromptTokens {
+		if len(pins) > 0 {
+			return nil, &ports.ContextPinBudgetError{Limit: loop.ContextMaxPromptTokens}
+		}
 		return nil, fmt.Errorf("context checkpoint requires %d tokens, exceeding configured limit %d", after, loop.ContextMaxPromptTokens)
 	}
 	evidence := compactionEvidenceFromEvents(boundedEvents)

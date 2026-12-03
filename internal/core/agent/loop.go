@@ -363,7 +363,7 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		}
 		requestMessages := withContextPins(messages, pins)
 		if len(pins) > 0 && loop.ContextMaxPromptTokens > 0 && loop.estimatePromptTokens(requestMessages) > loop.ContextMaxPromptTokens {
-			pinErr = fmt.Errorf("active context pins exceed the configured prompt budget of %d tokens", loop.ContextMaxPromptTokens)
+			pinErr = &ports.ContextPinBudgetError{Limit: loop.ContextMaxPromptTokens}
 			return loop.persistRunFailure(ctx, &projection, input, &turnID, runFailurePayload{Error: pinErr.Error(), ErrorClass: "context_pin_budget"}, pinErr)
 		}
 		loop.dispatchLifecycleHooks(HookEventTurnStart, "")
