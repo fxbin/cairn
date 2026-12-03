@@ -19,17 +19,38 @@ import (
 
 // compactSelectedPrefix 只替换已确认的连续前缀；尾部通过正式恢复路径重建并计入预算。
 func (loop *Loop) compactSelectedPrefix(ctx context.Context, projection *domain.RunProjection, input RunInput, messages, pins []ports.Message, before int) ([]ports.Message, error) {
-	requestSeq := projection.PendingManualCompactionSeq
-	anchor := projection.PendingManualCompactionAnchor
+	return loop.compactContextPrefixAt(ctx, projection, input, messages, pins, before,
+		projection.PendingManualCompactionAnchor, projection.PendingManualCompactionSeq, nil)
+}
+
+// compactDisjointProtectedPrefix 只尝试通过配置选择、且不覆盖受保护事实的早期前缀。
+func (loop *Loop) compactDisjointProtectedPrefix(ctx context.Context, projection *domain.RunProjection, input RunInput, messages, pins []ports.Message, before int) ([]ports.Message, error) {
+	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
+	if err != nil {
+		return nil, err
+	}
+	anchor := selectProtectedPrefixCandidate(events, projection.ContextCompactedThrough, projection.ContextRangeStart)
+	if anchor.ThroughSeq == 0 || validateContextRangeMessages(events, domain.ContextRangeSpan{StartSeq: 1, EndSeq: anchor.ThroughSeq}) != nil {
+		return messages, nil
+	}
+	return loop.compactContextPrefixAt(ctx, projection, input, messages, pins, before, anchor, 0, events)
+}
+
+// compactContextPrefixAt 共用前缀实际投影；自动候选无请求序号，遇新增日志让位。
+func (loop *Loop) compactContextPrefixAt(ctx context.Context, projection *domain.RunProjection, input RunInput, messages, pins []ports.Message,
+	before int, anchor domain.ContextCompactionAnchor, requestSeq uint64, events []domain.Event) ([]ports.Message, error) {
 	if projection.CurrentTurn != nil || projection.PendingApproval != nil || projection.PendingOperation != nil {
 		return nil, errors.New("selective compaction requires a closed turn without pending work")
 	}
 	if anchor.ThroughSeq <= projection.ContextCompactedThrough {
 		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
-	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
-	if err != nil {
-		return nil, err
+	if events == nil {
+		var err error
+		events, err = loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	seen := make([]domain.Event, 0, len(events))
 	prefix := make([]domain.Event, 0, len(events))
@@ -94,14 +115,26 @@ func (loop *Loop) compactSelectedPrefix(ctx context.Context, projection *domain.
 		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
 	evidence := compactionEvidenceFromEvents(seen)
+	trigger := domain.ContextCompactionTriggerPromptEstimate
+	if requestSeq != 0 {
+		trigger = domain.ContextCompactionTriggerManual
+	}
 	payload := domain.ContextCompactedPayload{
 		ThroughSeq: anchor.ThroughSeq, Summary: summary, EstimatedTokensBefore: before, EstimatedTokensAfter: after,
 		Strategy: contextCompactionStrategy, SummaryVersion: domain.ContextSummaryVersion,
-		Trigger: domain.ContextCompactionTriggerManual, RequestSeq: requestSeq, UnitsSource: domain.ContextUnitsSourceEstimateBytesDiv2,
+		Trigger: trigger, RequestSeq: requestSeq, UnitsSource: domain.ContextUnitsSourceEstimateBytesDiv2,
 		LastProviderPromptTokens: evidence.lastProviderPromptTokens, CompactedTurnIDs: compactedTurnIDs, RetainedTurnIDs: []string{},
 	}
-	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash,
-		Type: domain.EventContextCompacted, Payload: mustJSON(payload)}); err != nil {
+	draft := domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash,
+		Type: domain.EventContextCompacted, Payload: mustJSON(payload)}
+	if requestSeq == 0 {
+		if err := loop.appendOnce(ctx, projection, draft); err != nil {
+			if errors.Is(err, ports.ErrJournalConflict) {
+				return messages, loop.resyncProjection(ctx, projection)
+			}
+			return nil, err
+		}
+	} else if err := loop.append(ctx, projection, draft); err != nil {
 		return nil, err
 	}
 	return compacted, nil
