@@ -30,6 +30,25 @@ func (api *API) InspectRun(ctx context.Context, request InspectRequest) (RunDeta
 	return runDetailFrom(request.RunID, inspected), nil
 }
 
+// InspectContext 只读取现有运行的上下文用量与检查点，不装配模型。
+func (api *API) InspectContext(ctx context.Context, request InspectRequest) (app.ContextInspection, error) {
+	workspace, err := absWorkspace(request.Workspace)
+	if err != nil {
+		return app.ContextInspection{}, err
+	}
+	if strings.TrimSpace(request.RunID) == "" {
+		return app.ContextInspection{}, errInvalid("run_id is required")
+	}
+	configuration, err := loadConfiguration(workspace, request.StateDir)
+	if err != nil {
+		return app.ContextInspection{}, err
+	}
+	return api.service.InspectContext(ctx, app.ManualCompactionOptions{
+		RunID: domain.RunID(request.RunID),
+		Scope: app.SideSessionScope{Workspace: workspace, StateDir: resolveStateDir(request.StateDir), Config: configuration},
+	})
+}
+
 // runDetailFrom 把检查结果投影为桌面运行详情；阶段与状态的展示词由统一词表
 // 产出，前端只渲染，不再自行映射中文。
 func runDetailFrom(runID string, inspected app.InspectResult) RunDetail {
