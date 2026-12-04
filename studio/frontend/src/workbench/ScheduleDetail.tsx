@@ -23,6 +23,7 @@ const dispatchLabels: Record<string, string> = {
 interface DetailProps {
   workspace: string;
   scheduleId: string;
+  onOpenRun: (id: string) => void;
 }
 
 /** 仅打开明细时读取一次，合上再打开可刷新。 */
@@ -37,7 +38,7 @@ export default function ScheduleDetail(props: DetailProps) {
 }
 
 /** 读取并分行展示独立事实，切换或关闭后不把旧回执写入新选择。 */
-function DetailFacts({ workspace, scheduleId }: DetailProps) {
+function DetailFacts({ workspace, scheduleId, onOpenRun }: DetailProps) {
   const [detail, setDetail] = useState<ScheduleDetailView | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -58,6 +59,7 @@ function DetailFacts({ workspace, scheduleId }: DetailProps) {
   if (!detail) return <p role="status">正在读取详情…</p>;
 
   const { confirmation, dispatch } = detail;
+  const scheduledRunID = dispatch?.first_run_id;
   return (
     <dl>
       <dt>确认</dt>
@@ -73,7 +75,11 @@ function DetailFacts({ workspace, scheduleId }: DetailProps) {
       {dispatch && (
         <>
           <dt>对账</dt><dd>{dispatchLabels[dispatch.state] ?? "状态未知"}</dd>
-          <dt>Run</dt><dd>{dispatch.run_id ? <>{dispatch.run_id}（{dispatch.run_phase ?? "阶段未知"}）</> : "未核验到当前 Run"}</dd>
+          <dt>定时首步</dt>
+          <dd>{scheduledRunID
+            ? <button type="button" className="wb-ghost" onClick={() => onOpenRun(scheduledRunID)}>查看原始运行</button>
+            : "未核验到首步 Run"}</dd>
+          <dt>当前步骤 Run</dt><dd>{dispatch.run_id ? <>{dispatch.run_id}（{dispatch.run_phase ?? "阶段未知"}）</> : "未核验到当前 Run"}</dd>
         </>
       )}
     </dl>

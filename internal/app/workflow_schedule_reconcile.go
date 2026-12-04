@@ -26,6 +26,7 @@ type WorkflowScheduleReconciliation struct {
 	Reason          string                       `json:"reason,omitempty"`
 	WorkflowID      workflow.ID                  `json:"workflow_id,omitempty"`
 	WorkflowPhase   string                       `json:"workflow_phase,omitempty"`
+	FirstRunID      domain.RunID                 `json:"first_run_id,omitempty"`
 	CurrentRunID    domain.RunID                 `json:"current_run_id,omitempty"`
 	CurrentRunPhase string                       `json:"current_run_phase,omitempty"`
 }
@@ -85,6 +86,7 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		view.Reason = "start_reserved_not_observed"
 		return view, nil
 	}
+	view.FirstRunID = verifiedScheduleFirstRun(attached.Steps[0])
 	view.State, view.Reason = "workflow_verified", ""
 	if attached.PendingReconcile != nil {
 		view.State, view.Reason = "needs_reconciliation", "workflow_operation_unresolved"
@@ -101,6 +103,22 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		}
 	}
 	return view, nil
+}
+
+// verifiedScheduleFirstRun 仅在日志投影证明首次尝试有对应 Run 时返回其身份。
+func verifiedScheduleFirstRun(step WorkflowStepView) domain.RunID {
+	if len(step.Attempts) == 0 {
+		return ""
+	}
+	first := step.Attempts[0]
+	if first.RunID == "" {
+		return ""
+	}
+	if step.RunID == first.RunID && (step.RunPhase == "" || step.RunPhase == "binding_unconfirmed") {
+		return ""
+	}
+	// 工作流历史投影不会容忍非当前尝试缺失 Run；当前尝试有明确阶段才算核验。
+	return first.RunID
 }
 
 // checkScheduleFirstAttempt 对照首次启动保留和步骤尝试的同一 Run / 事件身份。
