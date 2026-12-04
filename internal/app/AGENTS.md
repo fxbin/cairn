@@ -161,6 +161,7 @@ workflow_schedule_foreground_tail.go: 单次显式前台串接成功首步和两
 workflow_schedule_foreground_host.go: 审阅后在一个前台进程中串接有限独立调度，不授予新权限。
 workflow_schedule_recurring.go: 单独审阅并记录有限周期配方，不领取或执行。
 workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/计划，冷读证据，不启动执行。
+workflow_schedule_recurring_run.go: 显式前台按周期创建独立任务，核验后停人工，不安装或补跑。
 workflow_schedule_consent.go: 锁内重验一次性确认并持久化，提供只读确认查询和精确撤销，不派发。
 workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读待对账，不产生运行。
 workflow_schedule_wake.go: 在显式前台命令中等待、重验作用域并一次派发，无后台任务。
