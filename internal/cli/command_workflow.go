@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-await, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -52,6 +52,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowScheduleWatch(ctx, arguments[1:])
 	case "schedule-dispatch-status":
 		return command.workflowScheduleDispatchStatus(ctx, arguments[1:])
+	case "schedule-tail-opt-in-preview", "schedule-tail-opt-in-confirm", "schedule-tail-opt-in-status", "schedule-tail-opt-in-revoke":
+		return command.workflowScheduleTailOptIn(ctx, arguments[0], arguments[1:])
 	case "schedule-authorization-preview":
 		return command.workflowScheduleAuthorizationPreview(ctx, arguments[1:])
 	case "schedule-check":
