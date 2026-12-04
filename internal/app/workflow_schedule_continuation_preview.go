@@ -90,12 +90,18 @@ func (service Service) PreviewWorkflowScheduleContinuation(ctx context.Context, 
 		Steps:     [2]WorkflowScheduleContinuationStep{{ID: taskProgramStepID, Kind: workflow.StepKindVerify}, {ID: taskReviewStepID, Kind: workflow.StepKindReview}},
 		ExpiresAt: expiresAt,
 	}
+	_, digest, err := encodeScheduleContinuationTerms(terms)
+	return WorkflowScheduleContinuationPreview{Terms: terms, ProposalDigest: digest}, err
+}
+
+// encodeScheduleContinuationTerms 为预览、确认和冷读使用同一版本化编码。
+func encodeScheduleContinuationTerms(terms WorkflowScheduleContinuationTerms) ([]byte, string, error) {
 	body, err := json.Marshal(terms)
 	if err != nil {
-		return WorkflowScheduleContinuationPreview{}, err
+		return nil, "", err
 	}
 	digest := sha256.Sum256(append([]byte("cairn-schedule-continuation-preview-v1\x00"), body...))
-	return WorkflowScheduleContinuationPreview{Terms: terms, ProposalDigest: fmt.Sprintf("sha256:%x", digest)}, nil
+	return body, fmt.Sprintf("sha256:%x", digest), nil
 }
 
 // scheduleContinuationWorker 要求精确四步形状、已核验的唯一 Worker 和未尝试的后续步骤。
