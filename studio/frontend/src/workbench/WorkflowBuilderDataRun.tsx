@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useRef, useState } from "react";
+import WorkflowBuilderDataSchedule from "./WorkflowBuilderDataSchedule";
 import { desktop } from "../desktop/client";
 import type { BuilderDataExecution, BuilderDataReview, BuilderDataRunRequest, BuilderReviewView } from "../desktop/types";
 
@@ -23,6 +24,8 @@ const reasons: Record<string, string> = {
 
 /** 明确预览并确认本地计算；切换冻结版本由父组件卸载。 */
 export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace: string; draft: BuilderReviewView }) {
+  const [seriesLocked, setSeriesLocked] = useState(false);
+  const [inputRevision, setInputRevision] = useState(0);
   const [texts, setTexts] = useState(new Map<string, string>());
   const [review, setReview] = useState<{ request: BuilderDataRunRequest; view: BuilderDataReview } | null>(null);
   const [result, setResult] = useState<BuilderDataExecution | null>(null);
@@ -38,15 +41,19 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
       node.kind === "summarize" || node.kind === "verify" ? count > 0 : node.kind === "human";
   });
 
-  async function preview() {
-    if (!supported || !roots.every((node) => texts.has(node.id)) || inFlight.current) return;
+  function makeRequest(): BuilderDataRunRequest {
     const bindings: BuilderDataRunRequest["bindings"] = [];
     for (const node of nodes) {
       if (node.kind === "analyse") bindings.push({ node_id: node.id, operation: "normalize_text", text: texts.get(node.id) });
       if (node.kind === "summarize") bindings.push({ node_id: node.id, operation: "join_text" });
       if (node.kind === "verify") bindings.push({ node_id: node.id, operation: "require_nonempty" });
     }
-    const request = { workspace, draft_id: draft.id, revision: draft.revision, draft_digest: draft.review.digest, bindings };
+    return { workspace, draft_id: draft.id, revision: draft.revision, draft_digest: draft.review.digest, bindings };
+  }
+
+  async function preview() {
+    if (!supported || !roots.every((node) => texts.has(node.id)) || inFlight.current) return;
+    const request = makeRequest();
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -90,12 +97,13 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
   return <details>
     <summary>本地运行文本流程</summary>
     {!supported ? <p>这个版本的节点结构不支持本地文本运算，不会自动替换操作。</p> : <>
-      <p>只处理下面明确提供的文本，不读取项目，不调用模型，不启动任务或排期。人工节点会停下等待。</p>
-      <fieldset disabled={busy}>
+      <p>只处理下面明确提供的文本，不读取项目，不调用模型，不启动 Agent 任务。人工节点会停下等待；周期必须另行确认。</p>
+      <fieldset disabled={busy || seriesLocked}>
         {roots.map((node) => <label key={node.id}>{node.id} 的输入
           <textarea rows={2} maxLength={16384} value={texts.get(node.id) ?? ""} onChange={(event) => {
             if (inFlight.current) return;
             const value = event.target.value;
+            setInputRevision((revision) => revision + 1);
             setTexts((previous) => new Map(previous).set(node.id, value));
             setReview(null); setResult(null); setError(""); setRecord(false);
           }} />
@@ -111,6 +119,7 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
           <button type="button" onClick={() => void run()}>确认运行一次</button>
         </>}
       </fieldset>
+      {roots.every((node) => Boolean(texts.get(node.id))) && <WorkflowBuilderDataSchedule key={inputRevision} data={makeRequest()} setParentLocked={setSeriesLocked} />}
       {busy && <p role="status">正在处理文本运算请求</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>

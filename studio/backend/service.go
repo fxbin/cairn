@@ -18,6 +18,7 @@ import (
 // 事件出口注入、生命周期等桌面控制留在 API，不进入 bindings。
 type Service struct {
 	api                      *API
+	builderDataSeries        builderDataSeriesControl
 	sideDiscussions          sideDiscussionJobs
 	workflowDraftSource      *WorkflowDraftSource
 	namedWorkflowDraftSource string
