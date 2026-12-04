@@ -81,6 +81,9 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderModelDataConfirmation,
+  BuilderModelDataReview,
+  BuilderModelDataExecution,
   BuilderDataSeriesRequest,
   BuilderDataSeriesDesktopView,
   BuilderTimingReviewRequest,
@@ -196,6 +199,8 @@ interface DesktopBindings {
   StartStudioBuilderDataSeries(request: BuilderDataSeriesRunConfirmation): Promise<BuilderDataSeriesControlView>;
   ObserveStudioBuilderDataSeries(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesControlView>;
   CancelStudioBuilderDataSeries(request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView>;
+  PreviewStudioBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;
+  RunStudioBuilderModelData(request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution>;
   ReadBuilderDataSeriesStatus(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView>;
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ConfirmRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
