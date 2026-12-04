@@ -30,6 +30,11 @@ type RecurringForegroundResult struct {
 
 // RunRecurringForeground 只从尚无任何历史领取的有限周期开始。不安装服务或自动恢复。
 func (service Service) RunRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, sink EventSink) (RecurringForegroundResult, error) {
+	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, sink)
+}
+
+// runRecurringForeground 可进一步收窄启动时审阅的窗口，不能扩大原有限周期。
+func (service Service) runRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, allowed map[int]bool, sink EventSink) (RecurringForegroundResult, error) {
 	if loadScope == nil || expected == "" {
 		return RecurringForegroundResult{}, workflow.ErrConflict
 	}
@@ -60,7 +65,7 @@ func (service Service) RunRecurringForeground(ctx context.Context, loadScope fun
 			result.StoppedIndex, result.Reason = slot.Index, "cancelled"
 			return result, err
 		}
-		if !time.Now().Before(slot.At) {
+		if (allowed != nil && !allowed[slot.Index]) || !time.Now().Before(slot.At) {
 			continue
 		}
 		if err := service.awaitRecurringSlot(ctx, initial, id, expected, slot); err != nil {

@@ -13,6 +13,7 @@ api_provider_review.go: Provider 配置与审阅绑定入口。
 api_runs.go: Run 发起、恢复、对账和证据绑定。
 api_schedule_detail.go: 显式读取单条调度登记的确认和对账事实。
 api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权，不经过执行控制器。
+api_recurring_schedule_start.go: 经精确首启审阅复用已审核周期前台执行器，观察与取消仅限当前进程。
 api_recurring_schedule.go: 传递固定配方及可选冻结草案的有限周期授权，支持预览、确认、查询、撤销及只读首启范围，无启动。
 api_task_planner_candidate.go: 对比精确任务及当前模板基线，候选只读。
 api_builder_data_run.go: 为冻结版本接入实际文本运算与可选摘要回执，不启动 Agent 或排期。
