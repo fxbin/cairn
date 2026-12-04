@@ -50,7 +50,34 @@ func (command Command) workflowScheduleWakeStatus(ctx context.Context, arguments
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}
-	if flags.jsonOutput {
+	return command.reportScheduleWakeStatus(label, view, flags.jsonOutput)
+}
+
+// workflowScheduleWatch 只在显式前台进程观察调度事实，超时或取消均不派发。
+func (command Command) workflowScheduleWatch(ctx context.Context, arguments []string) int {
+	const label = "workflow schedule-watch"
+	flags := command.appFlags(label, "<schedule-id> --workspace <path> --state-dir <path> --timeout <duration>")
+	timeout := flags.Duration("timeout", 0, "maximum read-only wait (up to one hour)")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if flags.workspace == "" || flags.stateDir == "" || *timeout <= 0 {
+		flags.Usage()
+		return ExitUsage
+	}
+	view, err := command.Service.WatchWorkflowScheduleWake(ctx, func() (app.TaskScope, error) {
+		return command.taskScope(flags)
+	}, flags.Arg(0), *timeout)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	return command.reportScheduleWakeStatus(label, view, flags.jsonOutput)
+}
+
+// reportScheduleWakeStatus 在两个只读入口保持一致，不把时窗诊断称作执行结果。
+func (command Command) reportScheduleWakeStatus(label string, view app.WorkflowScheduleWakeStatus, jsonOutput bool) int {
+	if jsonOutput {
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "%s: %s (slot %s; read-only)\n", view.ScheduleID, view.State, view.Slot.Format(time.RFC3339Nano))
