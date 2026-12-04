@@ -663,6 +663,23 @@ interface WorkflowFindingView {
 
 export type TaskState = "active" | "paused" | "completed" | "cancelled";
 
+export interface ScheduleCatalogRequest extends WorkspaceRequest {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ScheduleCatalogItem {
+  id: string;
+  task_id: string;
+  task_revision: number;
+  first_at: string;
+}
+
+export interface ScheduleCatalogPage {
+  registrations: ScheduleCatalogItem[];
+  next_cursor?: string;
+}
+
 export interface TaskListRequest extends WorkspaceRequest {
   limit?: number;
   cursor?: string;
