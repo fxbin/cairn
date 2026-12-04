@@ -72,6 +72,10 @@ import type {
   BuilderRehearsalView,
   BuilderReviewLookup,
   BuilderReviewView,
+  BuilderDataRunRequest,
+  BuilderDataRunConfirmation,
+  BuilderDataReview,
+  BuilderDataExecution,
   BuilderDataSeriesRequest,
   BuilderDataSeriesDesktopView,
   BuilderTimingReviewRequest,
@@ -178,6 +182,8 @@ interface DesktopBindings {
   ReadWorkflowBuilderReview(request: BuilderReviewLookup): Promise<BuilderReviewView>;
   RehearseWorkflowBuilderTiming(request: BuilderRehearsalRequest): Promise<BuilderRehearsalView>;
   PreviewWorkflowBuilderTiming(request: BuilderTimingReviewRequest): Promise<BuilderTimingReviewView>;
+  PreviewStudioBuilderData(request: BuilderDataRunRequest): Promise<BuilderDataReview>;
+  RunStudioBuilderData(request: BuilderDataRunConfirmation): Promise<BuilderDataExecution>;
   ReadBuilderDataSeriesStatus(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView>;
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ConfirmRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
