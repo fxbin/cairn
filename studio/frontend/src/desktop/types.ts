@@ -789,9 +789,15 @@ export interface TaskDetail {
   revision: number;
   definition: { goal: string; acceptance: string[] };
   assignments: TaskAssignment[];
-  workflow_binding?: { workflow_id: string; attached: boolean };
+  workflow_binding?: { workflow_id: string; attached: boolean; reviewed_plan_digest?: string; definition_revision?: number };
   workflow?: WorkflowInstanceView;
   completion?: { run_id: string; evidence_ref?: { sha256: string } };
+}
+
+export interface PreparedTaskFirstStartRequest extends TaskContextReadRequest {
+  revision: number;
+  workflow_id: string;
+  definition_revision: number;
 }
 
 export interface TaskControlRequest extends TaskContextReadRequest {
