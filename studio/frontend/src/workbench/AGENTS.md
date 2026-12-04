@@ -38,6 +38,7 @@ TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳�
 UsageView.tsx: 从宿主读取用量并展示。
 WorkflowChatCards.tsx: 展示模型草案及权威实例步骤；保存需要用户动作。
 WorkflowInstanceControls.tsx: 用链头、Run 和操作身份提交控制。提交中的审批暂时隐藏控制。
+BuilderDataSeriesStatus.tsx: 只读展示明确文本 DAG 周期的核验状态与回执，不触发运行。
 WorkflowBuilderRehearsal.tsx: 选择已预览时隙及逐步骤假结果，展示模拟状态。
 WorkflowBuilderReview.tsx: 在同页复核候选来源和内容、显式冻结版本与预览排期，不发起运行。
 WorkflowsView.tsx: 浏览定义、权威历史与自主 Task。用跨视图提交状态屏蔽同一审批。

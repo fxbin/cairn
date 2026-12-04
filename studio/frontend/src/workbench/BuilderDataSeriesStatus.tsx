@@ -1,0 +1,66 @@
+/**
+ * [INPUT]: 当前工作区与用户明确填写的文本 DAG 周期 ID。
+ * [OUTPUT]: 冷读已核验的槽位事实和回执摘要，不回显文本。
+ * [POS]: 不运行、补跑或批准；不轮询或猜测缺失。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ * Author: fxbin
+ */
+import { useRef, useState } from "react";
+import { desktop } from "../desktop/client";
+import type { BuilderDataSeriesDesktopView } from "../desktop/types";
+
+const labels: Record<string, string> = {
+  unclaimed: "尚未领取",
+  missed: "时隙已过，未领取",
+  claimed_no_receipt: "已领取，未找到可核验的结果",
+  receipt_verified: "已有可核验的运行回执",
+};
+
+/** 读取明确已创建的系列，只呈现后端能证明的事实。 */
+export default function BuilderDataSeriesStatus({ workspace }: { workspace: string }) {
+  const [series, setSeries] = useState("");
+  const [view, setView] = useState<BuilderDataSeriesDesktopView | null>(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  async function read() {
+    const id = series.trim();
+    if (inFlight.current || !id) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(false);
+    setView(null);
+    try {
+      const result = await desktop.readBuilderDataSeriesStatus({ workspace, series_id: id });
+      if (result.series_id !== id || !Array.isArray(result.slots)) throw new Error("series mismatch");
+      setView(result);
+    } catch {
+      setError(true);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details>
+      <summary>文本 DAG 周期结果</summary>
+      <p>按 ID 查看已从前台启动的周期。查询不会启动或补跑。</p>
+      <label>数据周期 ID <input value={series} maxLength={128} disabled={busy} onChange={(e) => { setSeries(e.target.value); setView(null); setError(false); }} /></label>
+      <button type="button" disabled={busy || !series.trim()} onClick={() => void read()}>{busy ? "正在读取" : "读取运行记录"}</button>
+      {error && <p role="alert">无法核验这个周期。请检查当前工作区和周期 ID。</p>}
+      {view?.state === "legacy_range_unavailable" && <p role="status">此周期早于时隙记录功能，不能还原原时间范围。</p>}
+      {view?.state === "recorded" && (
+        <ol aria-label="文本 DAG 时隙结果">
+          {view.slots.map((slot) => (
+            <li key={slot.index}>
+              第 {slot.index} 槽：<time dateTime={slot.at}>{slot.at}</time> 至 <time dateTime={slot.expires_at}>{slot.expires_at}</time>（UTC），{labels[slot.state] ?? "未知"}
+              {slot.state === "receipt_verified" && slot.receipt_digest && <p>回执：<code>{slot.receipt_digest}</code></p>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}
