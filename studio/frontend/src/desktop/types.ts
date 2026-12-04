@@ -703,6 +703,21 @@ export interface ScheduleDetailView {
   };
 }
 
+export interface ScheduleContinuationRequest extends ScheduleDetailRequest {
+  digest: string;
+  expires_at?: string;
+}
+
+export interface ScheduleContinuationView {
+  state: string;
+  digest?: string;
+  first_run_id?: string;
+  task_id?: string;
+  task_revision?: number;
+  steps?: { id: string; kind: string }[];
+  expires_at?: string;
+}
+
 export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_id: string;
   task_revision: number;
