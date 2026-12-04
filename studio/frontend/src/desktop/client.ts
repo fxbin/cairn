@@ -63,6 +63,10 @@ import type {
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
+  BuilderReviewLookup,
+  BuilderReviewView,
+  BuilderTimingReviewRequest,
+  BuilderTimingReviewView,
   RecurringScheduleLookup,
   RecurringScheduleRequest,
   RecurringScheduleDesktopView,
@@ -154,6 +158,10 @@ export const desktop = {
     call(() => DesktopAPI.RevokeScheduleContinuation(request)),
   runScheduleContinuation: (request: ScheduleContinuationRequest): Promise<WorkflowControlResult> =>
     call(() => DesktopAPI.RunScheduleContinuation(request)),
+  readWorkflowBuilderReview: (request: BuilderReviewLookup): Promise<BuilderReviewView> =>
+    call(() => DesktopAPI.ReadWorkflowBuilderReview(request)),
+  previewWorkflowBuilderTiming: (request: BuilderTimingReviewRequest): Promise<BuilderTimingReviewView> =>
+    call(() => DesktopAPI.PreviewWorkflowBuilderTiming(request)),
   previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
     call(() => DesktopAPI.PreviewRecurringAutomation(request)),
   confirmRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>

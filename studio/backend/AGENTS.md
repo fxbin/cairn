@@ -21,6 +21,7 @@ api_schedule_catalog.go: 只读调度登记目录，不接执行和授权。
 api_task_plan_start.go: 用户再次确认才提交首启，复用持久事件并拒绝重试。
 api_task_plan.go: 从 Studio 预览、保存和复核计划；显式准备只写绑定，不创建 Run。
 api_task.go: 任务查询与控制绑定。时间线分页复用 App 的工作区和来源校验。
+api_workflow_builder_review.go: 只读展示冻结草案和排期时隙，不携带领取键或执行入口。
 api_workflow.go: 保存、预演和读取 App 模板修订。旧偏好只供导入。
 api_workflow_memory.go: 项目规约与记忆绑定入口。
 bridge_contract_test.go: 回归桥接调用和兼容字段。

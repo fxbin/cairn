@@ -719,6 +719,36 @@ export interface ScheduleContinuationView {
   expires_at?: string;
 }
 
+export interface BuilderReviewLookup {
+  workspace: string;
+  draft_id: string;
+  revision: number;
+}
+
+export interface BuilderReviewView {
+  id: string;
+  revision: number;
+  review: {
+    digest: string;
+    review_only: boolean;
+    dependency_waves: string[][];
+    draft: { name: string; nodes: Array<{ id: string; kind: string; goal: string; depends_on?: string[] }> };
+  };
+}
+
+export interface BuilderTimingReviewRequest extends BuilderReviewLookup {
+  draft_digest: string;
+  first_at: string;
+  interval_minutes: number;
+  window_minutes: number;
+  count: number;
+}
+
+export interface BuilderTimingReviewView {
+  digest: string;
+  slots: Array<{ index: number; at: string; expires_at: string }>;
+}
+
 export interface RecurringScheduleLookup extends WorkspaceRequest {
   series_id: string;
   task_id: string;
