@@ -901,10 +901,12 @@ export interface BuilderModelArtifact {
   node_id: string;
   output_digest: string;
   text: string;
+  output_format?: string;
 }
 
 export interface BuilderModelAttemptPreviewRequest extends BuilderDataRunRequest {
   attempt_id: string;
+  output_format?: string;
 }
 
 export interface BuilderModelAttemptReview {
@@ -915,6 +917,7 @@ export interface BuilderModelAttemptReview {
 
 export interface BuilderModelAttemptConfirmation extends BuilderModelDataConfirmation {
   attempt_id: string;
+  output_format?: string;
 }
 
 export interface BuilderModelAttemptResult {
@@ -926,6 +929,7 @@ export interface BuilderModelAttemptResult {
   started_at: string;
   finished_at?: string;
   nodes?: { node_id: string; state: string; output_digest?: string; blocked_by?: string[]; reason?: string }[];
+  output_format?: string;
 }
 
 export interface BuilderModelDataExecution {
