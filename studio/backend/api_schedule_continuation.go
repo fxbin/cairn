@@ -27,6 +27,7 @@ type ScheduleContinuationRequest struct {
 
 // ScheduleContinuationView 只向桌面暴露必要的作用域、步骤和回执状态。
 type ScheduleContinuationView struct {
+	CanRun       bool                                   `json:"can_run,omitempty"`
 	State        string                                 `json:"state"`
 	Digest       string                                 `json:"digest,omitempty"`
 	FirstRunID   string                                 `json:"first_run_id,omitempty"`
@@ -62,7 +63,12 @@ func (service *Service) ReadScheduleContinuation(ctx context.Context, request Sc
 	core := service.api.service
 	existing, err := core.ReadWorkflowScheduleContinuationConsent(ctx, scope, request.ScheduleID)
 	if err == nil {
-		return scheduleContinuationView(existing.State, existing.ProposalDigest, existing.Terms), nil
+		view := scheduleContinuationView(existing.State, existing.ProposalDigest, existing.Terms)
+		if existing.State == "confirmed" {
+			preview, previewErr := core.PreviewWorkflowScheduleContinuation(ctx, scope, request.ScheduleID, existing.Terms.ExpiresAt)
+			view.CanRun = previewErr == nil && preview.ProposalDigest == existing.ProposalDigest
+		}
+		return view, nil
 	}
 	if !errors.Is(err, app.ErrWorkflowNotFound) {
 		return ScheduleContinuationView{}, err
