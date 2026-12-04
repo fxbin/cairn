@@ -93,3 +93,44 @@ func (api *API) ReadSavedTaskPlanReview(ctx context.Context, request SavedTaskPl
 func (service *Service) ReadSavedTaskPlanReview(ctx context.Context, request SavedTaskPlanReviewRequest) (app.SavedTaskPlanReview, error) {
 	return service.api.ReadSavedTaskPlanReview(ctx, request)
 }
+
+// ReviewedTaskPlanPrepareRequest 固定已复核的计划摘要、修订和运行配置。
+type ReviewedTaskPlanPrepareRequest struct {
+	SavedTaskPlanReviewRequest
+	Digest            string `json:"digest"`
+	ConfigFingerprint string `json:"config_fingerprint"`
+}
+
+// ReviewedTaskPlanPrepareReceipt 只说明持久绑定已记录，不代表实例或 Run 已启动。
+type ReviewedTaskPlanPrepareReceipt struct {
+	TaskID             app.TaskID `json:"task_id"`
+	DefinitionRevision uint64     `json:"definition_revision"`
+	WorkflowID         string     `json:"workflow_id"`
+}
+
+// PrepareReviewedTaskPlan 仅提交明确核对过的绑定意图，不调用执行控制器。
+func (api *API) PrepareReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanPrepareRequest) (ReviewedTaskPlanPrepareReceipt, error) {
+	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 || request.Digest == "" || request.ConfigFingerprint == "" {
+		return ReviewedTaskPlanPrepareReceipt{}, errInvalid("valid task_id, revisions, plan digest and configuration fingerprint are required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return ReviewedTaskPlanPrepareReceipt{}, err
+	}
+	id := app.TaskID(request.TaskID)
+	anchor := app.TaskPlanReviewAnchor{TaskRevision: request.TaskRevision, DefinitionRevision: request.DefinitionRevision, Digest: request.Digest}
+	view, err := api.service.PrepareReviewedTaskWorkflow(ctx, app.TaskScope(scope), id, anchor, request.ConfigFingerprint)
+	if err != nil {
+		return ReviewedTaskPlanPrepareReceipt{}, err
+	}
+	binding := view.WorkflowBinding
+	if binding == nil || binding.Attached || view.Workflow != nil || len(view.Assignments) != 0 {
+		return ReviewedTaskPlanPrepareReceipt{}, app.ErrTaskConflict
+	}
+	return ReviewedTaskPlanPrepareReceipt{TaskID: id, DefinitionRevision: binding.DefinitionRevision, WorkflowID: binding.WorkflowID}, nil
+}
+
+// PrepareReviewedTaskPlan 在原生和 HTTP 桥中暴露显式准备入口。
+func (service *Service) PrepareReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanPrepareRequest) (ReviewedTaskPlanPrepareReceipt, error) {
+	return service.api.PrepareReviewedTaskPlan(ctx, request)
+}

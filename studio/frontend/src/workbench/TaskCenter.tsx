@@ -310,7 +310,7 @@ function TaskCenterDetail({
       {detail.workflow_binding && (
         <section aria-label="关联工作流">
           <h3>关联工作流</h3>
-          <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : "绑定状态待核验"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
+          <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : detail.workflow_binding.attached ? "绑定状态待核验" : "已记录准备绑定，暂无可核验的工作流实例"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
           {workflow?.verification && (
             <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
           )}
