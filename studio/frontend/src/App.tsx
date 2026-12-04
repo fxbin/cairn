@@ -5042,7 +5042,7 @@ export default function App() {
               ) : (
                 <p>请先选择工作区。</p>
               )}
-              {workspace && <ScheduleCatalog key={workspace} workspace={workspace} />}
+              {workspace && <ScheduleCatalog key={workspace} workspace={workspace} onOpenRun={selectRun} />}
               <button type="button" className="wb-secondary" onClick={closeToSession}>
                 返回工作区
               </button>

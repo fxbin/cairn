@@ -697,6 +697,7 @@ export interface ScheduleDetailView {
     claimed_at: string;
     state: string;
     reason?: string;
+    first_run_id?: string;
     run_id?: string;
     run_phase?: string;
   };
