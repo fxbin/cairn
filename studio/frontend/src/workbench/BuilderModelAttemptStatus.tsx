@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderModelAttemptResult } from "../desktop/types";
+import type { BuilderModelArtifact, BuilderModelAttemptResult } from "../desktop/types";
 
 const labels: Record<string, string> = {
   completed: "已处理", failed: "处理失败", waiting_human: "等待人工", blocked_by_dependency: "被上游阻断",
@@ -15,6 +15,8 @@ const labels: Record<string, string> = {
 
 /** 只有明确查找才读取一次，不把缺少结果解释成尚未发送。 */
 export default function BuilderModelAttemptStatus({ workspace }: { workspace: string }) {
+  const [artifactID, setArtifactID] = useState("");
+  const [artifact, setArtifact] = useState<BuilderModelArtifact | null>(null);
   const [attempt, setAttempt] = useState("");
   const [result, setResult] = useState<BuilderModelAttemptResult | null>(null);
   const [error, setError] = useState("");
@@ -27,6 +29,8 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
     inFlight.current = true;
     setBusy(true);
     setResult(null);
+    setArtifact(null);
+    setArtifactID("");
     setError("");
     try {
       const value = await desktop.readStudioBuilderModelAttempt({ workspace, attempt_id: id });
@@ -40,11 +44,33 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
     }
   }
 
+  async function readArtifact() {
+    const digest = artifactID.trim();
+    if (!result || !digest || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    setArtifact(null);
+    try {
+      const value = await desktop.readStudioBuilderModelArtifact({ workspace, attempt_id: result.attempt_id, digest });
+      if (value.attempt_id !== result.attempt_id || value.node_id !== result.model_node_id ||
+        !result.nodes?.some((node) => node.node_id === value.node_id && node.output_digest === value.output_digest)) {
+        throw new Error("artifact provenance mismatch");
+      }
+      setArtifact(value);
+    } catch {
+      setError("找不到与这次尝试匹配的产出制品。");
+    } finally {
+      setBusy(false);
+      inFlight.current = false;
+    }
+  }
+
   return <details>
     <summary>模型尝试记录</summary>
     <p>查询同一工作区明确保存的摘要不会向模型发送内容。记录不含原文，不支持补发。</p>
     <label>尝试 ID <input maxLength={128} value={attempt} disabled={busy} onChange={(event) => {
-      setAttempt(event.target.value); setResult(null); setError("");
+      setAttempt(event.target.value); setResult(null); setArtifact(null); setArtifactID(""); setError("");
     }} /></label>
     <button type="button" disabled={!attempt.trim() || busy} onClick={() => void read()}>查找尝试记录</button>
     {error && <p role="alert">{error}</p>}
@@ -57,6 +83,13 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
           {node.output_digest && <code>{node.output_digest}</code>}
         </li>)}
       </ol>}
+      {result.state === "results_recorded" && <>
+        <label>已另存的制品摘要 <input maxLength={72} value={artifactID} disabled={busy} onChange={(event) => {
+          setArtifactID(event.target.value); setArtifact(null); setError("");
+        }} /></label>
+        <button type="button" disabled={busy || !artifactID.trim()} onClick={() => void readArtifact()}>读取本地制品正文</button>
+        {artifact && <pre aria-label="已核验的模型产出">{artifact.text}</pre>}
+      </>}
     </>}
   </details>;
 }

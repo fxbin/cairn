@@ -843,6 +843,31 @@ export interface BuilderModelAttemptRequest {
   attempt_id: string;
 }
 
+export interface SaveBuilderModelArtifactRequest extends BuilderModelAttemptRequest {
+  text: string;
+}
+
+export interface ReadBuilderModelArtifactRequest extends BuilderModelAttemptRequest {
+  digest: string;
+}
+
+export interface BuilderModelArtifactRef {
+  digest: string;
+  attempt_id: string;
+  output_digest: string;
+}
+
+export interface BuilderModelArtifact {
+  version: number;
+  attempt_id: string;
+  draft_id: string;
+  draft_revision: number;
+  draft_digest: string;
+  node_id: string;
+  output_digest: string;
+  text: string;
+}
+
 export interface BuilderModelAttemptPreviewRequest extends BuilderDataRunRequest {
   attempt_id: string;
 }
