@@ -584,6 +584,7 @@ Usage:
   cairn task continue <task-id> [scope flags] [--json]
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
   cairn task complete <task-id> --revision <n> --run <run-id> [scope flags] [--json]
+  cairn workflow builder-preview <proposal.json> --intent <text> [scope flags] [--json]
   cairn workflow status <workflow-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow run <task> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow resume <workflow-id> [--seq <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
