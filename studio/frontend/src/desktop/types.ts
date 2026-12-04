@@ -763,6 +763,21 @@ export interface BuilderTimingReviewView {
   slots: Array<{ index: number; at: string; expires_at: string }>;
 }
 
+export interface BuilderRehearsalRequest extends BuilderTimingReviewRequest {
+  preview_digest: string;
+  observe_at: string;
+  results: Array<{ node_id: string; outcome: "passed" | "failed" }>;
+}
+
+export interface BuilderRehearsalView {
+  slot_index: number;
+  graph: {
+    simulated: boolean;
+    human_state: string;
+    nodes: Array<{ id: string; state: string; blocked_by?: string[] }>;
+  };
+}
+
 export interface RecurringScheduleLookup extends WorkspaceRequest {
   series_id: string;
   task_id: string;

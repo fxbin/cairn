@@ -55,21 +55,30 @@ func (service *Service) ReadWorkflowBuilderReview(ctx context.Context, request B
 	return service.api.service.ReadWorkflowBuilderVersion(ctx, scope, request.DraftID, request.Revision)
 }
 
+// builderTimingOptions 统一解析排期预览与虚拟演练的时间范围。
+func builderTimingOptions(request BuilderTimingReviewRequest) (app.BuilderScheduleOptions, error) {
+	at, err := time.Parse(time.RFC3339, request.FirstAt)
+	if err != nil || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 || request.WindowMinutes < 1 || request.WindowMinutes > request.IntervalMinutes {
+		return app.BuilderScheduleOptions{}, errInvalid("invalid builder timing")
+	}
+	return app.BuilderScheduleOptions{
+		DraftID: request.DraftID, Revision: request.Revision, DraftDigest: request.DraftDigest,
+		FirstAt: at, Interval: time.Duration(request.IntervalMinutes) * time.Minute,
+		Window: time.Duration(request.WindowMinutes) * time.Minute, Count: request.Count,
+	}, nil
+}
+
 // PreviewWorkflowBuilderTiming 计算有限时窗，不注册、确认或启动。
 func (service *Service) PreviewWorkflowBuilderTiming(ctx context.Context, request BuilderTimingReviewRequest) (BuilderTimingReviewView, error) {
 	scope, err := builderReviewScope(request.BuilderReviewLookup)
 	if err != nil {
 		return BuilderTimingReviewView{}, err
 	}
-	at, err := time.Parse(time.RFC3339, request.FirstAt)
-	if err != nil || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 || request.WindowMinutes < 1 || request.WindowMinutes > request.IntervalMinutes {
-		return BuilderTimingReviewView{}, errInvalid("invalid builder timing")
+	opt, err := builderTimingOptions(request)
+	if err != nil {
+		return BuilderTimingReviewView{}, err
 	}
-	view, err := service.api.service.PreviewBuilderSchedule(ctx, scope, app.BuilderScheduleOptions{
-		DraftID: request.DraftID, Revision: request.Revision, DraftDigest: request.DraftDigest,
-		FirstAt: at, Interval: time.Duration(request.IntervalMinutes) * time.Minute,
-		Window: time.Duration(request.WindowMinutes) * time.Minute, Count: request.Count,
-	})
+	view, err := service.api.service.PreviewBuilderSchedule(ctx, scope, opt)
 	if err != nil {
 		return BuilderTimingReviewView{}, err
 	}
