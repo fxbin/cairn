@@ -1,0 +1,90 @@
+// [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
+// [OUTPUT]: 有限数据计划和真实节点结果，人工门不会自动通过。
+// [POS]: 只输出本地结果，不接工具、模型、持久运行或周期。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/fxbin/cairn/internal/app"
+)
+
+// workflowBuilderData 预览或执行同步固定文本运算；无需发送素材或启动 Agent。
+func (command Command) workflowBuilderData(ctx context.Context, action string, args []string) int {
+	label := "workflow " + action
+	run := action == "builder-data-run"
+	syntax := "<draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...>"
+	if run {
+		syntax += " --confirm-digest <sha256:...>"
+	}
+	flags := command.appFlags(label, syntax)
+	var options app.BuilderDataOptions
+	var expected string
+	flags.Uint64Var(&options.Revision, "revision", 0, "exact frozen workflow revision")
+	flags.StringVar(&options.DraftDigest, "draft-digest", "", "exact frozen draft digest")
+	if run {
+		flags.StringVar(&expected, "confirm-digest", "", "exact reviewed data plan digest; no scheduler or agent authority")
+	}
+	if !flags.parse(args, 2) || options.Revision == 0 || options.DraftDigest == "" || (run && expected == "") {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	options.DraftID = flags.Arg(0)
+	options.Bindings, err = readTaskPlannerCandidate(flags.Arg(1))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitUsage
+	}
+	if run {
+		view, err := command.Service.ExecuteBuilderData(ctx, app.WorkflowScope(scope), options, expected)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, view)
+		}
+		for _, result := range view.Results {
+			fmt.Fprintf(command.Stdout, "%s: %s", result.NodeID, result.State)
+			if result.Digest != "" {
+				fmt.Fprintf(command.Stdout, " (%s)", result.Digest)
+			}
+			if result.Reason != "" {
+				fmt.Fprintf(command.Stdout, " (%s)", result.Reason)
+			}
+			fmt.Fprintln(command.Stdout)
+		}
+		return ExitOK
+	}
+	review, err := command.Service.PreviewBuilderData(ctx, app.WorkflowScope(scope), options)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, review)
+	}
+	fmt.Fprintf(command.Stdout, "%s revision %d: built-in data operations only (no schedule or Agent run)\n", review.DraftID, review.Revision)
+	for _, step := range review.Steps {
+		operation := step.Operation
+		if operation == "" {
+			operation = "human_gate"
+		}
+		fmt.Fprintf(command.Stdout, "%s: %s; depends on %v", step.NodeID, operation, step.DependsOn)
+		if step.InputBytes != nil {
+			fmt.Fprintf(command.Stdout, "; %d bytes, %s", *step.InputBytes, step.InputDigest)
+		}
+		fmt.Fprintln(command.Stdout)
+	}
+	fmt.Fprintf(command.Stdout, "Review digest: %s\n", review.Digest)
+	return ExitOK
+}
