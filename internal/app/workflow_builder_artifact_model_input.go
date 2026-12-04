@@ -35,7 +35,7 @@ type BuilderArtifactModelReview struct {
 
 // reviewBuilderArtifactModel 从完整的来源验证和原模型预览组合独立确认域。
 func (service Service) reviewBuilderArtifactModel(ctx context.Context, scope WorkflowScope, options BuilderArtifactInputOptions, preset string) (BuilderArtifactModelReview, BuilderDataOptions, string, error) {
-	if !workflow.DefinitionID(options.TargetNodeID).Valid() {
+	if options.SourceField != "" || !workflow.DefinitionID(options.TargetNodeID).Valid() {
 		return BuilderArtifactModelReview{}, BuilderDataOptions{}, "", workflow.ErrConflict
 	}
 	source, err := service.ReadBuilderModelArtifact(ctx, scope, options.ArtifactDigest)

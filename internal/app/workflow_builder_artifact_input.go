@@ -23,6 +23,7 @@ type BuilderArtifactInputOptions struct {
 	BuilderDataOptions
 	ArtifactDigest string
 	TargetNodeID   string
+	SourceField    string
 }
 
 // BuilderArtifactInputReview 记清来源和目标的精确范围，不回显额外正文。
@@ -34,6 +35,8 @@ type BuilderArtifactInputReview struct {
 	SourceRevision uint64            `json:"source_draft_revision"`
 	SourceNode     string            `json:"source_node_id"`
 	SourceOutput   string            `json:"source_output_digest"`
+	SourceField    string            `json:"source_field,omitempty"`
+	ProjectedInput string            `json:"projected_input_digest,omitempty"`
 	TargetNode     string            `json:"target_node_id"`
 	Digest         string            `json:"digest"`
 }
@@ -78,6 +81,36 @@ func insertBuilderArtifactInput(raw []byte, target, text string) ([]byte, error)
 	return json.Marshal(data)
 }
 
+// projectBuilderArtifactInput 只接受固定结构报告的一个显式字段，不解释 JSON 路径或字符串内容。
+func projectBuilderArtifactInput(source BuilderModelArtifact, field string) (string, error) {
+	if field == "" {
+		return source.Text, nil
+	}
+	if source.OutputFormat != workflow.BuilderStructuredSummaryV1 {
+		return "", workflow.ErrConflict
+	}
+	var report workflow.BuilderStructuredSummary
+	if json.Unmarshal([]byte(source.Text), &report) != nil {
+		return "", ErrStateCorrupt
+	}
+	var selected []string
+	switch field {
+	case "summary":
+		return report.Summary, nil
+	case "key_points":
+		selected = report.KeyPoints
+	case "open_questions":
+		selected = report.OpenQuestions
+	default:
+		return "", workflow.ErrConflict
+	}
+	if len(selected) == 0 {
+		return "", fmt.Errorf("%w: selected report field is empty", workflow.ErrConflict)
+	}
+	body, err := json.Marshal(selected)
+	return string(body), err
+}
+
 // compileBuilderArtifactInput 冷读受限本地库，然后让原编译器再次拒绝非根节点和模型操作。
 func (service Service) compileBuilderArtifactInput(ctx context.Context, scope WorkflowScope, options BuilderArtifactInputOptions) (BuilderArtifactInputReview, workflow.BuilderDataPlan, error) {
 	scope, hash, err := scope.resolve()
@@ -91,8 +124,12 @@ func (service Service) compileBuilderArtifactInput(ctx context.Context, scope Wo
 	if err != nil {
 		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
 	}
+	input, err := projectBuilderArtifactInput(source, options.SourceField)
+	if err != nil {
+		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
+	}
 	data := options.BuilderDataOptions
-	data.Bindings, err = insertBuilderArtifactInput(data.Bindings, options.TargetNodeID, source.Text)
+	data.Bindings, err = insertBuilderArtifactInput(data.Bindings, options.TargetNodeID, input)
 	if err != nil {
 		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
 	}
@@ -104,6 +141,10 @@ func (service Service) compileBuilderArtifactInput(ctx context.Context, scope Wo
 		Data: review, ArtifactDigest: options.ArtifactDigest, SourceAttempt: source.AttemptID,
 		SourceDraft: source.DraftID, SourceRevision: source.DraftVersion, SourceNode: source.NodeID,
 		SourceOutput: source.OutputDigest, TargetNode: options.TargetNodeID,
+	}
+	if options.SourceField != "" {
+		sum := sha256.Sum256([]byte(input))
+		v.SourceField, v.ProjectedInput = options.SourceField, fmt.Sprintf("sha256:%x", sum)
 	}
 	body, err := json.Marshal(struct {
 		Workspace string                     `json:"workspace_hash"`
