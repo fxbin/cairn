@@ -86,7 +86,7 @@ func (store *ScheduleRegistrationStore) ensureSchema(ctx context.Context, readOn
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if id == scheduleApplicationID && (version == scheduleSchemaVersion || version == scheduleConsentSchemaVersion) {
+	if id == scheduleApplicationID && (version == scheduleSchemaVersion || version == scheduleConsentSchemaVersion || version == scheduleDispatchSchemaVersion) {
 		return tx.Commit()
 	}
 	if readOnly || id != 0 || version != 0 {
