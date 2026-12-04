@@ -51,7 +51,7 @@ func (service Service) StartTaskWorkflow(ctx context.Context, scope TaskScope, i
 	if err != nil {
 		return TaskView{}, err
 	}
-	view, attached, err := service.attachTaskWorkflow(ctx, scope, hash, id, &options)
+	view, attached, err := service.attachTaskWorkflow(ctx, scope, hash, id, &options, nil)
 	if err != nil || !attached {
 		return view, err
 	}
@@ -64,7 +64,7 @@ func (service Service) ContinueTaskWorkflow(ctx context.Context, scope TaskScope
 	if err != nil {
 		return TaskView{}, err
 	}
-	view, _, err := service.attachTaskWorkflow(ctx, scope, hash, id, nil)
+	view, _, err := service.attachTaskWorkflow(ctx, scope, hash, id, nil, nil)
 	if err != nil {
 		return view, err
 	}
@@ -72,7 +72,7 @@ func (service Service) ContinueTaskWorkflow(ctx context.Context, scope TaskScope
 }
 
 // attachTaskWorkflow 用工作区锁串行化单独分配、准备与确认。退出锁后才启动 Run。
-func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, hash string, id TaskID, options *TaskWorkflowOptions) (TaskView, bool, error) {
+func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, hash string, id TaskID, options *TaskWorkflowOptions, prepared *PreparedTaskFirstStartOptions) (TaskView, bool, error) {
 	lease, err := acquireWorkspaceLock(scope.StateDir, hash)
 	if err != nil {
 		return TaskView{}, false, err
@@ -86,6 +86,11 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	view, err := readTaskView(ctx, store, scope.StateDir, hash, id)
 	if err != nil {
 		return TaskView{}, false, err
+	}
+	if prepared != nil {
+		if err := checkPreparedTaskFirstStart(ctx, scope, hash, view, *prepared); err != nil {
+			return view, false, err
+		}
 	}
 	if view.WorkflowBinding != nil {
 		if options != nil && (view.WorkflowBinding.ReviewedPlanDigest != "" || view.WorkflowBinding.AuthorizedRevision != options.Revision ||
