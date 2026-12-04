@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 当前已保存源草案及用户填写的有限周期。
+ * [INPUT]: 当前已审阅配方、可选冻结草案与用户填写的有限周期。
  * [OUTPUT]: 可核对时隙和精确的确认、查询、撤销状态。
  * [POS]: 仅管理授权，不启动前台 Runtime、后台服务或任务。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView } from "../desktop/types";
+import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView } from "../desktop/types";
 
 interface RecurringProps {
   workspace: string;
@@ -35,6 +35,10 @@ const slotStates: Record<string, string> = {
 
 /** 先展示实际时隙，再用完全相同的输入确认；读取和撤销不依赖预览。 */
 export default function RecurringAutomationPanel(props: RecurringProps) {
+  const [linkDraft, setLinkDraft] = useState(false);
+  const [draftId, setDraftId] = useState("");
+  const [draftRevision, setDraftRevision] = useState("");
+  const [matchedDraft, setMatchedDraft] = useState<BuilderReviewView | null>(null);
   const [seriesId, setSeriesId] = useState("");
   const [first, setFirst] = useState("");
   const [interval, setInterval] = useState("60");
@@ -49,6 +53,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const series = seriesId.trim();
 
   function invalidate() {
+    setMatchedDraft(null);
     setView(null);
     setReviewed(null);
     setSlotResult(null);
@@ -64,31 +69,52 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     const lookup = { workspace: props.workspace, task_id: props.taskId, series_id: series };
     try {
       let next: RecurringScheduleDesktopView;
+      let expectedDraft: RecurringScheduleRequest | undefined;
       if (action === "preview") {
         const firstAt = new Date(first);
         if (!props.ready || !Number.isFinite(firstAt.getTime())) {
           setError("请先核验源草案，并选择有效的本地开始时间。");
           return;
         }
-        const request = {
+        let draft: BuilderReviewView | null = null;
+        if (linkDraft) {
+          const id = draftId.trim();
+          const revision = Number(draftRevision);
+          if (!id || !Number.isSafeInteger(revision) || revision < 1) {
+            setError("请填写冻结草案 ID 和确切版本。");
+            return;
+          }
+          draft = await desktop.readWorkflowBuilderReview({ workspace: props.workspace, draft_id: id, revision });
+          if (draft.id !== id || draft.revision !== revision || !draft.review.review_only || !draft.review.digest) {
+            throw new Error("draft scope mismatch");
+          }
+        }
+        const request: RecurringScheduleRequest = {
           ...lookup, task_revision: props.taskRevision, definition_revision: props.definitionRevision,
           plan_digest: props.planDigest, first_at: firstAt.toISOString(), interval_minutes: Number(interval),
           window_minutes: Number(window), count: Number(count),
+          ...(draft ? { draft_id: draft.id, draft_revision: draft.revision, draft_digest: draft.review.digest } : {}),
         };
         next = await desktop.previewRecurringAutomation(request);
+        expectedDraft = request;
+        setMatchedDraft(draft);
         setReviewed(request);
       } else if (action === "confirm" && reviewed && view?.state === "preview" && props.ready) {
+        expectedDraft = reviewed;
         next = await desktop.confirmRecurringAutomation({ ...reviewed, digest: view.digest });
         setReviewed(null);
       } else if (action === "revoke" && view?.state === "confirmed") {
         next = await desktop.revokeRecurringAutomation({ ...lookup, digest: view.digest });
       } else if (action === "read") {
         next = await desktop.readRecurringAutomation(lookup);
+        setMatchedDraft(null);
         setReviewed(null);
       } else {
         return;
       }
       if (next.series_id !== series || next.task_id !== props.taskId) throw new Error("scope mismatch");
+      if (expectedDraft && (next.draft_id !== expectedDraft.draft_id || next.draft_revision !== expectedDraft.draft_revision ||
+        next.draft_digest !== expectedDraft.draft_digest)) throw new Error("draft receipt mismatch");
       setView(next);
     } catch {
       invalidate();
@@ -130,10 +156,28 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
         <label>间隔（分钟） <input type="number" min="1" max="1440" value={interval} onChange={(event) => { setInterval(event.target.value); invalidate(); }} /></label>
         <label>每次的启动窗口（分钟） <input type="number" min="1" max="1440" value={window} onChange={(event) => { setWindow(event.target.value); invalidate(); }} /></label>
         <label>次数 <input type="number" min="2" max="8" value={count} onChange={(event) => { setCount(event.target.value); invalidate(); }} /></label>
-        <button type="button" disabled={!series || !first || !props.ready} onClick={() => void perform("preview")}>预览周期</button>
+        <label><input type="checkbox" checked={linkDraft} onChange={(event) => { setLinkDraft(event.target.checked); invalidate(); }} /> 关联已冻结的工作流草案</label>
+        {linkDraft && (
+          <>
+            <label>工作流草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); invalidate(); }} /></label>
+            <label>工作流草案版本 <input type="number" min="1" step="1" value={draftRevision} onChange={(event) => { setDraftRevision(event.target.value); invalidate(); }} /></label>
+            <p>仅支持执行、程序验证、独立审查、人工验收四段直连流程。请核对草案意图与已审阅配方一致，不会执行草案文字。</p>
+          </>
+        )}
+        <button type="button" disabled={!series || !first || !props.ready || (linkDraft && (!draftId.trim() || !draftRevision))} onClick={() => void perform("preview")}>预览周期</button>
         {view && (
           <>
             <p role="status">周期状态：{states[view.state] ?? "未知"}</p>
+            {view.draft_id && (
+              <>
+                <p>冻结草案：{matchedDraft?.review.draft.name} {view.draft_id}，版本 {view.draft_revision}。运行使用上方已审阅的固定配方。</p>
+                {matchedDraft && (
+                  <ol aria-label="被冻结草案的节点">
+                    {matchedDraft.review.draft.nodes.map((node) => <li key={node.id}>{node.id}：{node.goal}</li>)}
+                  </ol>
+                )}
+              </>
+            )}
             <ol aria-label="精确周期时隙 UTC">
               {view.slots.map((slot) => (
                 <li key={slot.index}>
