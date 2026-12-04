@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useEffect, useRef, useState } from "react";
+import SavedTaskPlanReview from "./SavedTaskPlanReview";
 import { desktop } from "../desktop/client";
 import type { TaskPlanPreviewView } from "../desktop/types";
 
@@ -75,6 +76,7 @@ function Preview({ workspace, taskId, revision }: TaskPlanReviewProps) {
   };
 
   const criteria = plan.definition.verification?.criteria ?? [];
+  const savedRevision = saveStatus === "saved" ? plan.definition.revision : plan.expected_definition_revision;
   return (
     <section aria-label="任务计划审阅">
       <p>查看预览不会写入。保存只记录草案，不会调用模型或开始执行。</p>
@@ -99,6 +101,9 @@ function Preview({ workspace, taskId, revision }: TaskPlanReviewProps) {
               onClick={() => void saveReviewed()}>
               {saveStatus === "pending" ? "正在保存草案…" : "保存此审阅草案"}
             </button>}
+      {savedRevision > 0 && saveStatus !== "pending" && saveStatus !== "unknown" && (
+        <SavedTaskPlanReview key={savedRevision} workspace={workspace} taskId={taskId} taskRevision={revision} definitionRevision={savedRevision} />
+      )}
     </section>
   );
 }
