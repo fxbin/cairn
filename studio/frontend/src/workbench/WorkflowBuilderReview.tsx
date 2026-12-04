@@ -7,7 +7,8 @@
  */
 import { useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderCandidateView, BuilderReviewView, BuilderTimingReviewView } from "../desktop/types";
+import type { BuilderCandidateView, BuilderReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
+import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
 
 const sampleIntent = "整理两份已提供的模拟记录，汇总后交给我审阅。";
 const sampleProposal = JSON.stringify({
@@ -32,7 +33,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   const [window, setWindow] = useState("");
   const [count, setCount] = useState("");
   const [draft, setDraft] = useState<BuilderReviewView | null>(null);
-  const [timing, setTiming] = useState<BuilderTimingReviewView | null>(null);
+  const [timing, setTiming] = useState<{ request: BuilderTimingReviewRequest; view: BuilderTimingReviewView } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const version = Number(revision);
@@ -121,10 +122,11 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
     }
     setBusy(true);
     try {
-      setTiming(await desktop.previewWorkflowBuilderTiming({
+      const request = {
         workspace, draft_id: draft.id, revision: draft.revision, draft_digest: draft.review.digest,
         first_at: at.toISOString(), interval_minutes: Number(interval), window_minutes: Number(window), count: Number(count),
-      }));
+      };
+      setTiming({ request, view: await desktop.previewWorkflowBuilderTiming(request) });
     } catch {
       setError("无法预览。请核对时间窗口：最多 8 次，全部须在未来 24 小时内。");
     } finally {
@@ -176,9 +178,10 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
             <label>窗口（分钟） <input type="number" min="1" max="1440" value={window} onChange={(event) => { setWindow(event.target.value); clearTiming(); }} /></label>
             <label>次数 <input type="number" min="2" max="8" value={count} onChange={(event) => { setCount(event.target.value); clearTiming(); }} /></label>
             <button type="button" disabled={!first || !interval || !window || !count} onClick={() => void preview()}>预览时间窗口</button>
-            {timing && <ol aria-label="时间窗口（本地）">{timing.slots.map((slot) => (
+            {timing && <ol aria-label="时间窗口（本地）">{timing.view.slots.map((slot) => (
               <li key={slot.index}><time dateTime={slot.at}>{new Date(slot.at).toLocaleString()}</time> 至 <time dateTime={slot.expires_at}>{new Date(slot.expires_at).toLocaleString()}</time>（不含结束时刻）</li>
             ))}</ol>}
+            {timing && <WorkflowBuilderRehearsal key={timing.view.digest} graph={draft.review} request={timing.request} timing={timing.view} />}
           </>
         )}
       </fieldset>
