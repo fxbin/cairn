@@ -1,5 +1,5 @@
 // [INPUT]: 调度登记、用户指定截止时刻及显式审阅摘要。
-// [OUTPUT]: 续推范围与确认、撤销回执；不触发执行。
+// [OUTPUT]: 续推审阅、确认、撤销及分开的显式续推入口。
 // [POS]: CLI 与首步授权入口分开。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -18,7 +18,7 @@ import (
 func (command Command) workflowScheduleContinuation(ctx context.Context, action string, args []string) int {
 	label := "workflow " + action
 	hasExpiry := action == "schedule-continuation-preview" || action == "schedule-continuation-confirm"
-	hasDigest := action == "schedule-continuation-confirm" || action == "schedule-continuation-revoke"
+	hasDigest := action == "schedule-continuation-confirm" || action == "schedule-continuation-revoke" || action == "schedule-continuation-run"
 	signature := "<schedule-id>"
 	if hasExpiry {
 		signature += " --expires-at <RFC3339>"
@@ -67,6 +67,10 @@ func (command Command) workflowScheduleContinuation(ctx context.Context, action 
 		}
 		fmt.Fprintf(command.Stdout, "%s: program and review preview only (not authorized)\nProposal digest: %s\n", id, view.ProposalDigest)
 		return ExitOK
+	}
+	if action == "schedule-continuation-run" {
+		outcome, err := command.Service.DispatchWorkflowScheduleContinuation(ctx, scope, id, digest, nil)
+		return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
 	}
 	var view app.WorkflowScheduleContinuationConsentView
 	switch action {
