@@ -12,6 +12,7 @@ schedule_catalog.go: 只读快照分页，复用冻结登记的完整性校验�
 schedule_registration.go: 独立 SQLite 草案库；显式新建、幂等重读、不覆盖。
 schedule_consent.go: 独立登记库中的单次确认、按任务排重和保留撤销事实。
 schedule_dispatch.go: 同一调度库原子领取确切时隙，跨登记按任务去重，冷读不重派。
+schedule_continuation.go: 独立库保存首步后确认回执，冷读不建库、保留撤销且不覆盖。
 schedule_start.go: 在同一调度库对首个执行尝试唯一保留，不生成运行。
 store.go: 单连接 SQLite、迁移校验、CAS 追加、实例列表、Run 归属查找与完整性检查。已观察取消先于解码，不代表内容损坏。
 scan_cancellation_test.go: 真实查询和已观察取消窗口回归。字段损坏仍拒绝。
