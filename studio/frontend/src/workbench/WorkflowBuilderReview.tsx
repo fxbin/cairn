@@ -214,6 +214,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
         )}
         {draft && (
           <>
+            <p>冻结草案 ID：{draft.id}，版本 {draft.revision}。要绑定已审阅配方，请在任务中心的「有限周期自动化」中选择此草案。</p>
             <label>首次时间（本地） <input type="datetime-local" value={first} onChange={(event) => { setFirst(event.target.value); clearTiming(); }} /></label>
             <label>间隔（分钟） <input type="number" min="1" max="1440" value={interval} onChange={(event) => { setInterval(event.target.value); clearTiming(); }} /></label>
             <label>窗口（分钟） <input type="number" min="1" max="1440" value={window} onChange={(event) => { setWindow(event.target.value); clearTiming(); }} /></label>

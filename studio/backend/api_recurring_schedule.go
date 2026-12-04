@@ -1,4 +1,4 @@
-// [INPUT]: 显式选中的已保存草案、周期规则和精确独立确认。
+// [INPUT]: 显式选中的已保存配方、可选冻结草案、周期规则和精确独立确认。
 // [OUTPUT]: 按原配方查看、准备确认或撤销有限周期，不启动运行。
 // [POS]: 桌面桥复用 App 审阅和持久授权；不拥有独立运行时。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -29,6 +29,9 @@ type RecurringScheduleRequest struct {
 	TaskRevision       uint64 `json:"task_revision"`
 	DefinitionRevision uint64 `json:"definition_revision"`
 	PlanDigest         string `json:"plan_digest"`
+	DraftID            string `json:"draft_id,omitempty"`
+	DraftRevision      uint64 `json:"draft_revision,omitempty"`
+	DraftDigest        string `json:"draft_digest,omitempty"`
 	FirstAt            string `json:"first_at"`
 	IntervalMinutes    int    `json:"interval_minutes"`
 	WindowMinutes      int    `json:"window_minutes"`
@@ -44,11 +47,14 @@ type RecurringScheduleSlotView struct {
 
 // RecurringScheduleDesktopView 只暴露所选周期的审阅结果与确认状态。
 type RecurringScheduleDesktopView struct {
-	SeriesID string                      `json:"series_id"`
-	TaskID   string                      `json:"task_id"`
-	State    string                      `json:"state"`
-	Digest   string                      `json:"digest"`
-	Slots    []RecurringScheduleSlotView `json:"slots"`
+	SeriesID      string                      `json:"series_id"`
+	TaskID        string                      `json:"task_id"`
+	State         string                      `json:"state"`
+	Digest        string                      `json:"digest"`
+	DraftID       string                      `json:"draft_id,omitempty"`
+	DraftRevision uint64                      `json:"draft_revision,omitempty"`
+	DraftDigest   string                      `json:"draft_digest,omitempty"`
+	Slots         []RecurringScheduleSlotView `json:"slots"`
 }
 
 // recurringDesktopScope 验证身份并复用桌面工作区解析。
@@ -71,6 +77,7 @@ func recurringDesktopOptions(request RecurringScheduleRequest) (app.RecurringSch
 	return app.RecurringScheduleOptions{
 		ID: request.SeriesID, TaskID: app.TaskID(request.TaskID),
 		Anchor:  app.TaskPlanReviewAnchor{TaskRevision: request.TaskRevision, DefinitionRevision: request.DefinitionRevision, Digest: request.PlanDigest},
+		Draft:   app.RecurringDraftAnchor{DraftID: request.DraftID, Revision: request.DraftRevision, Digest: request.DraftDigest},
 		FirstAt: at, Interval: time.Duration(request.IntervalMinutes) * time.Minute, Window: time.Duration(request.WindowMinutes) * time.Minute, Count: request.Count,
 	}, nil
 }
@@ -81,7 +88,8 @@ func recurringDesktopView(view app.RecurringScheduleView) RecurringScheduleDeskt
 	for _, slot := range view.Slots {
 		slots = append(slots, RecurringScheduleSlotView{Index: slot.Index, At: slot.At, ExpiresAt: slot.ExpiresAt})
 	}
-	return RecurringScheduleDesktopView{SeriesID: view.Terms.Schedule.ID, TaskID: string(view.Terms.TaskID), State: view.State, Digest: view.Digest, Slots: slots}
+	return RecurringScheduleDesktopView{SeriesID: view.Terms.Schedule.ID, TaskID: string(view.Terms.TaskID), State: view.State, Digest: view.Digest, Slots: slots,
+		DraftID: view.Terms.DraftID, DraftRevision: view.Terms.DraftRevision, DraftDigest: view.Terms.DraftDigest}
 }
 
 // PreviewRecurringAutomation 返回当前草案的精确有限范围，不保存。
