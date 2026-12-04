@@ -175,6 +175,7 @@ workflow_schedule_recurring.go: 单独审阅并记录有限周期配方，不领
 workflow_schedule_recurring_draft.go: 冻结草案与已审核固定配方的有界线性对照；确认、领取与启动核对来源，不执行草案文字。
 workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/计划，冷读证据，不启动执行。
 workflow_schedule_recurring_start_review.go: 核验首启无历史领取、原配方、未来时隙与两段模型范围；只读且不授权。
+workflow_schedule_recurring_reviewed_start.go: 单独验证前台启动审阅和原确认、模型准入及窄能力范围，再复用前台执行器。
 workflow_schedule_recurring_run.go: 显式前台按周期创建独立任务，核验后停人工，不安装或补跑。
 workflow_schedule_consent.go: 锁内重验一次性确认并持久化，提供只读确认查询和精确撤销，不派发。
 workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读待对账，不产生运行。

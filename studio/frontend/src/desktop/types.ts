@@ -905,6 +905,7 @@ export interface RecurringStartReview {
   draft_revision?: number;
   draft_digest?: string;
   slots: RecurringScheduleDesktopView["slots"];
+  start_blockers?: string[];
   providers: {
     step_id: string;
     base_url: string;
@@ -914,6 +915,17 @@ export interface RecurringStartReview {
     data_categories: string[];
   }[];
   digest: string;
+}
+
+export interface RecurringAutomationStartRequest extends RecurringScheduleLookup {
+  review_digest: string;
+}
+
+export interface RecurringAutomationControlView {
+  series_id: string;
+  task_id: string;
+  review_digest?: string;
+  state: string;
 }
 
 export interface RecurringSlotResultRequest extends RecurringScheduleLookup {

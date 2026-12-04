@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 当前已审阅配方、可选冻结草案与用户填写的有限周期。
  * [OUTPUT]: 可核对时隙和精确的确认、查询、撤销状态。
- * [POS]: 仅管理授权与只读首启审阅，不启动 Runtime、服务或任务。
+ * [POS]: 独立确认实际前台启动，不启后台服务，不替代运行事实。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView, RecurringStartReview } from "../desktop/types";
+import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView, RecurringStartReview, RecurringAutomationControlView } from "../desktop/types";
 
 interface RecurringProps {
   workspace: string;
@@ -34,6 +34,22 @@ const reviewSources: Record<string, string> = {
   permitted_workspace_reads: "获准读取的工作区内容",
 };
 
+const startBlockers: Record<string, string> = {
+  required_admission_disabled: "需要开启强制模型准入",
+  additional_capabilities: "当前启用的额外能力不在这次启动范围内",
+  model_admission_unverified: "两段模型都必须通过当前配置的准入核验",
+};
+
+const foregroundStates: Record<string, string> = {
+  active: "已收到前台请求，可能仍在等待时隙",
+  cancel_requested: "已请求取消，等待收尾",
+  canceled: "前台循环已取消，已写入的结果不变",
+  stopped_requires_readback: "已停止，请核对各时隙和工作流",
+  no_future_slot: "未运行：没有剩余未来时隙",
+  finished: "前台循环已结束，任务结果以时隙记录为准",
+  not_observed: "当前进程没有这个句柄，不代表没有历史记录",
+};
+
 const slotStates: Record<string, string> = {
   unclaimed: "未找到领取记录",
   claimed_needs_reconciliation: "已领取，需核对后续状态",
@@ -54,6 +70,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const [count, setCount] = useState("2");
   const [view, setView] = useState<RecurringScheduleDesktopView | null>(null);
   const [reviewed, setReviewed] = useState<RecurringScheduleRequest | null>(null);
+  const [foreground, setForeground] = useState<RecurringAutomationControlView | null>(null);
   const [startReview, setStartReview] = useState<RecurringStartReview | null>(null);
   const [slotResult, setSlotResult] = useState<RecurringSlotResultView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,6 +83,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     setView(null);
     setReviewed(null);
     setStartReview(null);
+    setForeground(null);
     setSlotResult(null);
     setError("");
   }
@@ -118,6 +136,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
         next = await desktop.revokeRecurringAutomation({ ...lookup, digest: view.digest });
       } else if (action === "read") {
         next = await desktop.readRecurringAutomation(lookup);
+        setForeground(null);
         setMatchedDraft(null);
         setReviewed(null);
       } else {
@@ -153,6 +172,33 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
       setStartReview(next);
     } catch {
       setError("无法核验首启范围。确认可能失效、配方已变化，或周期已被领取；请先读取最新状态。");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function controlForeground(action: "start" | "observe" | "cancel") {
+    if (inFlight.current || !view || view.state === "preview") return;
+    const lookup = { workspace: props.workspace, series_id: series, task_id: props.taskId, digest: view.digest };
+    const reviewDigest = action === "start" ? startReview?.digest : foreground?.review_digest;
+    if (action !== "observe" && !reviewDigest) return;
+    if (action === "start" && (view.state !== "confirmed" || startReview?.start_blockers?.length || foreground?.state === "active")) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    if (action === "start") setStartReview(null);
+    try {
+      const next = action === "observe" ? await desktop.observeRecurringAutomationForeground(lookup) :
+        action === "start" ? await desktop.startRecurringAutomationForeground({ ...lookup, review_digest: reviewDigest! }) :
+        await desktop.cancelRecurringAutomationForeground({ ...lookup, review_digest: reviewDigest! });
+      if (next.series_id !== series || next.task_id !== props.taskId ||
+        (action === "start" && (next.state !== "active" || next.review_digest !== reviewDigest))) {
+        throw new Error("unexpected foreground acknowledgement");
+      }
+      setForeground(next);
+    } catch {
+      setError(action === "start" ? "未能确认启动。先检查前台状态，再重新审阅，不要盲目重试。" : "未能核验前台操作。请刷新状态。");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -236,6 +282,9 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
               <button type="button" onClick={() => void reviewStart()}>审阅首启范围（不启动）</button>
               <button type="button" onClick={() => void perform("revoke")}>撤销周期授权</button>
             </>}
+            {view.state !== "preview" && <button type="button" onClick={() => void controlForeground("observe")}>查看本机前台状态</button>}
+            {foreground && <p role="status">{foregroundStates[foreground.state] ?? "前台状态未知"}</p>}
+            {foreground?.state === "active" && <button type="button" onClick={() => void controlForeground("cancel")}>取消本次前台运行</button>}
             {startReview && <section aria-label="已审核周期首启范围">
               <h4>首启范围</h4>
               <p>源任务版本 {startReview.task_revision}，配方 {startReview.definition_id} 版本 {startReview.definition_revision}。只审阅仍在未来的窗口，不包含已错过时隙。</p>
@@ -248,7 +297,12 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
                 {provider.admitted ? "已找到匹配的模型准入" : "未核验到匹配的模型准入"}。
                 可能发送：{provider.data_categories.map((source) => reviewSources[source] ?? source).join("、")}。
               </li>)}</ul>
-              <p>尚未启动任务，也未发送给模型。</p>
+              <p>审阅本身不发请求。明确启动后，Studio 必须保持运行；每轮按上面的范围运行并保留原工具审批，到人工验收处停下。</p>
+              {!!startReview.start_blockers?.length && <ul aria-label="首启阻碍">{startReview.start_blockers.map((item) =>
+                <li key={item}>{startBlockers[item] ?? "启动范围未核验"}</li>
+              )}</ul>}
+              <button type="button" disabled={!!startReview.start_blockers?.length || foreground?.state === "active"}
+                onClick={() => void controlForeground("start")}>确认在本机前台运行这些时隙</button>
             </section>}
           </>
         )}
