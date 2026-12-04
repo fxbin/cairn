@@ -43,6 +43,7 @@ import WorkflowsView from "./workbench/WorkflowsView";
 import TaskCenter from "./workbench/TaskCenter";
 import ScheduleCatalog from "./workbench/ScheduleCatalog";
 import WorkflowBuilderReview from "./workbench/WorkflowBuilderReview";
+import BuilderDataSeriesStatus from "./workbench/BuilderDataSeriesStatus";
 import { WorkflowInstanceControls } from "./workbench/WorkflowInstanceControls";
 import {
   WorkflowBlueprintCard,
@@ -5044,6 +5045,7 @@ export default function App() {
                 <p>请先选择工作区。</p>
               )}
               {workspace && <WorkflowBuilderReview key={workspace} workspace={workspace} />}
+              {workspace && <BuilderDataSeriesStatus key={"data-series:" + workspace} workspace={workspace} />}
               {workspace && <ScheduleCatalog key={workspace} workspace={workspace} onOpenRun={selectRun} />}
               <button type="button" className="wb-secondary" onClick={closeToSession}>
                 返回工作区

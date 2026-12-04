@@ -771,6 +771,17 @@ export interface BuilderReviewView {
   review: BuilderCandidateView;
 }
 
+export interface BuilderDataSeriesRequest {
+  workspace: string;
+  series_id: string;
+}
+
+export interface BuilderDataSeriesDesktopView {
+  series_id: string;
+  state: string;
+  slots: { index: number; at: string; expires_at: string; state: string; receipt_digest?: string }[];
+}
+
 export interface BuilderTimingReviewRequest extends BuilderReviewLookup {
   draft_digest: string;
   first_at: string;
