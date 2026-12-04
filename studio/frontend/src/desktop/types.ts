@@ -771,6 +771,30 @@ export interface BuilderReviewView {
   review: BuilderCandidateView;
 }
 
+export interface BuilderDataRunRequest extends BuilderReviewLookup {
+  draft_digest: string;
+  bindings: { node_id: string; operation: string; text?: string }[];
+}
+
+export interface BuilderDataRunConfirmation extends BuilderDataRunRequest {
+  confirmed_digest: string;
+  record_receipt: boolean;
+}
+
+export interface BuilderDataReview {
+  draft_id: string;
+  draft_revision: number;
+  draft_digest: string;
+  digest: string;
+  steps: { node_id: string; operation?: string; depends_on?: string[]; input_bytes?: number; input_digest?: string }[];
+}
+
+export interface BuilderDataExecution {
+  review: BuilderDataReview;
+  receipt_digest?: string;
+  results: { node_id: string; state: string; output?: string; output_digest?: string; blocked_by?: string[]; reason?: string }[];
+}
+
 export interface BuilderDataSeriesRequest {
   workspace: string;
   series_id: string;
