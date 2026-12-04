@@ -61,6 +61,8 @@ import type {
   PreparedTaskFirstStartRequest,
   TaskControlResult,
   TaskDetail,
+  RecurringSlotResultRequest,
+  RecurringSlotResultView,
   RecurringScheduleLookup,
   RecurringScheduleRequest,
   RecurringScheduleDesktopView,
@@ -156,6 +158,8 @@ export const desktop = {
     call(() => DesktopAPI.ConfirmRecurringAutomation(request)),
   readRecurringAutomation: (request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView> =>
     call(() => DesktopAPI.ReadRecurringAutomation(request)),
+  readRecurringAutomationSlot: (request: RecurringSlotResultRequest): Promise<RecurringSlotResultView> =>
+    call(() => DesktopAPI.ReadRecurringAutomationSlot(request)),
   revokeRecurringAutomation: (request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView> =>
     call(() => DesktopAPI.RevokeRecurringAutomation(request)),
   listScheduleRegistrations: (request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage> =>

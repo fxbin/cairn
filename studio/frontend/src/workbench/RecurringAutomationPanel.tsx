@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { RecurringScheduleRequest, RecurringScheduleDesktopView } from "../desktop/types";
+import type { RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView } from "../desktop/types";
 
 interface RecurringProps {
   workspace: string;
@@ -26,6 +26,13 @@ const states: Record<string, string> = {
   clock_before_confirmation: "系统时间早于确认记录",
 };
 
+const slotStates: Record<string, string> = {
+  unclaimed: "未找到领取记录",
+  claimed_needs_reconciliation: "已领取，需核对后续状态",
+  prepared: "任务已准备，尚未核验到关联工作流",
+  workflow_linked: "已核验关联工作流",
+};
+
 /** 先展示实际时隙，再用完全相同的输入确认；读取和撤销不依赖预览。 */
 export default function RecurringAutomationPanel(props: RecurringProps) {
   const [seriesId, setSeriesId] = useState("");
@@ -35,6 +42,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const [count, setCount] = useState("2");
   const [view, setView] = useState<RecurringScheduleDesktopView | null>(null);
   const [reviewed, setReviewed] = useState<RecurringScheduleRequest | null>(null);
+  const [slotResult, setSlotResult] = useState<RecurringSlotResultView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
@@ -43,6 +51,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   function invalidate() {
     setView(null);
     setReviewed(null);
+    setSlotResult(null);
     setError("");
   }
 
@@ -51,6 +60,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     inFlight.current = true;
     setBusy(true);
     setError("");
+    setSlotResult(null);
     const lookup = { workspace: props.workspace, task_id: props.taskId, series_id: series };
     try {
       let next: RecurringScheduleDesktopView;
@@ -89,6 +99,26 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     }
   }
 
+  async function readSlot(index: number) {
+    if (inFlight.current || !view || view.state === "preview") return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    setSlotResult(null);
+    try {
+      const outcome = await desktop.readRecurringAutomationSlot({
+        workspace: props.workspace, task_id: props.taskId, series_id: series, index,
+      });
+      if (outcome.index !== index) throw new Error("slot mismatch");
+      setSlotResult(outcome);
+    } catch {
+      setError("未能核验该时隙的持久状态。");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <details>
       <summary>有限周期自动化</summary>
@@ -108,6 +138,16 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
               {view.slots.map((slot) => (
                 <li key={slot.index}>
                   <time dateTime={slot.at}>{slot.at}</time> 至 <time dateTime={slot.expires_at}>{slot.expires_at}</time>（UTC）
+                  {view.state !== "preview" && (
+                    <button aria-label={`查看第 ${slot.index} 个时隙结果`} type="button" onClick={() => void readSlot(slot.index)}>查看结果</button>
+                  )}
+                  {slotResult?.index === slot.index && (
+                    <div role="status">
+                      <p>{slotStates[slotResult.state] ?? "状态未知"}</p>
+                      {slotResult.task_id && <p>任务：{slotResult.task_id}</p>}
+                      {slotResult.workflow_id && <p>工作流：{slotResult.workflow_id}（{slotResult.workflow_phase === "waiting_human" ? "等待人工验收" : slotResult.workflow_phase || "阶段未知"}）</p>}
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
