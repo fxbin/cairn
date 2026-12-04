@@ -127,6 +127,7 @@ task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，
 task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
+workflow_builder_named_source.go: 核验明确启用的候选预设和准入，并阻止重定向。
 workflow_builder_provider_draft.go: 仅以显式注入的模型端口有界生成候选，不传上下文或工具，不持久化。
 workflow_builder_draft.go: 可注入自然语言建议端及独立工作流只读验证，不接执行。
 workflow_builder_versions.go: 独立冻结审核草案修订；不接可执行定义或调度。
