@@ -214,6 +214,8 @@ interface DesktopBindings {
   ObserveStudioBuilderDataSeries(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesControlView>;
   CancelStudioBuilderDataSeries(request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView>;
   PreviewStudioBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;
+  PreviewStudioStructuredBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;
+  RunStudioStructuredBuilderModelData(request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution>;
   RunStudioBuilderModelData(request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution>;
   PreviewStudioBuilderModelAttempt(request: BuilderModelAttemptPreviewRequest): Promise<BuilderModelAttemptReview>;
   RunStudioBuilderModelAttempt(request: BuilderModelAttemptConfirmation): Promise<BuilderModelDataExecution>;

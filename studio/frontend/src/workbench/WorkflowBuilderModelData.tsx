@@ -20,12 +20,13 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
   locked: boolean;
   onLock: (locked: boolean) => void;
 }) {
+  const [structured, setStructured] = useState(false);
   const [record, setRecord] = useState(false);
   const [attempt, setAttempt] = useState("");
   const [artifactDigest, setArtifactDigest] = useState("");
   const [recordedID, setRecordedID] = useState("");
   const [node, setNode] = useState("");
-  const [review, setReview] = useState<{ request: BuilderDataRunRequest; view: BuilderModelDataReview; attemptID?: string; digest: string } | null>(null);
+  const [review, setReview] = useState<{ request: BuilderDataRunRequest; view: BuilderModelDataReview; attemptID?: string; structured: boolean; digest: string } | null>(null);
   const [result, setResult] = useState<BuilderModelDataExecution | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +72,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
         const request = { ...review.request, confirmed_digest: review.digest };
         const execution = review.attemptID ?
           await desktop.runStudioBuilderModelAttempt({ ...request, attempt_id: review.attemptID }) :
-          await desktop.runStudioBuilderModelData(request);
+          review.structured ? await desktop.runStudioStructuredBuilderModelData(request) : await desktop.runStudioBuilderModelData(request);
         if (execution.review_digest !== review.digest) throw new Error("scope mismatch");
         setRecordedID(review.attemptID ?? "");
         setResult(execution);
@@ -80,13 +81,15 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
           binding.node_id === node && binding.operation === "join_text" ? { ...binding, operation: "summarize_with_model" } : binding) };
         const recording = id ? await desktop.previewStudioBuilderModelAttempt({ ...request, attempt_id: id }) : null;
         if (recording && (recording.attempt_id !== id || !recording.digest)) throw new Error("attempt mismatch");
-        const view = recording ? recording.model : await desktop.previewStudioBuilderModelData(request);
+        const view = recording ? recording.model : structured ?
+          await desktop.previewStudioStructuredBuilderModelData(request) : await desktop.previewStudioBuilderModelData(request);
+        if (structured ? view.output_format !== "summary_v1" : !!view.output_format) throw new Error("format mismatch");
         if (!view.digest || !view.destination || !view.payload || view.data.draft_id !== request.draft_id ||
           view.data.draft_revision !== request.revision || view.data.draft_digest !== request.draft_digest ||
           !view.data.steps.some((step) => step.node_id === node && step.operation === "summarize_with_model")) {
           throw new Error("scope mismatch");
         }
-        setReview({ request, view, attemptID: recording?.attempt_id, digest: recording?.digest ?? view.digest });
+        setReview({ request, view, attemptID: recording?.attempt_id, structured, digest: recording?.digest ?? view.digest });
       }
     } catch {
       setError(send && review?.attemptID ? `未能确认结果。请先在模型尝试记录中查询 ${review.attemptID}，不要用新 ID 重发。` :
@@ -110,7 +113,10 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
         <option value="">选择一个</option>
         {availableNodes.map((id) => <option key={id} value={id}>{id}</option>)}
       </select></label>
-      <label><input type="checkbox" checked={record} onChange={(event) => {
+      <label><input type="checkbox" checked={structured} disabled={record} onChange={(event) => {
+        setStructured(event.target.checked); setReview(null); setResult(null); setError("");
+      }} />使用固定 JSON 摘要、要点、疑问（不保存）</label>
+      <label><input type="checkbox" checked={record} disabled={structured} onChange={(event) => {
         setRecord(event.target.checked); setReview(null); setResult(null); setRecordedID(""); setArtifactDigest(""); setError("");
       }} />保存可查询的尝试与节点摘要，不保存原文</label>
       {record && <label>本次尝试 ID <input value={attempt} maxLength={128} onChange={(event) => {
@@ -119,6 +125,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
       <button type="button" disabled={!node || (record && !attempt.trim())} onClick={() => void submit(false)}>预览确切发送内容</button>
       {review && <section aria-label="模型发送范围">
         <p>目的地：<code>{review.view.destination}</code>，模型：{review.view.model}。下方是仅有的两条文本消息。</p>
+        {review.structured && <p>只接受固定 JSON 格式，格式错误时下游不会接收到这次模型输出。</p>}
         <h4>固定的汇总要求</h4><pre>{review.view.instruction}</pre>
         <h4>实际发送的前序文本（JSON）</h4><pre>{review.view.payload}</pre>
         {review.attemptID && <p>记录 ID：{review.attemptID}。该 ID 不能重新发送，即使响应未得到确认。</p>}
