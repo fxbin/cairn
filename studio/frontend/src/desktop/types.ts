@@ -680,6 +680,28 @@ export interface ScheduleCatalogPage {
   next_cursor?: string;
 }
 
+export interface ScheduleDetailRequest extends WorkspaceRequest {
+  schedule_id: string;
+}
+
+export interface ScheduleDetailView {
+  registration: ScheduleCatalogItem;
+  confirmation?: {
+    state: string;
+    confirmed_at: string;
+    expires_at: string;
+    revoked_at?: string;
+  };
+  dispatch?: {
+    slot: string;
+    claimed_at: string;
+    state: string;
+    reason?: string;
+    run_id?: string;
+    run_phase?: string;
+  };
+}
+
 export interface TaskListRequest extends WorkspaceRequest {
   limit?: number;
   cursor?: string;
