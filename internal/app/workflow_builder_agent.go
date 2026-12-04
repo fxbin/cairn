@@ -135,18 +135,24 @@ func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScop
 	}
 	ref.TruncatedPreview = ""
 	anchor := WorkflowDefinitionRef{ID: def.ID, Revision: def.Revision, Artifact: ref}
-	id := workflow.ID(fmt.Sprintf("wf_builder_%x", runKey[:16]))
+	id := builderAgentWorkflowID(hash, selection.LaunchID)
 	view, err := appendAuthorizedWorkflowInstance(ctx, scope, hash, def, anchor, id, "")
 	if err != nil {
 		return WorkflowOutcome{}, fmt.Errorf("create builder Agent workflow %s: %w", id, err)
 	}
 	outcome, err := service.WorkflowResume(ctx, WorkflowResumeOptions{
-		WorkflowID: id, Workspace: scope.Workspace, StateDir: scope.StateDir, Config: scope.Config, OnEvent: sink,
+		WorkflowID: id, Workspace: scope.Workspace, StateDir: scope.StateDir, Config: scope.Config, OnEvent: sink, builderAgentInitial: true,
 	})
 	if outcome.View.WorkflowID == "" {
 		outcome.View = view
 	}
 	return outcome, err
+}
+
+// builderAgentWorkflowID 让时隙领取可以预先绑定到同一工作流事实链。
+func builderAgentWorkflowID(workspaceHash, launchID string) workflow.ID {
+	key := sha256.Sum256([]byte(workspaceHash + ":" + launchID))
+	return workflow.ID(fmt.Sprintf("wf_builder_%x", key[:16]))
 }
 
 // builderAgentConfig 复用只读文件面，关闭与这次目标无关的能力。

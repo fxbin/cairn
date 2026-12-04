@@ -1,0 +1,85 @@
+// [INPUT]: 已冻结草案、命名 Provider 和有限的明确时隙。
+// [OUTPUT]: 前台审阅和实际时隙对应的 Workflow/Run。
+// [POS]: 不安装后台任务、不补跑、不通过人工验收。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/fxbin/cairn/internal/app"
+)
+
+func (command Command) workflowBuilderAgentSeries(ctx context.Context, action string, args []string) int {
+	label := "workflow " + action
+	flags := command.appFlags(label, "<series-id> <draft-id> --revision <n> --preset <name> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--confirm-digest <sha256:...>]")
+	var opts app.BuilderAgentSeriesOptions
+	var at, expected string
+	flags.Uint64Var(&opts.Revision, "revision", 0, "exact frozen draft revision")
+	flags.StringVar(&opts.Preset, "preset", "", "current admitted named provider")
+	flags.StringVar(&at, "first-at", "", "first future slot (RFC3339)")
+	flags.DurationVar(&opts.Interval, "interval", 0, "time between slots")
+	flags.DurationVar(&opts.Window, "window", 0, "maximum duration of each slot")
+	flags.IntVar(&opts.Count, "count", 0, "finite slot count")
+	flags.StringVar(&expected, "confirm-digest", "", "exact independent series review digest")
+	run := action == "builder-agent-series-run"
+	if !flags.parse(args, 2) || opts.Revision == 0 || opts.Preset == "" || run != (expected != "") {
+		flags.Usage()
+		return ExitUsage
+	}
+	var err error
+	opts.FirstAt, err = time.Parse(time.RFC3339, at)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" requires --first-at in RFC3339 format")
+		return ExitUsage
+	}
+	opts.ID, opts.DraftID = flags.Arg(0), flags.Arg(1)
+	load := func() (app.WorkflowScope, error) { return command.workflowScope(flags) }
+	if run {
+		result, runErr := command.Service.RunBuilderAgentSeries(ctx, load, opts, expected)
+		if result.Digest != "" {
+			if flags.jsonOutput {
+				if code := command.writeJSONOutput(label, result); code != ExitOK {
+					return code
+				}
+			} else {
+				for _, item := range result.Items {
+					fmt.Fprintf(command.Stdout, "Slot %d: workflow %s, run %s, waiting for human: %t\n", item.Index, item.WorkflowID, item.RunID, item.WaitingForHuman)
+				}
+				if len(result.Skipped) > 0 {
+					fmt.Fprintf(command.Stdout, "Skipped: %v\n", result.Skipped)
+				}
+			}
+		}
+		if runErr != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", runErr)
+			return exitFor(runErr)
+		}
+		return ExitOK
+	}
+	scope, err := load()
+	if err != nil {
+		return ExitUsage
+	}
+	review, err := command.Service.PreviewBuilderAgentSeries(ctx, scope, opts)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, review)
+	}
+	fmt.Fprintf(command.Stdout, "Workspace: %s\nProvider: %s (%s)\n%s\n", review.Agent.Workspace, review.Agent.Model, review.Agent.Destination, review.Agent.DataScope)
+	for _, node := range review.Agent.Nodes {
+		fmt.Fprintf(command.Stdout, "%s [%s] %s\n", node.ID, node.Kind, node.Prompt)
+	}
+	for _, slot := range review.Slots {
+		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s\n", slot.Index, slot.At.Format(time.RFC3339), slot.ExpiresAt.Format(time.RFC3339))
+	}
+	fmt.Fprintf(command.Stdout, "Series confirmation digest: %s\n", review.Digest)
+	return ExitOK
+}
