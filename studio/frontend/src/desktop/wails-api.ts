@@ -86,6 +86,7 @@ import type {
   BuilderTimingReviewRequest,
   BuilderTimingReviewView,
   RecurringScheduleLookup,
+  RecurringStartReview,
   RecurringScheduleRequest,
   RecurringScheduleDesktopView,
   ScheduleCatalogPage,
@@ -197,6 +198,7 @@ interface DesktopBindings {
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ConfirmRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ReadRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
+  ReviewRecurringAutomationStart(request: RecurringScheduleLookup): Promise<RecurringStartReview>;
   ReadRecurringAutomationSlot(request: RecurringSlotResultRequest): Promise<RecurringSlotResultView>;
   RevokeRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
