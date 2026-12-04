@@ -43,6 +43,7 @@ import WorkflowsView from "./workbench/WorkflowsView";
 import TaskCenter from "./workbench/TaskCenter";
 import ScheduleCatalog from "./workbench/ScheduleCatalog";
 import WorkflowBuilderReview from "./workbench/WorkflowBuilderReview";
+import BuilderModelAttemptStatus from "./workbench/BuilderModelAttemptStatus";
 import BuilderDataSeriesStatus from "./workbench/BuilderDataSeriesStatus";
 import { WorkflowInstanceControls } from "./workbench/WorkflowInstanceControls";
 import {
@@ -5046,6 +5047,7 @@ export default function App() {
               )}
               {workspace && <WorkflowBuilderReview key={workspace} workspace={workspace} />}
               {workspace && <BuilderDataSeriesStatus key={"data-series:" + workspace} workspace={workspace} />}
+              {workspace && <BuilderModelAttemptStatus key={"model-attempt:" + workspace} workspace={workspace} />}
               {workspace && <ScheduleCatalog key={workspace} workspace={workspace} onOpenRun={selectRun} />}
               <button type="button" className="wb-secondary" onClick={closeToSession}>
                 返回工作区
