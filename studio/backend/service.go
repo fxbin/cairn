@@ -19,6 +19,7 @@ import (
 type Service struct {
 	api                      *API
 	builderDataSeries        builderDataSeriesControl
+	recurringAutomation      recurringAutomationControl
 	sideDiscussions          sideDiscussionJobs
 	workflowDraftSource      *WorkflowDraftSource
 	namedWorkflowDraftSource string
