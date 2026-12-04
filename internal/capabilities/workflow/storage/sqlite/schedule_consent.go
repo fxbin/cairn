@@ -71,7 +71,7 @@ func migrateScheduleConsent(ctx context.Context, tx *sql.Tx) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version == scheduleConsentSchemaVersion || version == scheduleDispatchSchemaVersion {
+	if version == scheduleConsentSchemaVersion || version == scheduleDispatchSchemaVersion || version == scheduleStartSchemaVersion {
 		return nil
 	}
 	if version != scheduleSchemaVersion {
