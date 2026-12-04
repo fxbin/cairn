@@ -361,6 +361,9 @@ func (execution workflowExecution) advance(ctx context.Context, id workflow.ID) 
 		if err != nil {
 			return WorkflowOutcome{}, err
 		}
+		if snapshot.Definition == nil && workflow.IsScheduleDispatchWorkflowID(snapshot.WorkflowID) {
+			return WorkflowOutcome{}, fmt.Errorf("%w: scheduled workflow requires a versioned definition", ErrStateCorrupt)
+		}
 		if snapshot.Definition != nil {
 			stop, hint, driveErr := execution.advanceVersionedStep(ctx, snapshot)
 			if stop || driveErr != nil {

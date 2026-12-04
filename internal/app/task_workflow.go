@@ -129,6 +129,9 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	if view.WorkflowBinding.Attached {
 		return view, false, nil
 	}
+	if workflow.IsScheduleDispatchWorkflowID(workflow.ID(view.WorkflowBinding.WorkflowID)) {
+		return view, false, ErrScheduleInitialStartRequired
+	}
 	if err := ensureTaskWorkflowInstance(ctx, scope, view.Task); err != nil {
 		return view, false, err
 	}
