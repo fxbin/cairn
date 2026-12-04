@@ -58,6 +58,7 @@ import type {
   WorkflowInstanceView,
   TaskContextReadRequest,
   TaskControlRequest,
+  PreparedTaskFirstStartRequest,
   TaskControlResult,
   TaskDetail,
   ScheduleCatalogPage,
@@ -150,6 +151,8 @@ export const desktop = {
     call(() => DesktopAPI.ListTasks(request)),
   getTask: (request: TaskContextReadRequest): Promise<TaskDetail> =>
     call(() => DesktopAPI.GetTask(request)),
+  startPreparedTask: (request: PreparedTaskFirstStartRequest): Promise<TaskControlResult> =>
+    call(() => DesktopAPI.StartPreparedTask(request)),
   controlTask: (request: TaskControlRequest): Promise<TaskControlResult> =>
     call(() => DesktopAPI.ControlTask(request)),
   taskTimeline: (request: TaskTimelineRequest): Promise<TaskTimelinePage> =>

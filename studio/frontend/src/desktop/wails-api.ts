@@ -56,6 +56,7 @@ import type {
   WorkflowInstanceView,
   TaskContextReadRequest,
   TaskControlRequest,
+  PreparedTaskFirstStartRequest,
   TaskControlResult,
   TaskDetail,
   ScheduleCatalogPage,
@@ -149,6 +150,7 @@ interface DesktopBindings {
   PreviewTaskPlan(request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView>;
   ListTasks(request: TaskListRequest): Promise<TaskListPage>;
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;
+  StartPreparedTask(request: PreparedTaskFirstStartRequest): Promise<TaskControlResult>;
   ControlTask(request: TaskControlRequest): Promise<TaskControlResult>;
   TaskTimeline(request: TaskTimelineRequest): Promise<TaskTimelinePage>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
