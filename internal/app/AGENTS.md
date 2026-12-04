@@ -125,6 +125,7 @@ task_plan_first_start.go: 在工作区锁下确认精确的未消费准备绑定
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
 task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
+task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
 task_plan_execution_admission.go: 显式已审阅计划的结构化验收与人工终审准入，不启动运行。
 
