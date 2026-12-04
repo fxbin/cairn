@@ -198,6 +198,14 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 	}
 	if isBuilderAgentDefinition(execution.definition.ID) {
 		input.DisableUserInstructions = true
+		input.SessionID, input.PrevRunID = builderAgentAttemptSession(snapshot, node.ID, node.Kind), ""
+		for i, dependency := range dependencies {
+			attempts := snapshot.Attempts[dependency.StepID]
+			if len(attempts) == 0 || outputs[i].RunID != attempts[len(attempts)-1].RunID || strings.TrimSpace(outputs[i].Response) == "" {
+				return fmt.Errorf("%w: unusable declared output for Agent node %s", ErrStateCorrupt, node.ID)
+			}
+		}
+
 	}
 	var reworkVersion string
 	input.Task, reworkVersion, err = execution.taskWorkflowReworkInput(snapshot, node, input.Task)
@@ -298,7 +306,7 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 func (execution workflowExecution) resumeVersionedStepRun(ctx context.Context, snapshot *workflow.Snapshot, node WorkflowNode, configuration config.Config) error {
 	attempts := snapshot.Attempts[node.ID]
 	attempt := attempts[len(attempts)-1]
-	run, events, err := execution.loadVersionedStepRun(ctx, workflowAttemptSession(snapshot.SessionID, node.Kind), attempt)
+	run, events, err := execution.loadVersionedStepRun(ctx, builderAgentAttemptSession(snapshot, node.ID, node.Kind), attempt)
 	if err != nil {
 		return err
 	}
@@ -316,7 +324,7 @@ func (execution workflowExecution) resumeVersionedStepRun(ctx context.Context, s
 		RunID: run.ID, Workspace: execution.workspacePath, StateDir: execution.stateDir,
 		Config: configuration, OnEvent: execution.onEvent, verificationSubject: resumeSubject,
 	})
-	return execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, workflowAttemptSession(snapshot.SessionID, node.Kind), runErr)
+	return execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, builderAgentAttemptSession(snapshot, node.ID, node.Kind), runErr)
 }
 
 // observeVersionedStepRun 在前台调用返回后从 Journal 回填，含调用上下文取消的情形。

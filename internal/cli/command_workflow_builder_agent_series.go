@@ -9,6 +9,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -48,7 +49,7 @@ func (command Command) workflowBuilderAgentSeries(ctx context.Context, action st
 				}
 			} else {
 				for _, item := range result.Items {
-					fmt.Fprintf(command.Stdout, "Slot %d: workflow %s, run %s, waiting for human: %t\n", item.Index, item.WorkflowID, item.RunID, item.WaitingForHuman)
+					fmt.Fprintf(command.Stdout, "Slot %d: workflow %s, runs %s, waiting for human: %t\n", item.Index, item.WorkflowID, strings.Join(item.RunIDs, ", "), item.WaitingForHuman)
 				}
 				if len(result.Skipped) > 0 {
 					fmt.Fprintf(command.Stdout, "Skipped: %v\n", result.Skipped)

@@ -151,7 +151,7 @@ func (execution workflowExecution) workflowVerificationSource(ctx context.Contex
 	if len(attempts) == 0 || attempts[len(attempts)-1].State != workflow.StepSucceeded {
 		return domain.RunProjection{}, nil, fmt.Errorf("%w: verification source %q did not settle successfully", ErrVerifierTarget, node.ID)
 	}
-	return execution.loadVersionedStepRun(ctx, workflowAttemptSession(snapshot.SessionID, node.Kind), attempts[len(attempts)-1])
+	return execution.loadVersionedStepRun(ctx, builderAgentAttemptSession(snapshot, node.ID, node.Kind), attempts[len(attempts)-1])
 }
 
 // workflowWorkerHistory 读取截至当前 Worker 的所有尝试。返工仍复核先前保留的变更。

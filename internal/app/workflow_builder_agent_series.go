@@ -34,11 +34,12 @@ type BuilderAgentSeriesReview struct {
 }
 
 type BuilderAgentSeriesItem struct {
-	Index           int    `json:"index"`
-	ClaimKey        string `json:"claim_key"`
-	WorkflowID      string `json:"workflow_id,omitempty"`
-	RunID           string `json:"run_id,omitempty"`
-	WaitingForHuman bool   `json:"waiting_for_human"`
+	Index           int      `json:"index"`
+	ClaimKey        string   `json:"claim_key"`
+	WorkflowID      string   `json:"workflow_id,omitempty"`
+	RunID           string   `json:"run_id,omitempty"`
+	RunIDs          []string `json:"run_ids,omitempty"`
+	WaitingForHuman bool     `json:"waiting_for_human"`
 }
 
 type BuilderAgentSeriesResult struct {
@@ -178,9 +179,18 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 		out, runErr := service.StartBuilderAgent(slotCtx, current, sel, review.Digest, nil)
 		cancel()
 		item := BuilderAgentSeriesItem{Index: slot.Index, ClaimKey: slot.ClaimKey, WorkflowID: out.View.WorkflowID}
-		if len(out.View.Steps) == 2 {
+		last := len(out.View.Steps) - 1
+		if last >= 1 {
 			item.RunID = string(out.View.Steps[0].RunID)
-			item.WaitingForHuman = item.RunID != "" && !out.View.Finished && out.View.ResumeIndex == 1 && out.View.Steps[1].Kind == workflow.StepKindAccept
+			item.WaitingForHuman = !out.View.Finished && out.View.ResumeIndex == last && out.View.Steps[last].Kind == workflow.StepKindAccept
+			for _, step := range out.View.Steps[:last] {
+				if step.RunID != "" {
+					item.RunIDs = append(item.RunIDs, string(step.RunID))
+				}
+				if step.RunID == "" || step.State != string(workflow.StepSucceeded) {
+					item.WaitingForHuman = false
+				}
+			}
 		}
 		result.Items = append(result.Items, item)
 		if item.WorkflowID != "" && item.WorkflowID != string(reservedID) {
