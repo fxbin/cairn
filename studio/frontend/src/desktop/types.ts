@@ -703,6 +703,24 @@ export interface ScheduleDetailView {
   };
 }
 
+export interface TaskPlanPreviewRequest extends WorkspaceRequest {
+  task_id: string;
+  task_revision: number;
+}
+
+export interface TaskPlanPreviewView {
+  task_id: string;
+  task_revision: number;
+  expected_definition_revision: number;
+  acceptance: string[] | null;
+  definition: {
+    revision: number;
+    nodes: Array<{ id: string; kind: string; prompt?: string; inputs?: string[] }>;
+    verification?: { criteria: Array<{ id: string; statement: string; required: boolean; checks: string[] | null }> };
+  };
+  digest: string;
+}
+
 export interface TaskListRequest extends WorkspaceRequest {
   limit?: number;
   cursor?: string;
