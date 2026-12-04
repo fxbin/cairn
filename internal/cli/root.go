@@ -604,6 +604,7 @@ Usage:
   cairn workflow schedule-continuation-revoke <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-continuation-run <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-await <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow schedule-await-with-tail <schedule-id> --confirm-digest <sha256:...> --tail-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-watch <schedule-id> --workspace <path> --state-dir <path> --timeout <duration> [--config <path>] [--json]
   cairn workflow schedule-dispatch-status <schedule-id> [scope flags] [--json]
