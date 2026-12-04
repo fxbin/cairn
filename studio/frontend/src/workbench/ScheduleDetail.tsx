@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { desktop } from "../desktop/client";
+import ScheduleContinuation from "./ScheduleContinuation";
 import type { ScheduleDetailView } from "../desktop/types";
 
 const confirmationLabels: Record<string, string> = {
@@ -32,7 +33,7 @@ export default function ScheduleDetail(props: DetailProps) {
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>查看确认与运行记录</summary>
-      {open && <DetailFacts {...props} />}
+      {open && <DetailFacts key={JSON.stringify([props.workspace, props.scheduleId])} {...props} />}
     </details>
   );
 }
@@ -61,27 +62,32 @@ function DetailFacts({ workspace, scheduleId, onOpenRun }: DetailProps) {
   const { confirmation, dispatch } = detail;
   const scheduledRunID = dispatch?.first_run_id;
   return (
-    <dl>
-      <dt>确认</dt>
-      <dd>{confirmation ? (confirmationLabels[confirmation.state] ?? "状态未知") : "未发现确认记录"}</dd>
-      {confirmation && (
-        <>
-          <dt>确认截止（UTC）</dt><dd><time dateTime={confirmation.expires_at}>{confirmation.expires_at}</time></dd>
-          {confirmation.revoked_at && <><dt>撤销时间（UTC）</dt><dd><time dateTime={confirmation.revoked_at}>{confirmation.revoked_at}</time></dd></>}
-        </>
+    <>
+      <dl>
+        <dt>确认</dt>
+        <dd>{confirmation ? (confirmationLabels[confirmation.state] ?? "状态未知") : "未发现确认记录"}</dd>
+        {confirmation && (
+          <>
+            <dt>确认截止（UTC）</dt><dd><time dateTime={confirmation.expires_at}>{confirmation.expires_at}</time></dd>
+            {confirmation.revoked_at && <><dt>撤销时间（UTC）</dt><dd><time dateTime={confirmation.revoked_at}>{confirmation.revoked_at}</time></dd></>}
+          </>
+        )}
+        <dt>领取</dt>
+        <dd>{dispatch ? <time dateTime={dispatch.claimed_at}>{dispatch.claimed_at}</time> : "未发现领取记录"}</dd>
+        {dispatch && (
+          <>
+            <dt>对账</dt><dd>{dispatchLabels[dispatch.state] ?? "状态未知"}</dd>
+            <dt>定时首步</dt>
+            <dd>{scheduledRunID
+              ? <button type="button" className="wb-ghost" onClick={() => onOpenRun(scheduledRunID)}>查看原始运行</button>
+              : "未核验到首步 Run"}</dd>
+            <dt>当前步骤 Run</dt><dd>{dispatch.run_id ? <>{dispatch.run_id}（{dispatch.run_phase ?? "阶段未知"}）</> : "未核验到当前 Run"}</dd>
+          </>
+        )}
+      </dl>
+      {dispatch?.state === "workflow_verified" && scheduledRunID && (
+        <ScheduleContinuation workspace={workspace} scheduleId={scheduleId} />
       )}
-      <dt>领取</dt>
-      <dd>{dispatch ? <time dateTime={dispatch.claimed_at}>{dispatch.claimed_at}</time> : "未发现领取记录"}</dd>
-      {dispatch && (
-        <>
-          <dt>对账</dt><dd>{dispatchLabels[dispatch.state] ?? "状态未知"}</dd>
-          <dt>定时首步</dt>
-          <dd>{scheduledRunID
-            ? <button type="button" className="wb-ghost" onClick={() => onOpenRun(scheduledRunID)}>查看原始运行</button>
-            : "未核验到首步 Run"}</dd>
-          <dt>当前步骤 Run</dt><dd>{dispatch.run_id ? <>{dispatch.run_id}（{dispatch.run_phase ?? "阶段未知"}）</> : "未核验到当前 Run"}</dd>
-        </>
-      )}
-    </dl>
+    </>
   );
 }

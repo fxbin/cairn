@@ -61,6 +61,8 @@ import type {
   TaskDetail,
   ScheduleCatalogPage,
   ScheduleCatalogRequest,
+  ScheduleContinuationRequest,
+  ScheduleContinuationView,
   ScheduleDetailRequest,
   ScheduleDetailView,
   TaskListPage,
@@ -143,6 +145,9 @@ interface DesktopBindings {
   StartWorkflowInstance(request: WorkflowStartRequest): Promise<WorkflowRunAck>;
   ListWorkflowInstances(request: WorkspaceRequest): Promise<WorkflowInstanceView[]>;
   ReadScheduleDetail(request: ScheduleDetailRequest): Promise<ScheduleDetailView>;
+  ReadScheduleContinuation(request: ScheduleDetailRequest): Promise<ScheduleContinuationView>;
+  ConfirmScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
+  RevokeScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
