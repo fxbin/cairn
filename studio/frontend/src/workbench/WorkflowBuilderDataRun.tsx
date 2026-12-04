@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useRef, useState } from "react";
+import WorkflowBuilderArtifactInput from "./WorkflowBuilderArtifactInput";
 import WorkflowBuilderModelData from "./WorkflowBuilderModelData";
 import WorkflowBuilderDataSchedule from "./WorkflowBuilderDataSchedule";
 import { desktop } from "../desktop/client";
@@ -25,6 +26,7 @@ const reasons: Record<string, string> = {
 
 /** 明确预览并确认本地计算；切换冻结版本由父组件卸载。 */
 export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace: string; draft: BuilderReviewView }) {
+  const [artifactLocked, setArtifactLocked] = useState(false);
   const [modelLocked, setModelLocked] = useState(false);
   const [seriesLocked, setSeriesLocked] = useState(false);
   const [inputRevision, setInputRevision] = useState(0);
@@ -101,7 +103,7 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
     <summary>本地运行文本流程</summary>
     {!supported ? <p>这个版本的节点结构不支持本地文本运算，不会自动替换操作。</p> : <>
       <p>默认仅本地处理下面提供的文本，不读取项目或启动 Agent 任务。模型汇总与周期需要各自单独确认。</p>
-      <fieldset disabled={busy || seriesLocked || modelLocked}>
+      <fieldset disabled={busy || seriesLocked || modelLocked || artifactLocked}>
         {roots.map((node) => <label key={node.id}>{node.id} 的输入
           <textarea rows={2} maxLength={16384} value={texts.get(node.id) ?? ""} onChange={(event) => {
             if (inFlight.current) return;
@@ -122,10 +124,12 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
           <button type="button" onClick={() => void run()}>确认运行一次</button>
         </>}
       </fieldset>
+      <WorkflowBuilderArtifactInput key={inputRevision} data={makeRequest()} locked={busy || seriesLocked || modelLocked}
+        onLock={setArtifactLocked} />
       {roots.every((node) => Boolean(texts.get(node.id))) && <>
-        <fieldset disabled={busy || modelLocked}><WorkflowBuilderDataSchedule key={inputRevision} data={makeRequest()} setParentLocked={setSeriesLocked} /></fieldset>
+        <fieldset disabled={busy || modelLocked || artifactLocked}><WorkflowBuilderDataSchedule key={inputRevision} data={makeRequest()} setParentLocked={setSeriesLocked} /></fieldset>
         {summarizeIDs.length > 0 && <WorkflowBuilderModelData key={inputRevision} data={makeRequest()}
-          availableNodes={summarizeIDs} locked={busy || seriesLocked} onLock={setModelLocked} />}
+          availableNodes={summarizeIDs} locked={busy || seriesLocked || artifactLocked} onLock={setModelLocked} />}
       </>}
       {busy && <p role="status">正在处理文本运算请求</p>}
       {error && <p role="alert">{error}</p>}
