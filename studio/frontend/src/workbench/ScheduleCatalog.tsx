@@ -11,7 +11,7 @@ import { desktop } from "../desktop/client";
 import type { ScheduleCatalogPage } from "../desktop/types";
 
 /** 读取当前工作区的登记页，离开或切换后丢弃旧请求。 */
-export default function ScheduleCatalog({ workspace }: { workspace: string }) {
+export default function ScheduleCatalog({ workspace, onOpenRun }: { workspace: string; onOpenRun: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<ScheduleCatalogPage | null>(null);
   const [cursor, setCursor] = useState<string>();
@@ -58,7 +58,7 @@ export default function ScheduleCatalog({ workspace }: { workspace: string }) {
                 <li key={entry.id}>
                   <strong>{entry.id}</strong> · 任务 {entry.task_id}（修订 {entry.task_revision}） ·{" "}
                   <time dateTime={entry.first_at}>{entry.first_at}</time>
-                  <ScheduleDetail workspace={workspace} scheduleId={entry.id} />
+                  <ScheduleDetail workspace={workspace} scheduleId={entry.id} onOpenRun={onOpenRun} />
                 </li>
               ))}
             </ul>

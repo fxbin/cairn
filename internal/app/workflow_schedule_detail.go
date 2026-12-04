@@ -30,12 +30,13 @@ type WorkflowScheduleConfirmationFact struct {
 
 // WorkflowScheduleDispatchFact 不用领取推断 Run；仅返回对账实际观测的运行。
 type WorkflowScheduleDispatchFact struct {
-	Slot      time.Time `json:"slot"`
-	ClaimedAt time.Time `json:"claimed_at"`
-	State     string    `json:"state"`
-	Reason    string    `json:"reason,omitempty"`
-	RunID     string    `json:"run_id,omitempty"`
-	RunPhase  string    `json:"run_phase,omitempty"`
+	Slot       time.Time `json:"slot"`
+	ClaimedAt  time.Time `json:"claimed_at"`
+	State      string    `json:"state"`
+	Reason     string    `json:"reason,omitempty"`
+	FirstRunID string    `json:"first_run_id,omitempty"`
+	RunID      string    `json:"run_id,omitempty"`
+	RunPhase   string    `json:"run_phase,omitempty"`
 }
 
 // ReadWorkflowScheduleDetail 先核验登记与确认，再读取已领取时隙的权威对账。
@@ -74,6 +75,7 @@ func (service Service) ReadWorkflowScheduleDetail(ctx context.Context, scope Tas
 		return WorkflowScheduleDetail{}, err
 	}
 	result.Dispatch.State, result.Dispatch.Reason = view.State, view.Reason
+	result.Dispatch.FirstRunID = string(view.FirstRunID)
 	result.Dispatch.RunID, result.Dispatch.RunPhase = string(view.CurrentRunID), view.CurrentRunPhase
 	return result, nil
 }
