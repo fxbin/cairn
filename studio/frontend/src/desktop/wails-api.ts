@@ -64,6 +64,8 @@ import type {
   BuilderCandidateRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
+  BuilderRehearsalRequest,
+  BuilderRehearsalView,
   BuilderReviewLookup,
   BuilderReviewView,
   BuilderTimingReviewRequest,
@@ -166,6 +168,7 @@ interface DesktopBindings {
   PreviewWorkflowBuilderCandidate(request: BuilderCandidateRequest): Promise<BuilderCandidateView>;
   SaveWorkflowBuilderCandidate(request: BuilderCandidateSaveRequest): Promise<BuilderReviewView>;
   ReadWorkflowBuilderReview(request: BuilderReviewLookup): Promise<BuilderReviewView>;
+  RehearseWorkflowBuilderTiming(request: BuilderRehearsalRequest): Promise<BuilderRehearsalView>;
   PreviewWorkflowBuilderTiming(request: BuilderTimingReviewRequest): Promise<BuilderTimingReviewView>;
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ConfirmRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;

@@ -66,6 +66,8 @@ import type {
   BuilderCandidateRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
+  BuilderRehearsalRequest,
+  BuilderRehearsalView,
   BuilderReviewLookup,
   BuilderReviewView,
   BuilderTimingReviewRequest,
@@ -167,6 +169,8 @@ export const desktop = {
     call(() => DesktopAPI.SaveWorkflowBuilderCandidate(request)),
   readWorkflowBuilderReview: (request: BuilderReviewLookup): Promise<BuilderReviewView> =>
     call(() => DesktopAPI.ReadWorkflowBuilderReview(request)),
+  rehearseWorkflowBuilderTiming: (request: BuilderRehearsalRequest): Promise<BuilderRehearsalView> =>
+    call(() => DesktopAPI.RehearseWorkflowBuilderTiming(request)),
   previewWorkflowBuilderTiming: (request: BuilderTimingReviewRequest): Promise<BuilderTimingReviewView> =>
     call(() => DesktopAPI.PreviewWorkflowBuilderTiming(request)),
   previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
