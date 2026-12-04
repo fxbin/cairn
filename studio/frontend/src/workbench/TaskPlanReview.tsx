@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import PlannerCandidateReview from "./PlannerCandidateReview";
+import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
 import SavedTaskPlanReview from "./SavedTaskPlanReview";
 import { desktop } from "../desktop/client";
 import type { TaskPlanPreviewView } from "../desktop/types";
@@ -22,6 +23,7 @@ interface TaskPlanReviewProps {
   workspace: string;
   taskId: string;
   revision: number;
+  onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
 /** 只有用户展开时才读取计划，任务切换后丢弃旧读取。 */
@@ -36,7 +38,7 @@ export default function TaskPlanReview(props: TaskPlanReviewProps) {
 }
 
 /** 读取已观察修订的预览，明确区分提议步骤和验收结果。 */
-function Preview({ workspace, taskId, revision }: TaskPlanReviewProps) {
+function Preview({ workspace, taskId, revision, onOpenRecurringTask }: TaskPlanReviewProps) {
   const [plan, setPlan] = useState<TaskPlanPreviewView | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "pending" | "saved" | "unknown">("idle");
@@ -106,7 +108,7 @@ function Preview({ workspace, taskId, revision }: TaskPlanReviewProps) {
               {saveStatus === "pending" ? "正在保存草案…" : "保存此审阅草案"}
             </button>}
       {savedRevision > 0 && saveStatus !== "pending" && saveStatus !== "unknown" && (
-        <SavedTaskPlanReview key={savedRevision} workspace={workspace} taskId={taskId} taskRevision={revision} definitionRevision={savedRevision} />
+        <SavedTaskPlanReview key={savedRevision} workspace={workspace} taskId={taskId} taskRevision={revision} definitionRevision={savedRevision} onOpenRecurringTask={onOpenRecurringTask} />
       )}
     </section>
   );
