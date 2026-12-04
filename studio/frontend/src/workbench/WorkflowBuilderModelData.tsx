@@ -71,7 +71,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
       if (send && review) {
         const request = { ...review.request, confirmed_digest: review.digest };
         const execution = review.attemptID ?
-          await desktop.runStudioBuilderModelAttempt({ ...request, attempt_id: review.attemptID }) :
+          await desktop.runStudioBuilderModelAttempt({ ...request, attempt_id: review.attemptID, output_format: review.structured ? "summary_v1" : undefined }) :
           review.structured ? await desktop.runStudioStructuredBuilderModelData(request) : await desktop.runStudioBuilderModelData(request);
         if (execution.review_digest !== review.digest) throw new Error("scope mismatch");
         setRecordedID(review.attemptID ?? "");
@@ -79,7 +79,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
       } else {
         const request = { ...data, bindings: data.bindings.map((binding) =>
           binding.node_id === node && binding.operation === "join_text" ? { ...binding, operation: "summarize_with_model" } : binding) };
-        const recording = id ? await desktop.previewStudioBuilderModelAttempt({ ...request, attempt_id: id }) : null;
+        const recording = id ? await desktop.previewStudioBuilderModelAttempt({ ...request, attempt_id: id, output_format: structured ? "summary_v1" : undefined }) : null;
         if (recording && (recording.attempt_id !== id || !recording.digest)) throw new Error("attempt mismatch");
         const view = recording ? recording.model : structured ?
           await desktop.previewStudioStructuredBuilderModelData(request) : await desktop.previewStudioBuilderModelData(request);
@@ -113,10 +113,10 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
         <option value="">选择一个</option>
         {availableNodes.map((id) => <option key={id} value={id}>{id}</option>)}
       </select></label>
-      <label><input type="checkbox" checked={structured} disabled={record} onChange={(event) => {
+      <label><input type="checkbox" checked={structured} onChange={(event) => {
         setStructured(event.target.checked); setReview(null); setResult(null); setError("");
-      }} />使用固定 JSON 摘要、要点、疑问（不保存）</label>
-      <label><input type="checkbox" checked={record} disabled={structured} onChange={(event) => {
+      }} />使用固定 JSON 摘要、要点和疑问</label>
+      <label><input type="checkbox" checked={record} onChange={(event) => {
         setRecord(event.target.checked); setReview(null); setResult(null); setRecordedID(""); setArtifactDigest(""); setError("");
       }} />保存可查询的尝试与节点摘要，不保存原文</label>
       {record && <label>本次尝试 ID <input value={attempt} maxLength={128} onChange={(event) => {

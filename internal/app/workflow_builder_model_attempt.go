@@ -32,25 +32,31 @@ type BuilderModelAttemptReview struct {
 
 // BuilderModelAttemptView 是冷读证据，永远不含实际发送内容或模型输出正文。
 type BuilderModelAttemptView struct {
-	AttemptID   string                   `json:"attempt_id"`
-	Workspace   string                   `json:"workspace_hash"`
-	DraftID     string                   `json:"draft_id"`
-	Revision    uint64                   `json:"draft_revision"`
-	DraftDigest string                   `json:"draft_digest"`
-	ModelNodeID string                   `json:"model_node_id"`
-	Review      string                   `json:"review_digest"`
-	StartedAt   time.Time                `json:"started_at"`
-	State       string                   `json:"state"`
-	FinishedAt  *time.Time               `json:"finished_at,omitempty"`
-	Nodes       []BuilderDataReceiptNode `json:"nodes,omitempty"`
+	AttemptID    string                   `json:"attempt_id"`
+	Workspace    string                   `json:"workspace_hash"`
+	DraftID      string                   `json:"draft_id"`
+	Revision     uint64                   `json:"draft_revision"`
+	DraftDigest  string                   `json:"draft_digest"`
+	ModelNodeID  string                   `json:"model_node_id"`
+	OutputFormat string                   `json:"output_format,omitempty"`
+	Review       string                   `json:"review_digest"`
+	StartedAt    time.Time                `json:"started_at"`
+	State        string                   `json:"state"`
+	FinishedAt   *time.Time               `json:"finished_at,omitempty"`
+	Nodes        []BuilderDataReceiptNode `json:"nodes,omitempty"`
 }
 
 // PreviewBuilderModelAttempt 单独绑定唯一尝试，不保存、不出站。
 func (service Service) PreviewBuilderModelAttempt(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, id string) (BuilderModelAttemptReview, error) {
+	return service.PreviewBuilderModelAttemptFormat(ctx, scope, options, preset, id, "")
+}
+
+// PreviewBuilderModelAttemptFormat 独立明确报告格式、模型范围及唯一尝试标识。
+func (service Service) PreviewBuilderModelAttemptFormat(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, id, format string) (BuilderModelAttemptReview, error) {
 	if !workflow.DefinitionID(id).Valid() {
 		return BuilderModelAttemptReview{}, workflow.ErrConflict
 	}
-	view, err := service.PreviewBuilderModelData(ctx, scope, options, preset)
+	view, _, _, err := service.buildBuilderModelDataReviewFormat(ctx, scope, options, preset, format)
 	if err != nil {
 		return BuilderModelAttemptReview{}, err
 	}
@@ -60,11 +66,16 @@ func (service Service) PreviewBuilderModelAttempt(ctx context.Context, scope Wor
 
 // RecordBuilderModelAttempt 只在明确确认下保存一次尝试；重复 ID 绝不再出站。
 func (service Service) RecordBuilderModelAttempt(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, id, expected string) (BuilderModelDataExecution, error) {
+	return service.RecordBuilderModelAttemptFormat(ctx, scope, options, preset, id, expected, "")
+}
+
+// RecordBuilderModelAttemptFormat 复用一次性出站证据，将固定报告格式纳入持久来源。
+func (service Service) RecordBuilderModelAttemptFormat(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, id, expected, format string) (BuilderModelDataExecution, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return BuilderModelDataExecution{}, err
 	}
-	review, err := service.PreviewBuilderModelAttempt(ctx, scope, options, preset, id)
+	review, err := service.PreviewBuilderModelAttemptFormat(ctx, scope, options, preset, id, format)
 	if err != nil {
 		return BuilderModelDataExecution{}, err
 	}
@@ -73,10 +84,10 @@ func (service Service) RecordBuilderModelAttempt(ctx context.Context, scope Work
 	}
 	var attempt BuilderModelAttemptView
 	var registered bool
-	out, err := service.executeBuilderModelData(ctx, scope, options, preset, review.Model.Digest, func(sendCtx context.Context, live BuilderModelDataReview) error {
+	out, err := service.executeBuilderModelDataFormat(ctx, scope, options, preset, review.Model.Digest, format, func(sendCtx context.Context, live BuilderModelDataReview) error {
 		attempt = BuilderModelAttemptView{
 			AttemptID: id, Workspace: hash, DraftID: live.Data.DraftID, Revision: live.Data.Revision, DraftDigest: live.Data.DraftDigest,
-			Review: review.Digest, StartedAt: time.Now().UTC(), State: "outbound_unconfirmed",
+			Review: review.Digest, OutputFormat: live.OutputFormat, StartedAt: time.Now().UTC(), State: "outbound_unconfirmed",
 		}
 		for _, step := range live.Data.Steps {
 			if step.Operation == "summarize_with_model" {
@@ -197,6 +208,7 @@ func readBuilderModelAttemptRecord(ctx context.Context, store *workflowsqlite.Sc
 	var v BuilderModelAttemptView
 	if json.Unmarshal(record.Body, &v) != nil || v.AttemptID != id || v.Workspace != hash || v.Revision == 0 ||
 		!v.StartedAt.Equal(record.ConfirmedAt) || record.RevokedAt != nil ||
+		(v.OutputFormat != "" && v.OutputFormat != workflow.BuilderStructuredSummaryV1) ||
 		!validBuilderReceiptDigest(v.Review) || !validBuilderReceiptDigest(v.DraftDigest) {
 		return BuilderModelAttemptView{}, ErrStateCorrupt
 	}
