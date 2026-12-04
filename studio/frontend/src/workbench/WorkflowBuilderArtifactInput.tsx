@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useRef, useState } from "react";
+import WorkflowBuilderArtifactModelInput from "./WorkflowBuilderArtifactModelInput";
 import { desktop } from "../desktop/client";
 import type { BuilderArtifactInputExecution, BuilderArtifactInputRequest, BuilderArtifactInputReview, BuilderDataRunRequest } from "../desktop/types";
 
@@ -19,6 +20,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
   locked: boolean;
   onLock: (locked: boolean) => void;
 }) {
+  const [modelBusy, setModelBusy] = useState(false);
   const [target, setTarget] = useState("");
   const [artifact, setArtifact] = useState("");
   const [review, setReview] = useState<{ request: BuilderArtifactInputRequest; view: BuilderArtifactInputReview } | null>(null);
@@ -37,7 +39,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
   }
 
   async function submit(run: boolean) {
-    if (!ready || locked || inFlight.current || (run && !review)) return;
+    if (!ready || locked || modelBusy || inFlight.current || (run && !review)) return;
     inFlight.current = true;
     onLock(true);
     setBusy(true);
@@ -69,8 +71,8 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
 
   return <details>
     <summary>使用已保存的制品作为本地输入</summary>
-    <p>清空要使用制品的那个输入，其他输入仍用上面填写的文本。制品只在本机读取，不向模型发送。</p>
-    <fieldset disabled={busy || locked}>
+    <p>清空要使用制品的那个输入，其他输入仍用上面填写的文本。此处确认本地运行不会向模型发送。</p>
+    <fieldset disabled={busy || locked || modelBusy}>
       <label>使用制品的根节点 <select value={target} onChange={(event) => change(setTarget, event.target.value)}>
         <option value="">选择一个没有手填文本的节点</option>
         {inputs.map((input) => <option key={input.node_id} disabled={!!input.text} value={input.node_id}>{input.node_id}</option>)}
@@ -88,6 +90,9 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
         <button type="button" onClick={() => void submit(true)}>确认使用该制品，本地运行一次</button>
       </section>}
     </fieldset>
+    {ready && <WorkflowBuilderArtifactModelInput key={JSON.stringify([target, artifact.trim()])}
+      input={{ ...data, artifact_digest: artifact.trim(), target_node_id: target }} locked={busy || locked}
+      onLock={(next) => { setModelBusy(next); onLock(next); }} />}
     {busy && <p role="status">正在核对制品或运行本地流程</p>}
     {error && <p role="alert">{error}</p>}
     {result && <ol aria-label="制品本地运算结果">{result.results.map((step) => <li key={step.node_id}>

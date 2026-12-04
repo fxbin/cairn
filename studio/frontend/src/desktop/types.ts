@@ -859,6 +859,14 @@ export interface BuilderArtifactInputReview {
   digest: string;
 }
 
+export interface BuilderArtifactModelReview extends BuilderArtifactInputReview {
+  preset: string;
+  destination: string;
+  model: string;
+  instruction: string;
+  payload: string;
+}
+
 export interface BuilderArtifactInputExecution {
   review_digest: string;
   results: BuilderDataExecution["results"];
