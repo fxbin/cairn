@@ -23,7 +23,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	usage := "<series-id>"
 	if reviewing {
 		positional = 2
-		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n>"
+		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--draft-id <id> --draft-revision <n> --draft-digest <sha256:...>]"
 	}
 	if signing {
 		usage += " --confirm-digest <sha256:...>"
@@ -32,6 +32,9 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	var opt app.RecurringScheduleOptions
 	var first, digest string
 	if reviewing {
+		flags.StringVar(&opt.Draft.DraftID, "draft-id", "", "optional immutable workflow draft ID; only the separate reviewed fixed recipe runs")
+		flags.Uint64Var(&opt.Draft.Revision, "draft-revision", 0, "exact draft revision")
+		flags.StringVar(&opt.Draft.Digest, "draft-digest", "", "exact frozen draft digest, not authority")
 		flags.Uint64Var(&opt.Anchor.TaskRevision, "task-revision", 0, "reviewed source task revision")
 		flags.Uint64Var(&opt.Anchor.DefinitionRevision, "definition-revision", 0, "reviewed saved plan revision")
 		flags.StringVar(&opt.Anchor.Digest, "plan-digest", "", "source plan review digest")
@@ -83,6 +86,10 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "%s: %s; source task %s rev %d; no scheduler started\n", opt.ID, view.State, view.Terms.TaskID, view.Terms.Anchor.TaskRevision)
+	if view.Terms.DraftID != "" {
+		fmt.Fprintf(command.Stdout, "Draft %s rev %d (%s). Only the reviewed fixed recipe runs; no draft text is executed. Review semantic fit separately.\n", view.Terms.DraftID, view.Terms.DraftRevision, view.Terms.DraftDigest)
+		fmt.Fprintf(command.Stdout, "Recipe definition %s rev %d; plan %s; config %s\n", view.Terms.Definition.ID, view.Terms.Definition.Revision, view.Terms.Anchor.Digest, view.Terms.Schedule.ConfigFingerprint)
+	}
 	for _, slot := range view.Slots {
 		fmt.Fprintf(command.Stdout, "Slot %d: %s; closes before %s\n", slot.Index, slot.At.Format(time.RFC3339Nano), slot.ExpiresAt.Format(time.RFC3339Nano))
 	}

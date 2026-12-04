@@ -214,7 +214,7 @@ func (service Service) runNewRecurringTask(ctx context.Context, scope TaskScope,
 	return execution.versionedWorkflowOutcome(ctx, wid, "waiting for explicit human decision", nil)
 }
 
-// guardRecurringAttempt 由实际开始绑定在已有工作区锁内调用；只查原确认和源配方。
+// guardRecurringAttempt 由实际开始绑定在已有工作区锁内调用；只查原确认、来源草案和源配方。
 func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScope, confirmed RecurringScheduleView, claim RecurringSlotClaim) error {
 	view, err := service.liveRecurringForegroundConsent(ctx, scope, claim.SeriesID, claim.ConsentDigest)
 	if err != nil {
@@ -230,6 +230,9 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	}
 	if current.Claim != claim {
 		return ErrStateCorrupt
+	}
+	if err := service.checkRecurringDraft(ctx, scope, view.Terms.recurringDraftAnchor()); err != nil {
+		return err
 	}
 	ready, err := service.CheckReviewedTaskExecution(ctx, scope, view.Terms.TaskID, view.Terms.Anchor)
 	if err != nil {

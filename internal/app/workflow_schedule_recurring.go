@@ -30,6 +30,7 @@ type RecurringScheduleOptions struct {
 	ID       string
 	TaskID   TaskID
 	Anchor   TaskPlanReviewAnchor
+	Draft    RecurringDraftAnchor
 	FirstAt  time.Time
 	Interval time.Duration
 	Window   time.Duration
@@ -38,10 +39,13 @@ type RecurringScheduleOptions struct {
 
 // RecurringScheduleTerms 冻结模板引用和可重算的有限时隙规则。
 type RecurringScheduleTerms struct {
-	Schedule   workflow.RecurringScheduleSpec `json:"schedule"`
-	TaskID     TaskID                         `json:"task_id"`
-	Anchor     TaskPlanReviewAnchor           `json:"anchor"`
-	Definition WorkflowDefinitionRef          `json:"definition"`
+	Schedule      workflow.RecurringScheduleSpec `json:"schedule"`
+	TaskID        TaskID                         `json:"task_id"`
+	Anchor        TaskPlanReviewAnchor           `json:"anchor"`
+	Definition    WorkflowDefinitionRef          `json:"definition"`
+	DraftID       string                         `json:"draft_id,omitempty"`
+	DraftRevision uint64                         `json:"draft_revision,omitempty"`
+	DraftDigest   string                         `json:"draft_digest,omitempty"`
 }
 
 // RecurringScheduleView 区分只读提议和持久确认，不表示安装或启用。
@@ -60,6 +64,9 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	if err != nil {
 		return RecurringScheduleView{}, err
 	}
+	if err := service.checkRecurringDraft(ctx, scope, opt.Draft); err != nil {
+		return RecurringScheduleView{}, err
+	}
 	ready, err := service.CheckReviewedTaskExecution(ctx, scope, opt.TaskID, opt.Anchor)
 	if err != nil {
 		return RecurringScheduleView{}, err
@@ -67,6 +74,7 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	terms := RecurringScheduleTerms{
 		Schedule: workflow.RecurringScheduleSpec{ID: opt.ID, Revision: 1, WorkspaceHash: hash, RecipeDigest: ready.Anchor.Digest, ConfigFingerprint: ready.ConfigFingerprint, FirstAt: opt.FirstAt.UTC(), Interval: opt.Interval, Window: opt.Window, Count: opt.Count},
 		TaskID:   ready.TaskID, Anchor: ready.Anchor, Definition: ready.Definition,
+		DraftID: opt.Draft.DraftID, DraftRevision: opt.Draft.Revision, DraftDigest: opt.Draft.Digest,
 	}
 	view, _, err := buildRecurringScheduleView(terms, time.Now())
 	return view, err
@@ -77,6 +85,9 @@ func buildRecurringScheduleView(terms RecurringScheduleTerms, observedAt time.Ti
 	if !workflow.DefinitionID(terms.TaskID).Valid() || terms.Definition.ID != taskPlanDefinitionID(terms.TaskID) ||
 		terms.Anchor.Digest != terms.Schedule.RecipeDigest || terms.Anchor.TaskRevision == 0 || terms.Anchor.DefinitionRevision != terms.Definition.Revision {
 		return RecurringScheduleView{}, nil, ErrTaskConflict
+	}
+	if err := validateRecurringDraftAnchor(terms.recurringDraftAnchor()); err != nil {
+		return RecurringScheduleView{}, nil, err
 	}
 	if err := terms.Definition.Validate(); err != nil {
 		return RecurringScheduleView{}, nil, err
