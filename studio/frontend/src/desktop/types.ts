@@ -722,7 +722,19 @@ export interface SavedTaskPlanReviewRequest extends TaskPlanPreviewRequest {
   definition_revision: number;
 }
 
+export interface ReviewedTaskPlanPrepareRequest extends SavedTaskPlanReviewRequest {
+  digest: string;
+  config_fingerprint: string;
+}
+
+export interface ReviewedTaskPlanPrepareReceipt {
+  task_id: string;
+  definition_revision: number;
+  workflow_id: string;
+}
+
 export interface SavedTaskPlanReviewView {
+  config_fingerprint?: string;
   plan: TaskPlanPreviewView;
   ready: boolean;
   reason?: string;
