@@ -91,6 +91,11 @@ func (service Service) PreviewBuilderModelData(ctx context.Context, scope Workfl
 
 // ExecuteBuilderModelData 只有独立审阅全匹配才同步发给一次已准入的 HTTPS 文本请求。
 func (service Service) ExecuteBuilderModelData(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, expected string) (BuilderModelDataExecution, error) {
+	return service.executeBuilderModelData(ctx, scope, options, preset, expected, nil)
+}
+
+// executeBuilderModelData 共享同步执行边界；可选回调仅在最终复核后、出站前登记尝试。
+func (service Service) executeBuilderModelData(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, preset, expected string, beforeSend func(context.Context, BuilderModelDataReview) error) (BuilderModelDataExecution, error) {
 	if expected == "" || ctx.Err() != nil {
 		return BuilderModelDataExecution{}, workflow.ErrConflict
 	}
@@ -116,6 +121,11 @@ func (service Service) ExecuteBuilderModelData(ctx context.Context, scope Workfl
 		client, err := service.providerWithSendPolicy(scope.Config, scope.Workspace, refuseBuilderRedirect, true)
 		if err != nil || client == nil {
 			return "", workflow.ErrConflict
+		}
+		if beforeSend != nil {
+			if err := beforeSend(stepCtx, view); err != nil {
+				return "", err
+			}
 		}
 		body, err := streamBuilderText(stepCtx, client, ports.ModelRequest{Model: view.Model, Messages: []ports.Message{
 			{Role: "system", Content: view.Instruction}, {Role: "user", Content: view.Payload},
