@@ -163,6 +163,7 @@ workflow_schedule_wake_status.go: 只读检查一次性时窗与领取事实，�
 workflow_schedule_watch.go: 显式前台进程有界观察一条登记，取消和退出不派发、不保存计时器。
 workflow_schedule_launch.go: 专用单次派发重验领取及授权，仅启动首个 Worker。无后台接线。
 workflow_schedule_reconcile.go: 以领取派生身份复核任务归属、工作流链与实际 Run。
+workflow_schedule_continuation_run.go: 独立显式入口按冻结范围尝试检查及复核，开始前复查回执，不复跑。
 workflow_schedule_continuation_consent.go: 以实例、工作区锁重核首步后续推摘要，只保存或撤销独立回执。
 workflow_schedule_continuation_preview.go: 只读绑定已结算首个 Worker 与固定程序检查和独立复核范围，不授权或推进。
 workflow_schedule_detail.go: 分开读取确认、领取与 Run 事实，不展示确认摘要。

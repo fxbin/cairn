@@ -598,6 +598,7 @@ Usage:
   cairn workflow schedule-continuation-confirm <schedule-id> --expires-at <RFC3339> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-continuation-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-continuation-revoke <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow schedule-continuation-run <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-await <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-watch <schedule-id> --workspace <path> --state-dir <path> --timeout <duration> [--config <path>] [--json]
