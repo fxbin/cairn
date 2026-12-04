@@ -1,0 +1,57 @@
+// [INPUT]: 用户显式提供的自然语言、候选 JSON 和待确认摘要。
+// [OUTPUT]: 只读候选或草案库中的新版本，不引入执行权限。
+// [POS]: 桌面桥复用 App 的校验与比较写入，不接模型或调度。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package desktop
+
+import (
+	"context"
+	"strings"
+
+	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
+)
+
+// BuilderCandidateRequest 只包含明确输入，不从聊天历史或工作区取材。
+type BuilderCandidateRequest struct {
+	Workspace string `json:"workspace"`
+	Intent    string `json:"intent"`
+	Proposal  string `json:"proposal"`
+}
+
+// BuilderCandidateSaveRequest 将同一候选与用户确认的目标修订绑定。
+type BuilderCandidateSaveRequest struct {
+	BuilderCandidateRequest
+	DraftID          string `json:"draft_id"`
+	ExpectedRevision uint64 `json:"expected_revision"`
+	ConfirmedDigest  string `json:"confirmed_digest"`
+}
+
+// builderCandidateScope 校验输入尺寸并解析当前显式工作区。
+func builderCandidateScope(request BuilderCandidateRequest) (app.WorkflowScope, error) {
+	if strings.TrimSpace(request.Workspace) == "" || len(request.Intent) > workflow.BuilderIntentLimit || len(request.Proposal) > workflow.BuilderProposalLimit {
+		return app.WorkflowScope{}, errInvalid("explicit workspace and bounded draft are required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, "")
+	return scope, err
+}
+
+// PreviewWorkflowBuilderCandidate 复核外部候选，不调用模型或写状态。
+func (service *Service) PreviewWorkflowBuilderCandidate(ctx context.Context, request BuilderCandidateRequest) (workflow.ReviewedBuilderDraft, error) {
+	scope, err := builderCandidateScope(request)
+	if err != nil {
+		return workflow.ReviewedBuilderDraft{}, err
+	}
+	return service.api.service.PreviewWorkflowBuilder(ctx, scope, request.Intent, []byte(request.Proposal))
+}
+
+// SaveWorkflowBuilderCandidate 使用精确摘要和基准版本写入草案库。
+func (service *Service) SaveWorkflowBuilderCandidate(ctx context.Context, request BuilderCandidateSaveRequest) (app.WorkflowBuilderVersion, error) {
+	scope, err := builderCandidateScope(request.BuilderCandidateRequest)
+	if err != nil {
+		return app.WorkflowBuilderVersion{}, err
+	}
+	return service.api.service.SaveWorkflowBuilderVersion(ctx, scope, request.DraftID, request.ExpectedRevision, request.Intent, []byte(request.Proposal), request.ConfirmedDigest)
+}
