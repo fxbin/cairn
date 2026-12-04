@@ -62,6 +62,8 @@ import type {
   TaskDetail,
   ScheduleCatalogPage,
   ScheduleCatalogRequest,
+  ScheduleDetailRequest,
+  ScheduleDetailView,
   TaskListPage,
   TaskListRequest,
   TaskTimelinePage,
@@ -124,6 +126,8 @@ export const desktop = {
     call(() => DesktopAPI.MergeSideDiscussion(request)),
   sideDiscussionMergeReceipt: (request: SideDiscussionRequest): Promise<SideDiscussionMergeStatus> =>
     call(() => DesktopAPI.SideDiscussionMergeReceipt(request)),
+  readScheduleDetail: (request: ScheduleDetailRequest): Promise<ScheduleDetailView> =>
+    call(() => DesktopAPI.ReadScheduleDetail(request)),
   listScheduleRegistrations: (request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage> =>
     call(() => DesktopAPI.ListScheduleRegistrations(request)),
   listTasks: (request: TaskListRequest): Promise<TaskListPage> =>

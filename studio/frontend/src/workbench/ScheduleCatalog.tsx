@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useEffect, useState } from "react";
+import ScheduleDetail from "./ScheduleDetail";
 import { desktop } from "../desktop/client";
 import type { ScheduleCatalogPage } from "../desktop/types";
 
@@ -57,6 +58,7 @@ export default function ScheduleCatalog({ workspace }: { workspace: string }) {
                 <li key={entry.id}>
                   <strong>{entry.id}</strong> · 任务 {entry.task_id}（修订 {entry.task_revision}） ·{" "}
                   <time dateTime={entry.first_at}>{entry.first_at}</time>
+                  <ScheduleDetail workspace={workspace} scheduleId={entry.id} />
                 </li>
               ))}
             </ul>
