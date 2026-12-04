@@ -718,6 +718,16 @@ export interface ReviewedTaskPlanSaveReceipt {
   definition_revision: number;
 }
 
+export interface SavedTaskPlanReviewRequest extends TaskPlanPreviewRequest {
+  definition_revision: number;
+}
+
+export interface SavedTaskPlanReviewView {
+  plan: TaskPlanPreviewView;
+  ready: boolean;
+  reason?: string;
+}
+
 export interface TaskPlanPreviewView {
   task_id: string;
   task_revision: number;

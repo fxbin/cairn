@@ -70,3 +70,26 @@ func (api *API) SaveReviewedTaskPlan(ctx context.Context, request ReviewedTaskPl
 func (service *Service) SaveReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanSaveRequest) (ReviewedTaskPlanSaveReceipt, error) {
 	return service.api.SaveReviewedTaskPlan(ctx, request)
 }
+
+// SavedTaskPlanReviewRequest 明确选择已观察的任务版本和已保存的模板版本。
+type SavedTaskPlanReviewRequest struct {
+	TaskPlanPreviewRequest
+	DefinitionRevision uint64 `json:"definition_revision"`
+}
+
+// ReadSavedTaskPlanReview 只检查已保存计划和执行前置条件，不启动运行。
+func (api *API) ReadSavedTaskPlanReview(ctx context.Context, request SavedTaskPlanReviewRequest) (app.SavedTaskPlanReview, error) {
+	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 {
+		return app.SavedTaskPlanReview{}, errInvalid("valid task_id, task_revision and definition_revision are required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return app.SavedTaskPlanReview{}, err
+	}
+	return api.service.ReadSavedTaskPlanReview(ctx, app.TaskScope(scope), app.TaskID(request.TaskID), request.TaskRevision, request.DefinitionRevision)
+}
+
+// ReadSavedTaskPlanReview 连接原生和 HTTP 的只读入口。
+func (service *Service) ReadSavedTaskPlanReview(ctx context.Context, request SavedTaskPlanReviewRequest) (app.SavedTaskPlanReview, error) {
+	return service.api.ReadSavedTaskPlanReview(ctx, request)
+}
