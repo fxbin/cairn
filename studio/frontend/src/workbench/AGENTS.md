@@ -29,6 +29,7 @@ ScheduleCatalog.tsx: 工作流页中的只读调度登记，按用户请求加�
 ScheduleDetail.tsx: 按需展示授权与执行证据；不把确认或领取当作运行。
 ScheduleContinuation.tsx: 单条登记的独立授权，确认不启动；另行续跑动作复用工作流审批。
 SavedTaskPlanReview.tsx: 独立查看已保存计划及前置条件；可显式准备但不开始运行。
+PlannerCandidateReview.tsx: 原计划旁边审阅用户提供的有界候选，不接保存或执行。
 RecurringAutomationPanel.tsx: 基于已保存源草案管理有限周期，不启动运行时。
 TaskPlanReview.tsx: 展开查看确定性计划；按用户确认保存确切草案，不启动任务。
 TaskCenter.tsx: 在前台同步工作区 Task 目录。关联 Run 和 Workflow 停点，控制复用现有门面。
