@@ -41,6 +41,7 @@ WorkflowInstanceControls.tsx: 用链头、Run 和操作身份提交控制。提�
 BuilderModelAttemptStatus.tsx: 查询唯一模型尝试及最小节点摘要，不恢复和重发。
 BuilderDataSeriesStatus.tsx: 展示明确文本周期的已核验回执和进程状态，可明确取消但不恢复。
 WorkflowBuilderDataRun.tsx: 按冻结版本和显式粘贴素材预览、确认并执行本地文本运算，不启动任务。
+WorkflowBuilderArtifactInput.tsx: 明确核对已保存制品与目标根节点，只确认本地处理。
 WorkflowBuilderModelData.tsx: 单独展示模型实际接收内容，明确确认后才处理一次。
 WorkflowBuilderDataSchedule.tsx: 单独预览和确认有限周期；启动请求不是逐槽结果。
 WorkflowBuilderRehearsal.tsx: 选择已预览时隙及逐步骤假结果，展示模拟状态。

@@ -838,6 +838,32 @@ export interface BuilderModelDataReview {
   digest: string;
 }
 
+export interface BuilderArtifactInputRequest extends BuilderDataRunRequest {
+  artifact_digest: string;
+  target_node_id: string;
+}
+
+export interface BuilderArtifactInputConfirmation extends BuilderArtifactInputRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderArtifactInputReview {
+  data: BuilderDataReview;
+  artifact_digest: string;
+  source_attempt_id: string;
+  source_draft_id: string;
+  source_draft_revision: number;
+  source_node_id: string;
+  source_output_digest: string;
+  target_node_id: string;
+  digest: string;
+}
+
+export interface BuilderArtifactInputExecution {
+  review_digest: string;
+  results: BuilderDataExecution["results"];
+}
+
 export interface BuilderModelAttemptRequest {
   workspace: string;
   attempt_id: string;
