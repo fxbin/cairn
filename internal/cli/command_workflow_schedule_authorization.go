@@ -104,7 +104,7 @@ func (command Command) workflowScheduleConsent(ctx context.Context, action strin
 	if flags.jsonOutput {
 		return command.writeJSONOutput(label, view)
 	}
-	fmt.Fprintf(command.Stdout, "%s: %s (dispatch not enabled)\n", id, view.State)
+	fmt.Fprintf(command.Stdout, "%s: %s (confirmation alone does not start a dispatcher)\n", id, view.State)
 	fmt.Fprintf(command.Stdout, "Slot: %s; expires before: %s\n", view.Terms.Slot.Format(time.RFC3339Nano), view.Terms.ExpiresAt.Format(time.RFC3339Nano))
 	fmt.Fprintf(command.Stdout, "Confirmation digest: %s\n", view.ProposalDigest)
 	return ExitOK
