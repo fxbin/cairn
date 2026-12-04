@@ -78,6 +78,11 @@ import type {
   BuilderDataRunConfirmation,
   BuilderDataReview,
   BuilderDataExecution,
+  BuilderDataSeriesRunRequest,
+  BuilderDataSeriesRunConfirmation,
+  BuilderDataSeriesRunPreview,
+  BuilderDataSeriesControlRequest,
+  BuilderDataSeriesControlView,
   BuilderDataSeriesRequest,
   BuilderDataSeriesDesktopView,
   BuilderTimingReviewRequest,
@@ -191,6 +196,14 @@ export const desktop = {
     call(() => DesktopAPI.PreviewStudioBuilderData(request)),
   runStudioBuilderData: (request: BuilderDataRunConfirmation): Promise<BuilderDataExecution> =>
     call(() => DesktopAPI.RunStudioBuilderData(request)),
+  previewStudioBuilderDataSeries: (request: BuilderDataSeriesRunRequest): Promise<BuilderDataSeriesRunPreview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderDataSeries(request)),
+  startStudioBuilderDataSeries: (request: BuilderDataSeriesRunConfirmation): Promise<BuilderDataSeriesControlView> =>
+    call(() => DesktopAPI.StartStudioBuilderDataSeries(request)),
+  observeStudioBuilderDataSeries: (request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesControlView> =>
+    call(() => DesktopAPI.ObserveStudioBuilderDataSeries(request)),
+  cancelStudioBuilderDataSeries: (request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView> =>
+    call(() => DesktopAPI.CancelStudioBuilderDataSeries(request)),
   readBuilderDataSeriesStatus: (request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView> =>
     call(() => DesktopAPI.ReadBuilderDataSeriesStatus(request)),
   previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
