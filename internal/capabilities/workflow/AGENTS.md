@@ -26,3 +26,5 @@ storage/: 能力内的持久化叶子入口。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 builder_model_data.go: 单一模型汇总节点的有界数据端口；不提供模型来源、工作区或工具权限。
+
+builder_structured_result.go: 固定摘要 schema 的规范编码与边界验证，不执行模型或解释字段为动作。

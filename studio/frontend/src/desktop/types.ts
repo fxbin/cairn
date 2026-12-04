@@ -836,6 +836,7 @@ export interface BuilderModelDataReview {
   instruction: string;
   payload: string;
   digest: string;
+  output_format?: string;
 }
 
 export interface BuilderArtifactInputRequest extends BuilderDataRunRequest {
