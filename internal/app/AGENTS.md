@@ -158,6 +158,7 @@ workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链�
 workflow_schedule_authorization_preview.go: 只读复核并按确切时隙和截止时刻生成提议摘要，不发放授权。
 workflow_schedule_tail_opt_in.go: 首启前独立续跑的预览、确认、查询和撤销，不接执行。
 workflow_schedule_foreground_tail.go: 单次显式前台串接成功首步和两步续跑，不接后台服务。
+workflow_schedule_foreground_host.go: 审阅后在一个前台进程中串接有限独立调度，不授予新权限。
 workflow_schedule_consent.go: 锁内重验一次性确认并持久化，提供只读确认查询和精确撤销，不派发。
 workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读待对账，不产生运行。
 workflow_schedule_wake.go: 在显式前台命令中等待、重验作用域并一次派发，无后台任务。
