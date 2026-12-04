@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import RecurringAutomationPanel from "./RecurringAutomationPanel";
+import RecurringAutomationPanel, { type RecurringTaskTarget } from "./RecurringAutomationPanel";
 import type { SavedTaskPlanReviewView } from "../desktop/types";
 
 interface SavedPlanProps {
@@ -15,6 +15,7 @@ interface SavedPlanProps {
   taskId: string;
   taskRevision: number;
   definitionRevision: number;
+  onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
 /** 展开时查询已保存的准确修订，关闭后不再接收结果。 */
@@ -29,7 +30,7 @@ export default function SavedTaskPlanReview(props: SavedPlanProps) {
 }
 
 /** 展示已验证草案的实际内容，前置检查只反映读取时的状态。 */
-function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }: SavedPlanProps) {
+function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, onOpenRecurringTask }: SavedPlanProps) {
   const [view, setView] = useState<SavedTaskPlanReviewView | null>(null);
   const [failed, setFailed] = useState(false);
   const [prepare, setPrepare] = useState<"idle" | "submitting" | "recorded" | "unconfirmed">("idle");
@@ -87,6 +88,7 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }:
         key={JSON.stringify([workspace, taskId, taskRevision, definitionRevision])}
         workspace={workspace} taskId={taskId} taskRevision={taskRevision}
         definitionRevision={definitionRevision} planDigest={view.plan.digest} ready={view.ready && prepare !== "recorded"}
+        onOpenTask={onOpenRecurringTask}
       />
       {view.ready && view.config_fingerprint && (
         prepare === "recorded" ? <p role="status">已记录准备状态。这一步没有启动任务。</p>
