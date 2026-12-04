@@ -15,6 +15,7 @@ import type {
   WorkflowControlRequest,
   WorkflowInstanceView,
 } from "../desktop/types";
+import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
@@ -302,6 +303,9 @@ function TaskCenterDetail({
           <h3>冻结验收条件</h3>
           <ul>{detail.definition.acceptance.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
         </section>
+      )}
+      {fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
+        <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} />
       )}
       {detail.workflow_binding && (
         <section aria-label="关联工作流">
