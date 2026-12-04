@@ -14,6 +14,7 @@ api_runs.go: Run 发起、恢复、对账和证据绑定。
 api_schedule_detail.go: 显式读取单条调度登记的确认和对账事实。
 api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权，不经过执行控制器。
 api_recurring_schedule.go: 有限周期授权的桌面预览、明确确认、查询和撤销，无启动。
+api_recurring_slot_result.go: 仅冷读核验实际周期时隙结果，不启动或重试。
 api_schedule_continuation_run.go: 用户另行触发的显式续跑，沿用桌面运行事件与 App 审批。
 api_schedule_catalog.go: 只读调度登记目录，不接执行和授权。
 api_task_plan_start.go: 用户再次确认才提交首启，复用持久事件并拒绝重试。

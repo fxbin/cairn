@@ -59,6 +59,8 @@ import type {
   PreparedTaskFirstStartRequest,
   TaskControlResult,
   TaskDetail,
+  RecurringSlotResultRequest,
+  RecurringSlotResultView,
   RecurringScheduleLookup,
   RecurringScheduleRequest,
   RecurringScheduleDesktopView,
@@ -155,6 +157,7 @@ interface DesktopBindings {
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ConfirmRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
   ReadRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
+  ReadRecurringAutomationSlot(request: RecurringSlotResultRequest): Promise<RecurringSlotResultView>;
   RevokeRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
