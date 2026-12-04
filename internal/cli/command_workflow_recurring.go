@@ -1,0 +1,91 @@
+// [INPUT]: 操作者选择的周期 ID、精确配方与有限时窗。
+// [OUTPUT]: 单独的周期提议及可撤销确认，不启动任务。
+// [POS]: 复用 App 审阅与持久状态，不运行或安装调度宿主。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/fxbin/cairn/internal/app"
+)
+
+// workflowRecurringSchedule 以同一组审阅参数预览和确认，不复用一次性调度的权限。
+func (command Command) workflowRecurringSchedule(ctx context.Context, action string, args []string) int {
+	label := "workflow " + action
+	reviewing := action == "recurring-preview" || action == "recurring-confirm"
+	signing := action == "recurring-confirm" || action == "recurring-revoke"
+	positional := 1
+	usage := "<series-id>"
+	if reviewing {
+		positional = 2
+		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n>"
+	}
+	if signing {
+		usage += " --confirm-digest <sha256:...>"
+	}
+	flags := command.appFlags(label, usage)
+	var opt app.RecurringScheduleOptions
+	var first, digest string
+	if reviewing {
+		flags.Uint64Var(&opt.Anchor.TaskRevision, "task-revision", 0, "reviewed source task revision")
+		flags.Uint64Var(&opt.Anchor.DefinitionRevision, "definition-revision", 0, "reviewed saved plan revision")
+		flags.StringVar(&opt.Anchor.Digest, "plan-digest", "", "source plan review digest")
+		flags.StringVar(&first, "first-at", "", "first possible trigger (RFC3339)")
+		flags.DurationVar(&opt.Interval, "interval", 0, "duration between slots")
+		flags.DurationVar(&opt.Window, "window", 0, "exclusive start window per slot")
+		flags.IntVar(&opt.Count, "count", 0, "maximum number of slots")
+	}
+	if signing {
+		flags.StringVar(&digest, "confirm-digest", "", "exact separate recurring proposal digest")
+	}
+	if !flags.parse(args, positional) {
+		return ExitUsage
+	}
+	if signing && digest == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	opt.ID = flags.Arg(0)
+	if reviewing {
+		opt.TaskID = app.TaskID(flags.Arg(1))
+		opt.FirstAt, err = time.Parse(time.RFC3339, first)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" requires --first-at in RFC3339 format")
+			return ExitUsage
+		}
+	}
+	var view app.RecurringScheduleView
+	switch action {
+	case "recurring-preview":
+		view, err = command.Service.PreviewRecurringSchedule(ctx, scope, opt)
+	case "recurring-confirm":
+		view, err = command.Service.ConfirmRecurringSchedule(ctx, scope, opt, digest)
+	case "recurring-status":
+		view, err = command.Service.ReadRecurringSchedule(ctx, scope, opt.ID)
+	case "recurring-revoke":
+		view, err = command.Service.RevokeRecurringSchedule(ctx, scope, opt.ID, digest)
+	}
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "%s: %s; source task %s rev %d; no scheduler started\n", opt.ID, view.State, view.Terms.TaskID, view.Terms.Anchor.TaskRevision)
+	for _, slot := range view.Slots {
+		fmt.Fprintf(command.Stdout, "Slot %d: %s; closes before %s\n", slot.Index, slot.At.Format(time.RFC3339Nano), slot.ExpiresAt.Format(time.RFC3339Nano))
+	}
+	fmt.Fprintf(command.Stdout, "Proposal digest: %s\n", view.Digest)
+	return ExitOK
+}
