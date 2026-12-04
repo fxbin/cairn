@@ -91,6 +91,7 @@ import type {
   BuilderModelArtifact,
   BuilderArtifactInputRequest,
   BuilderArtifactInputConfirmation,
+  BuilderArtifactModelReview,
   BuilderArtifactInputReview,
   BuilderArtifactInputExecution,
   BuilderModelAttemptRequest,
@@ -239,6 +240,10 @@ export const desktop = {
     call(() => DesktopAPI.PreviewStudioBuilderArtifactInput(request)),
   runStudioBuilderArtifactInput: (request: BuilderArtifactInputConfirmation): Promise<BuilderArtifactInputExecution> =>
     call(() => DesktopAPI.RunStudioBuilderArtifactInput(request)),
+  previewStudioBuilderArtifactModelInput: (request: BuilderArtifactInputRequest): Promise<BuilderArtifactModelReview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderArtifactModelInput(request)),
+  runStudioBuilderArtifactModelInput: (request: BuilderArtifactInputConfirmation): Promise<BuilderModelDataExecution> =>
+    call(() => DesktopAPI.RunStudioBuilderArtifactModelInput(request)),
   readStudioBuilderModelAttempt: (request: BuilderModelAttemptRequest): Promise<BuilderModelAttemptResult> =>
     call(() => DesktopAPI.ReadStudioBuilderModelAttempt(request)),
   readBuilderDataSeriesStatus: (request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView> =>
