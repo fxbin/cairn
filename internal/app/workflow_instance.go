@@ -79,6 +79,8 @@ func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, 
 	authorization := workflowDefinitionAuthorization
 	if taskID != "" {
 		authorization = workflow.TaskWorkflowAuthorization
+	} else if isBuilderAgentDefinition(ref.ID) {
+		authorization = builderAgentAuthorization
 	}
 	fingerprint := scope.Config.Fingerprint()
 	specs := workflowStepSpecs(definition)
@@ -166,6 +168,9 @@ func prepareWorkflowStart(ctx context.Context, options StartWorkflowOptions) (Wo
 	}
 	if options.Revision == 0 {
 		return WorkflowScope{}, "", WorkflowDefinition{}, WorkflowDefinitionRef{}, errors.New("workflow start requires an explicitly selected definition revision")
+	}
+	if isBuilderAgentDefinition(options.DefinitionID) {
+		return WorkflowScope{}, "", WorkflowDefinition{}, WorkflowDefinitionRef{}, errors.New("builder Agent definitions require their dedicated start")
 	}
 	if isTaskPlanDefinition(options.DefinitionID) || strings.HasPrefix(string(options.DefinitionID), taskWorkflowDefinitionPrefix) {
 		return WorkflowScope{}, "", WorkflowDefinition{}, WorkflowDefinitionRef{}, errors.New("task workflow definitions require their owning task")
@@ -354,6 +359,11 @@ func (execution *workflowExecution) prepareVersionedWorkflow(ctx context.Context
 	}
 	if definition.Verification != nil {
 		if err := requireIsolatedVerificationState(execution.workspacePath, execution.stateDir); err != nil {
+			return err
+		}
+	}
+	if isBuilderAgentDefinition(definition.ID) {
+		if err := execution.bindBuilderAgentWorker(snapshot, definition); err != nil {
 			return err
 		}
 	}

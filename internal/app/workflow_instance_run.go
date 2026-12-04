@@ -193,6 +193,9 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 		PreassignedRunID: runID, OnEvent: execution.onEvent,
 		workflowLink: &workflowRunLink{WorkflowID: string(snapshot.WorkflowID), StepID: node.ID},
 	}
+	if isBuilderAgentDefinition(execution.definition.ID) {
+		input.DisableUserInstructions = true
+	}
 	var reworkVersion string
 	input.Task, reworkVersion, err = execution.taskWorkflowReworkInput(snapshot, node, input.Task)
 	if err != nil {
@@ -298,6 +301,9 @@ func (execution workflowExecution) resumeVersionedStepRun(ctx context.Context, s
 	}
 	if run.Phase() != "running" {
 		return execution.settleVersionedAttempt(ctx, snapshot.WorkflowID, node, attempt, run, events, nil)
+	}
+	if isBuilderAgentDefinition(execution.definition.ID) {
+		return fmt.Errorf("%w: interrupted builder Agent run %s will not resend model requests", workflow.ErrConflict, run.ID)
 	}
 	resumeSubject, err := execution.workflowResumeSubject(ctx, snapshot, node, run)
 	if err != nil {

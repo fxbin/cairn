@@ -1,0 +1,54 @@
+// [INPUT]: 明确选中的草案版本、预设和单次启动标识。
+// [OUTPUT]: 审阅有限数据范围，或启动现有 Worker 并等待人工验收。
+// [POS]: 启动须提交独立的精确确认；不产生定时任务。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/fxbin/cairn/internal/app"
+)
+
+func (command Command) workflowBuilderAgent(ctx context.Context, action string, args []string) int {
+	label := "workflow " + action
+	flags := command.appFlags(label, "<draft-id> --revision <n> --preset <name> --launch-id <id> [--confirm-digest <sha256:...>]")
+	rev := flags.Uint64("revision", 0, "exact saved builder revision")
+	preset := flags.String("preset", "", "current admitted named provider")
+	launch := flags.String("launch-id", "", "unique operator-chosen ID for this invocation")
+	confirm := flags.String("confirm-digest", "", "exact builder Agent review digest")
+	start := action == "builder-agent-start"
+	if !flags.parse(args, 1) {
+		return ExitUsage
+	}
+	if *rev == 0 || *preset == "" || *launch == "" || start != (*confirm != "") {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	selection := app.BuilderAgentSelection{DraftID: flags.Arg(0), Revision: *rev, Preset: *preset, LaunchID: *launch}
+	if start {
+		outcome, err := command.Service.StartBuilderAgent(ctx, scope, selection, *confirm, nil)
+		return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
+	}
+	review, err := command.Service.PreviewBuilderAgent(ctx, scope, selection)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, review)
+	}
+	fmt.Fprintf(command.Stdout, "Workspace: %s\nProvider: %s (%s)\n%s\n", review.Workspace, review.Model, review.Destination, review.DataScope)
+	for _, node := range review.Nodes {
+		fmt.Fprintf(command.Stdout, "%s [%s] %s\n", node.ID, node.Kind, node.Prompt)
+	}
+	fmt.Fprintf(command.Stdout, "Confirmation digest: %s\n", review.Digest)
+	return ExitOK
+}
