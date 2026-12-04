@@ -809,6 +809,9 @@ export interface RecurringScheduleRequest extends RecurringScheduleLookup {
   task_revision: number;
   definition_revision: number;
   plan_digest: string;
+  draft_id?: string;
+  draft_revision?: number;
+  draft_digest?: string;
   first_at: string;
   interval_minutes: number;
   window_minutes: number;
@@ -820,6 +823,9 @@ export interface RecurringScheduleDesktopView {
   task_id: string;
   state: string;
   digest: string;
+  draft_id?: string;
+  draft_revision?: number;
+  draft_digest?: string;
   slots: { index: number; at: string; expires_at: string }[];
 }
 
