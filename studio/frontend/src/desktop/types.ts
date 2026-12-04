@@ -842,6 +842,7 @@ export interface BuilderModelDataReview {
 export interface BuilderArtifactInputRequest extends BuilderDataRunRequest {
   artifact_digest: string;
   target_node_id: string;
+  source_field?: string;
 }
 
 export interface BuilderArtifactInputConfirmation extends BuilderArtifactInputRequest {
@@ -858,6 +859,8 @@ export interface BuilderArtifactInputReview {
   source_output_digest: string;
   target_node_id: string;
   digest: string;
+  source_field?: string;
+  projected_input_digest?: string;
 }
 
 export interface BuilderArtifactModelReview extends BuilderArtifactInputReview {

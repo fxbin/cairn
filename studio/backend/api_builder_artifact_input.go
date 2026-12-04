@@ -17,6 +17,7 @@ type BuilderArtifactInputRequest struct {
 	BuilderDataRunRequest
 	ArtifactDigest string `json:"artifact_digest"`
 	TargetNodeID   string `json:"target_node_id"`
+	SourceField    string `json:"source_field,omitempty"`
 }
 
 // BuilderArtifactInputConfirmation 携带独立来源审阅摘要。
@@ -35,7 +36,7 @@ func studioArtifactInput(request BuilderArtifactInputRequest) (app.WorkflowScope
 	if err != nil {
 		return app.WorkflowScope{}, app.BuilderArtifactInputOptions{}, err
 	}
-	return scope, app.BuilderArtifactInputOptions{BuilderDataOptions: data, ArtifactDigest: request.ArtifactDigest, TargetNodeID: request.TargetNodeID}, nil
+	return scope, app.BuilderArtifactInputOptions{BuilderDataOptions: data, ArtifactDigest: request.ArtifactDigest, TargetNodeID: request.TargetNodeID, SourceField: request.SourceField}, nil
 }
 
 // PreviewStudioBuilderArtifactInput 只读并显示精确来源。

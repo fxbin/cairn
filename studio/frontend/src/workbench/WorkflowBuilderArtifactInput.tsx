@@ -21,6 +21,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
   onLock: (locked: boolean) => void;
 }) {
   const [modelBusy, setModelBusy] = useState(false);
+  const [field, setField] = useState("");
   const [target, setTarget] = useState("");
   const [artifact, setArtifact] = useState("");
   const [review, setReview] = useState<{ request: BuilderArtifactInputRequest; view: BuilderArtifactInputReview } | null>(null);
@@ -52,9 +53,9 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
         if (execution.review_digest !== review.view.digest) throw new Error("unexpected result scope");
         setResult(execution);
       } else {
-        const request = { ...data, artifact_digest: artifact.trim(), target_node_id: target };
+        const request = { ...data, artifact_digest: artifact.trim(), target_node_id: target, source_field: field || undefined };
         const view = await desktop.previewStudioBuilderArtifactInput(request);
-        if (!view.digest || view.target_node_id !== target || view.artifact_digest !== request.artifact_digest ||
+        if (!view.digest || view.target_node_id !== target || view.artifact_digest !== request.artifact_digest || (view.source_field ?? "") !== field ||
           view.data.draft_id !== data.draft_id || view.data.draft_revision !== data.revision || view.data.draft_digest !== data.draft_digest) {
           throw new Error("unexpected review scope");
         }
@@ -78,11 +79,19 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
         {inputs.map((input) => <option key={input.node_id} disabled={!!input.text} value={input.node_id}>{input.node_id}</option>)}
       </select></label>
       <label>本地制品摘要 <input maxLength={72} value={artifact} onChange={(event) => change(setArtifact, event.target.value)} /></label>
+      <label>使用制品的哪一部分 <select value={field} onChange={(event) => change(setField, event.target.value)}>
+        <option value="">完整制品</option>
+        <option value="summary">仅摘要</option>
+        <option value="key_points">仅要点列表</option>
+        <option value="open_questions">仅疑问列表</option>
+      </select></label>
+      <p>选择单个字段时，需要已保存的固定 JSON 报告，只能本地运算。</p>
       <button type="button" disabled={!ready} onClick={() => void submit(false)}>核对制品来源与本地计划</button>
       {review && <section aria-label="本地制品来源">
         <p>来源尝试 {review.view.source_attempt_id}，草案 {review.view.source_draft_id} 版本 {review.view.source_draft_revision}，
           节点 {review.view.source_node_id}。用作当前节点 {review.view.target_node_id} 的文本。</p>
         <p><code>{review.view.artifact_digest}</code></p>
+        {review.view.source_field && <p>所选字段：{review.view.source_field}；输入摘要：<code>{review.view.projected_input_digest}</code></p>}
         <ol>{review.view.data.steps.map((step) => <li key={step.node_id}>
           {step.node_id}：{step.operation || "等待人工"}
           {step.input_bytes !== undefined && <span>，输入 {step.input_bytes} 字节</span>}
@@ -90,7 +99,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
         <button type="button" onClick={() => void submit(true)}>确认使用该制品，本地运行一次</button>
       </section>}
     </fieldset>
-    {ready && <WorkflowBuilderArtifactModelInput key={JSON.stringify([target, artifact.trim()])}
+    {ready && !field && <WorkflowBuilderArtifactModelInput key={JSON.stringify([target, artifact.trim()])}
       input={{ ...data, artifact_digest: artifact.trim(), target_node_id: target }} locked={busy || locked}
       onLock={(next) => { setModelBusy(next); onLock(next); }} />}
     {busy && <p role="status">正在核对制品或运行本地流程</p>}
