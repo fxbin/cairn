@@ -83,6 +83,10 @@ import type {
   BuilderDataSeriesControlView,
   BuilderModelDataConfirmation,
   BuilderModelDataReview,
+  SaveBuilderModelArtifactRequest,
+  ReadBuilderModelArtifactRequest,
+  BuilderModelArtifactRef,
+  BuilderModelArtifact,
   BuilderModelAttemptRequest,
   BuilderModelAttemptPreviewRequest,
   BuilderModelAttemptReview,
@@ -208,6 +212,8 @@ interface DesktopBindings {
   RunStudioBuilderModelData(request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution>;
   PreviewStudioBuilderModelAttempt(request: BuilderModelAttemptPreviewRequest): Promise<BuilderModelAttemptReview>;
   RunStudioBuilderModelAttempt(request: BuilderModelAttemptConfirmation): Promise<BuilderModelDataExecution>;
+  SaveStudioBuilderModelArtifact(request: SaveBuilderModelArtifactRequest): Promise<BuilderModelArtifactRef>;
+  ReadStudioBuilderModelArtifact(request: ReadBuilderModelArtifactRequest): Promise<BuilderModelArtifact>;
   ReadStudioBuilderModelAttempt(request: BuilderModelAttemptRequest): Promise<BuilderModelAttemptResult>;
   ReadBuilderDataSeriesStatus(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView>;
   PreviewRecurringAutomation(request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView>;
