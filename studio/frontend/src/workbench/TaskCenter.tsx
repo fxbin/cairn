@@ -224,6 +224,8 @@ function TaskCenterDetail({
 }: DetailProps) {
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [detailError, setDetailError] = useState("");
+  const [firstStartConfirmation, setFirstStartConfirmation] = useState("");
+  const [attemptedFirstStart, setAttemptedFirstStart] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
@@ -262,6 +264,34 @@ function TaskCenterDetail({
   const acceptanceRun = detail.workflow_binding ? instance && !historyError && reviewRun : manualRun;
   const approvalInFlight = approvalsInFlight.some((request) =>
     request.workflow_id === instance?.workflow_id && request.operation_id === instance?.pending_approval?.operation_id);
+
+  const binding = detail.workflow_binding;
+  const firstStartKey = active && binding && !binding.attached && binding.reviewed_plan_digest &&
+    binding.definition_revision && !binding.workflow_id.startsWith("wf_schedule_")
+    ? `${binding.workflow_id}:${detail.revision}:${binding.definition_revision}` : "";
+  const startPrepared = async () => {
+    if (submitting.current || !fresh || !firstStartKey || firstStartConfirmation !== firstStartKey ||
+        attemptedFirstStart === firstStartKey || !binding?.definition_revision) return;
+    submitting.current = true;
+    setBusy(true);
+    setFirstStartConfirmation("");
+    setAttemptedFirstStart(firstStartKey);
+    setActionError("");
+    try {
+      const result = await desktop.startPreparedTask({
+        workspace, task_id: detail.id, revision: detail.revision,
+        workflow_id: binding.workflow_id, definition_revision: binding.definition_revision,
+      });
+      if (result.error) setActionError(result.error.message);
+    } catch {
+      setActionError("未收到首次启动回执。请刷新任务并检查工作流状态，不要重复启动。");
+    } finally {
+      submitting.current = false;
+      setRefreshing(true);
+      setBusy(false);
+      refreshCatalog();
+    }
+  };
 
   const submit = async (action: TaskControlRequest["action"], run_id?: string) => {
     if (submitting.current || !fresh) return;
@@ -311,6 +341,16 @@ function TaskCenterDetail({
         <section aria-label="关联工作流">
           <h3>关联工作流</h3>
           <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : detail.workflow_binding.attached ? "绑定状态待核验" : "已记录准备绑定，暂无可核验的工作流实例"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
+          {firstStartKey && attemptedFirstStart !== firstStartKey && (
+            firstStartConfirmation === firstStartKey ? (
+              <div>
+                <p>开始后会使用当前配置的模型执行已审阅的计划，仍保留审批与人工验收。</p>
+                <button type="button" className="wb-secondary" disabled={!fresh} onClick={() => void startPrepared()}>确认首次启动</button>
+                <button type="button" className="wb-ghost" onClick={() => setFirstStartConfirmation("")}>取消</button>
+              </div>
+            ) : <button type="button" className="wb-secondary" disabled={!fresh}
+              onClick={() => setFirstStartConfirmation(firstStartKey)}>启动已准备计划…</button>
+          )}
           {workflow?.verification && (
             <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
           )}
