@@ -9,9 +9,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
-	"time"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -55,7 +53,7 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		}
 		return view, nil
 	}
-	expected := scheduleDispatchWorkflowID(claim)
+	expected := workflow.ScheduleDispatchWorkflowID(claim.ProposalDigest, claim.ClaimedAt)
 	if binding.WorkflowID != string(expected) {
 		view.Reason = "different_workflow_binding"
 		return view, nil
@@ -92,11 +90,4 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		}
 	}
 	return view, nil
-}
-
-// scheduleDispatchWorkflowID 从唯一领取稳定派生未来绑定的实例身份；与手工随机身份分离。
-func scheduleDispatchWorkflowID(claim WorkflowScheduleDispatchView) workflow.ID {
-	key := "cairn-schedule-workflow-id-v1\x00" + claim.ProposalDigest + "\x00" + claim.ClaimedAt.UTC().Format(time.RFC3339Nano)
-	sum := sha256.Sum256([]byte(key))
-	return workflow.ID(fmt.Sprintf("wf_schedule_%x", sum[:]))
 }
