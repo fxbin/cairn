@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-await, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-await, schedule-wake-status, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -44,6 +44,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowScheduleConsent(ctx, arguments[0], arguments[1:])
 	case "schedule-await":
 		return command.workflowScheduleAwait(ctx, arguments[1:])
+	case "schedule-wake-status":
+		return command.workflowScheduleWakeStatus(ctx, arguments[1:])
 	case "schedule-dispatch-status":
 		return command.workflowScheduleDispatchStatus(ctx, arguments[1:])
 	case "schedule-authorization-preview":
