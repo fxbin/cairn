@@ -41,6 +41,7 @@ import SidecarWorkbench, {
 } from "./workbench/SidecarWorkbench";
 import WorkflowsView from "./workbench/WorkflowsView";
 import TaskCenter from "./workbench/TaskCenter";
+import ScheduleCatalog from "./workbench/ScheduleCatalog";
 import { WorkflowInstanceControls } from "./workbench/WorkflowInstanceControls";
 import {
   WorkflowBlueprintCard,
@@ -5041,6 +5042,7 @@ export default function App() {
               ) : (
                 <p>请先选择工作区。</p>
               )}
+              {workspace && <ScheduleCatalog key={workspace} workspace={workspace} />}
               <button type="button" className="wb-secondary" onClick={closeToSession}>
                 返回工作区
               </button>
