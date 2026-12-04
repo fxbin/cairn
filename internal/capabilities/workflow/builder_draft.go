@@ -48,10 +48,11 @@ type BuilderDraft struct {
 
 // ReviewedBuilderDraft 绑定同工作区和需求的只读预览。
 type ReviewedBuilderDraft struct {
-	Draft      BuilderDraft `json:"draft"`
-	Waves      [][]string   `json:"dependency_waves"`
-	Digest     string       `json:"digest"`
-	ReviewOnly bool         `json:"review_only"`
+	Draft        BuilderDraft `json:"draft"`
+	Waves        [][]string   `json:"dependency_waves"`
+	Digest       string       `json:"digest"`
+	IntentDigest string       `json:"intent_digest"`
+	ReviewOnly   bool         `json:"review_only"`
 }
 
 // ValidateBuilderIntent 拒绝无法审阅或含已识别凭据的需求；不会推断或启动任务。
@@ -66,12 +67,18 @@ func ValidateBuilderIntent(intent string) (string, error) {
 
 // ReviewBuilderDraft 严格校验形状、依赖和人工门；输出顺序只表示依赖，不会安排运行。
 func ReviewBuilderDraft(workspaceHash, intent string, raw []byte) (ReviewedBuilderDraft, error) {
-	if !validDefinitionDigest(workspaceHash) {
-		return ReviewedBuilderDraft{}, ErrConflict
-	}
 	intent, err := ValidateBuilderIntent(intent)
 	if err != nil {
 		return ReviewedBuilderDraft{}, err
+	}
+	sum := sha256.Sum256([]byte(intent))
+	return RestoreBuilderDraft(workspaceHash, fmt.Sprintf("sha256:%x", sum), raw)
+}
+
+// RestoreBuilderDraft 从冻结的需求摘要重算只读草案，不需要保存需求原文。
+func RestoreBuilderDraft(workspaceHash, intentDigest string, raw []byte) (ReviewedBuilderDraft, error) {
+	if !validDefinitionDigest(workspaceHash) || !validDefinitionDigest(intentDigest) || strings.ToLower(intentDigest) != intentDigest {
+		return ReviewedBuilderDraft{}, ErrConflict
 	}
 	if len(raw) == 0 || len(raw) > BuilderProposalLimit || !utf8.Valid(raw) {
 		return ReviewedBuilderDraft{}, ErrConflict
@@ -100,9 +107,8 @@ func ReviewBuilderDraft(workspaceHash, intent string, raw []byte) (ReviewedBuild
 	if err != nil {
 		return ReviewedBuilderDraft{}, err
 	}
-	intentHash := sha256.Sum256([]byte(intent))
-	digest := sha256.Sum256(append([]byte(fmt.Sprintf("cairn-builder-graph-v1\x00%s\x00%x\x00", workspaceHash, intentHash)), body...))
-	return ReviewedBuilderDraft{Draft: draft, Waves: waves, Digest: fmt.Sprintf("sha256:%x", digest), ReviewOnly: true}, nil
+	digest := sha256.Sum256(append([]byte("cairn-builder-graph-v1\x00"+workspaceHash+"\x00"+strings.TrimPrefix(intentDigest, "sha256:")+"\x00"), body...))
+	return ReviewedBuilderDraft{Draft: draft, Waves: waves, Digest: fmt.Sprintf("sha256:%x", digest), IntentDigest: intentDigest, ReviewOnly: true}, nil
 }
 
 // normalizeBuilderGraph 校验依赖、环及唯一收束的人审节点，产生稳定拓扑波次。
