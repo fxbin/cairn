@@ -21,7 +21,7 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, plan, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, plan, planner-review, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -37,6 +37,8 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskReviewedExecution(ctx, arguments[0], arguments[1:])
 	case "plan-ready":
 		return command.taskPlanReady(ctx, arguments[1:])
+	case "planner-review":
+		return command.taskPlannerCandidate(ctx, arguments[1:])
 	case "plan", "save-plan":
 		return command.taskPlan(ctx, arguments[0], arguments[1:])
 	case "run":
