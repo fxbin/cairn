@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 当前已审阅配方、可选冻结草案与用户填写的有限周期。
  * [OUTPUT]: 可核对时隙和精确的确认、查询、撤销状态。
- * [POS]: 仅管理授权，不启动前台 Runtime、后台服务或任务。
+ * [POS]: 仅管理授权与只读首启审阅，不启动 Runtime、服务或任务。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView } from "../desktop/types";
+import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView, RecurringStartReview } from "../desktop/types";
 
 interface RecurringProps {
   workspace: string;
@@ -24,6 +24,14 @@ const states: Record<string, string> = {
   revoked: "已撤销",
   expired: "已过期",
   clock_before_confirmation: "系统时间早于确认记录",
+};
+
+const reviewSources: Record<string, string> = {
+  task_and_criteria: "任务目标与验收标准",
+  policy_visible_context: "策略允许进入会话的项目上下文",
+  permitted_tool_results: "获准工具读取的内容及结果",
+  verification_and_changes: "程序验证证据和工作区变更",
+  permitted_workspace_reads: "获准读取的工作区内容",
 };
 
 const slotStates: Record<string, string> = {
@@ -46,6 +54,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const [count, setCount] = useState("2");
   const [view, setView] = useState<RecurringScheduleDesktopView | null>(null);
   const [reviewed, setReviewed] = useState<RecurringScheduleRequest | null>(null);
+  const [startReview, setStartReview] = useState<RecurringStartReview | null>(null);
   const [slotResult, setSlotResult] = useState<RecurringSlotResultView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,6 +65,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     setMatchedDraft(null);
     setView(null);
     setReviewed(null);
+    setStartReview(null);
     setSlotResult(null);
     setError("");
   }
@@ -66,6 +76,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     setBusy(true);
     setError("");
     setSlotResult(null);
+    setStartReview(null);
     const lookup = { workspace: props.workspace, task_id: props.taskId, series_id: series };
     try {
       let next: RecurringScheduleDesktopView;
@@ -119,6 +130,29 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     } catch {
       invalidate();
       setError("未能核验本次操作。请读取最新状态，或复查源草案和时隙范围。");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function reviewStart() {
+    if (inFlight.current || !view || view.state !== "confirmed") return;
+    inFlight.current = true;
+    setBusy(true);
+    setStartReview(null);
+    setError("");
+    try {
+      const next = await desktop.reviewRecurringAutomationStart({
+        workspace: props.workspace, task_id: props.taskId, series_id: series, digest: view.digest,
+      });
+      if (!next.digest || next.series_id !== series || next.task_id !== props.taskId || next.consent_digest !== view.digest ||
+        next.draft_id !== view.draft_id || next.draft_revision !== view.draft_revision || next.draft_digest !== view.draft_digest) {
+        throw new Error("start review mismatch");
+      }
+      setStartReview(next);
+    } catch {
+      setError("无法核验首启范围。确认可能失效、配方已变化，或周期已被领取；请先读取最新状态。");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -198,7 +232,24 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
             {view.state === "preview" && reviewed && props.ready && (
               <button type="button" onClick={() => void perform("confirm")}>确认这些时隙（不启动）</button>
             )}
-            {view.state === "confirmed" && <button type="button" onClick={() => void perform("revoke")}>撤销周期授权</button>}
+            {view.state === "confirmed" && <>
+              <button type="button" onClick={() => void reviewStart()}>审阅首启范围（不启动）</button>
+              <button type="button" onClick={() => void perform("revoke")}>撤销周期授权</button>
+            </>}
+            {startReview && <section aria-label="已审核周期首启范围">
+              <h4>首启范围</h4>
+              <p>源任务版本 {startReview.task_revision}，配方 {startReview.definition_id} 版本 {startReview.definition_revision}。只审阅仍在未来的窗口，不包含已错过时隙。</p>
+              <ol>{startReview.slots.map((slot) => <li key={slot.index}>
+                第 {slot.index} 次：<time dateTime={slot.at}>{slot.at}</time> 至 <time dateTime={slot.expires_at}>{slot.expires_at}</time>（UTC）
+              </li>)}</ol>
+              <p>下面只列直接模型目的地和可能发送的资料类别，不是逐条请求记录，也不代替工具审批。</p>
+              <ul>{startReview.providers.map((provider) => <li key={provider.step_id}>
+                <strong>{provider.step_id}</strong>：<code>{provider.base_url}</code> · {provider.model}（{provider.protocol}）。
+                {provider.admitted ? "已找到匹配的模型准入" : "未核验到匹配的模型准入"}。
+                可能发送：{provider.data_categories.map((source) => reviewSources[source] ?? source).join("、")}。
+              </li>)}</ul>
+              <p>尚未启动任务，也未发送给模型。</p>
+            </section>}
           </>
         )}
       </fieldset>
