@@ -154,6 +154,7 @@ workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报�
 workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链。查询不启动调度器。
 workflow_schedule_authorization_preview.go: 只读复核并按确切时隙和截止时刻生成提议摘要，不发放授权。
 workflow_schedule_consent.go: 锁内重验一次性确认并持久化，提供只读确认查询和精确撤销，不派发。
+workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读待对账，不产生运行。
 workflow_schedule_check.go: 与当前配置和完整审阅锚点比较。复核不启用调度。
 workflow_schedule_registration.go: 锁内核验审阅锚点，只写独立调度草案库；读不创建库。
 workflow_schedule_preview.go: 纯计算演练定时规则；不装配执行、写入计划或证明实际授权。
