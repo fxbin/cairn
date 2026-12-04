@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
+import RecurringAutomationPanel from "./RecurringAutomationPanel";
 import type { SavedTaskPlanReviewView } from "../desktop/types";
 
 interface SavedPlanProps {
@@ -82,6 +83,11 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }:
           </li>
         ))}
       </ol>
+      <RecurringAutomationPanel
+        key={JSON.stringify([workspace, taskId, taskRevision, definitionRevision])}
+        workspace={workspace} taskId={taskId} taskRevision={taskRevision}
+        definitionRevision={definitionRevision} planDigest={view.plan.digest} ready={view.ready && prepare !== "recorded"}
+      />
       {view.ready && view.config_fingerprint && (
         prepare === "recorded" ? <p role="status">已记录准备状态。这一步没有启动任务。</p>
           : prepare === "unconfirmed" ? <p role="alert">准备状态未获确认。请刷新任务，核对是否已记录工作流绑定。</p>
