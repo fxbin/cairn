@@ -9,10 +9,13 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
+	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/domain"
 )
 
@@ -74,6 +77,14 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		return WorkflowScheduleReconciliation{}, fmt.Errorf("%w: schedule workflow journal linkage mismatch", ErrStateCorrupt)
 	}
 	view.WorkflowID, view.WorkflowPhase = expected, attached.Phase
+	pending, err := checkScheduleFirstAttempt(ctx, scope, consent, attached)
+	if err != nil {
+		return WorkflowScheduleReconciliation{}, err
+	}
+	if pending {
+		view.Reason = "start_reserved_not_observed"
+		return view, nil
+	}
 	view.State, view.Reason = "workflow_verified", ""
 	if attached.PendingReconcile != nil {
 		view.State, view.Reason = "needs_reconciliation", "workflow_operation_unresolved"
@@ -90,4 +101,33 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 		}
 	}
 	return view, nil
+}
+
+// checkScheduleFirstAttempt 对照首次启动保留和步骤尝试的同一 Run / 事件身份。
+func checkScheduleFirstAttempt(ctx context.Context, scope TaskScope, consent WorkflowScheduleConsentView, attached *WorkflowStatusView) (bool, error) {
+	// 先读取已有工作流投影，再读取不会撤回的启动保留，避免将并发的新记录当作缺失。
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return false, err
+	}
+	store, err := workflowsqlite.OpenScheduleRegistrationStore(ctx, scheduleRegistrationDBPath(scope.StateDir, hash), true)
+	if err != nil {
+		return false, err
+	}
+	defer store.Close()
+	reservation, err := store.ReadScheduleStart(ctx, consent.Terms.Registration, dispatchConsentRecord(consent))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if len(attached.Steps) == 0 {
+		return false, fmt.Errorf("%w: scheduled workflow has no steps", ErrStateCorrupt)
+	}
+	first := attached.Steps[0].Attempts
+	if len(first) == 0 {
+		return err == nil, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) || reservation.RunID != first[0].RunID || reservation.CreationEventID != first[0].CreationEventID {
+		return false, fmt.Errorf("%w: scheduled first attempt lacks its exact start reservation", ErrStateCorrupt)
+	}
+	return false, nil
 }
