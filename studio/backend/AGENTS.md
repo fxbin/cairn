@@ -13,6 +13,7 @@ api_provider_review.go: Provider 配置与审阅绑定入口。
 api_runs.go: Run 发起、恢复、对账和证据绑定。
 api_schedule_detail.go: 显式读取单条调度登记的确认和对账事实。
 api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权，不经过执行控制器。
+api_schedule_continuation_run.go: 用户另行触发的显式续跑，沿用桌面运行事件与 App 审批。
 api_schedule_catalog.go: 只读调度登记目录，不接执行和授权。
 api_task_plan_start.go: 用户再次确认才提交首启，复用持久事件并拒绝重试。
 api_task_plan.go: 从 Studio 预览、保存和复核计划；显式准备只写绑定，不创建 Run。

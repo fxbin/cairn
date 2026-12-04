@@ -709,6 +709,7 @@ export interface ScheduleContinuationRequest extends ScheduleDetailRequest {
 }
 
 export interface ScheduleContinuationView {
+  can_run?: boolean;
   state: string;
   digest?: string;
   first_run_id?: string;

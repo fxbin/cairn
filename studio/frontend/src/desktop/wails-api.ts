@@ -148,6 +148,7 @@ interface DesktopBindings {
   ReadScheduleContinuation(request: ScheduleDetailRequest): Promise<ScheduleContinuationView>;
   ConfirmScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
   RevokeScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
+  RunScheduleContinuation(request: ScheduleContinuationRequest): Promise<WorkflowControlResult>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
