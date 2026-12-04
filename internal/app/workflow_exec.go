@@ -86,7 +86,8 @@ type WorkflowResumeOptions struct {
 	Config     config.Config
 	OnEvent    EventSink
 	// Sequence 可选地将版本化实例续跑绑定到界面链头。
-	Sequence uint64
+	Sequence            uint64
+	builderAgentInitial bool
 }
 
 // WorkflowAcceptOptions 描述通过人工审批门所需的输入。
@@ -108,16 +109,17 @@ type WorkflowOutcome struct {
 // workflowExecution 携带一次推进循环的全部固定输入；store 由调用方打开并
 // 在用例返回后关闭，本结构只做链追加与只读重放。
 type workflowExecution struct {
-	service       Service
-	store         *workflowsqlite.Store
-	workspacePath string
-	workspaceHash string
-	stateDir      string
-	configuration config.Config
-	definition    *WorkflowDefinition
-	task          string
-	taskIO        workflow.StepIO
-	onEvent       EventSink
+	service             Service
+	store               *workflowsqlite.Store
+	workspacePath       string
+	workspaceHash       string
+	stateDir            string
+	configuration       config.Config
+	definition          *WorkflowDefinition
+	task                string
+	taskIO              workflow.StepIO
+	onEvent             EventSink
+	builderAgentInitial bool
 }
 
 // workflowFixedPlanSteps 返回固定顺序计划：执行 → 冻结验证 → 人工审批门。
@@ -248,6 +250,7 @@ func (service Service) WorkflowResume(ctx context.Context, options WorkflowResum
 	execution := workflowExecution{
 		service: service, store: store, workspacePath: options.Workspace, workspaceHash: hash,
 		stateDir: options.StateDir, configuration: options.Config, onEvent: options.OnEvent,
+		builderAgentInitial: options.builderAgentInitial,
 	}
 	snapshot, err := execution.reload(ctx, options.WorkflowID)
 	if err != nil {
