@@ -725,15 +725,29 @@ export interface BuilderReviewLookup {
   revision: number;
 }
 
+export interface BuilderCandidateView {
+  digest: string;
+  review_only: boolean;
+  dependency_waves: string[][];
+  draft: { name: string; nodes: Array<{ id: string; kind: string; goal: string; depends_on?: string[] }> };
+}
+
+export interface BuilderCandidateRequest {
+  workspace: string;
+  intent: string;
+  proposal: string;
+}
+
+export interface BuilderCandidateSaveRequest extends BuilderCandidateRequest {
+  draft_id: string;
+  expected_revision: number;
+  confirmed_digest: string;
+}
+
 export interface BuilderReviewView {
   id: string;
   revision: number;
-  review: {
-    digest: string;
-    review_only: boolean;
-    dependency_waves: string[][];
-    draft: { name: string; nodes: Array<{ id: string; kind: string; goal: string; depends_on?: string[] }> };
-  };
+  review: BuilderCandidateView;
 }
 
 export interface BuilderTimingReviewRequest extends BuilderReviewLookup {
