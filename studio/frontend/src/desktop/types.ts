@@ -743,6 +743,18 @@ export interface RecurringScheduleDesktopView {
   slots: { index: number; at: string; expires_at: string }[];
 }
 
+export interface RecurringSlotResultRequest extends RecurringScheduleLookup {
+  index: number;
+}
+
+export interface RecurringSlotResultView {
+  index: number;
+  state: string;
+  task_id?: string;
+  workflow_id?: string;
+  workflow_phase?: string;
+}
+
 export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_id: string;
   task_revision: number;
