@@ -589,6 +589,7 @@ Usage:
   cairn workflow builder-get <draft-id> [--revision <n>] [scope flags] [--json]
   cairn workflow builder-schedule-preview <draft-id> --revision <n> --draft-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [scope flags] [--json]
   cairn workflow builder-schedule-simulate <draft-id> [same preview flags] --preview-digest <sha256:...> --observe-at <RFC3339> [scope flags] [--json]
+  cairn workflow builder-schedule-dry-run <draft-id> [same simulation flags] --fixture <mock-results.json> [scope flags] [--json]
   cairn workflow status <workflow-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow run <task> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow resume <workflow-id> [--seq <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
