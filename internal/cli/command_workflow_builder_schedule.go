@@ -17,14 +17,18 @@ import (
 // workflowBuilderSchedule 预览定时规则或对其进行假定时间观察。
 func (command Command) workflowBuilderSchedule(ctx context.Context, action string, args []string) int {
 	label := "workflow " + action
-	simulation := action == "builder-schedule-simulate"
+	dryRun := action == "builder-schedule-dry-run"
+	simulation := dryRun || action == "builder-schedule-simulate"
 	signature := "<draft-id> --revision <n> --draft-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n>"
 	if simulation {
 		signature += " --preview-digest <sha256:...> --observe-at <RFC3339>"
 	}
+	if dryRun {
+		signature += " --fixture <mock-results.json>"
+	}
 	flags := command.appFlags(label, signature)
 	var opt app.BuilderScheduleOptions
-	var first, at, expected string
+	var first, at, expected, fixture string
 	flags.Uint64Var(&opt.Revision, "revision", 0, "exact reviewed workflow draft revision")
 	flags.StringVar(&opt.DraftDigest, "draft-digest", "", "exact digest of that version")
 	flags.StringVar(&first, "first-at", "", "explicit first UTC time (RFC3339)")
@@ -34,6 +38,9 @@ func (command Command) workflowBuilderSchedule(ctx context.Context, action strin
 	if simulation {
 		flags.StringVar(&expected, "preview-digest", "", "exact schedule preview digest, not authority")
 		flags.StringVar(&at, "observe-at", "", "hypothetical observation time (RFC3339)")
+	}
+	if dryRun {
+		flags.StringVar(&fixture, "fixture", "", "synthetic outcomes per non-human node")
 	}
 	if !flags.parse(args, 1) {
 		return ExitUsage
@@ -55,6 +62,9 @@ func (command Command) workflowBuilderSchedule(ctx context.Context, action strin
 		if err != nil || expected == "" {
 			flags.Usage()
 			return ExitUsage
+		}
+		if dryRun {
+			return command.workflowBuilderScheduleDryRun(ctx, label, scope, opt, expected, observed, fixture, flags.jsonOutput)
 		}
 		view, err := command.Service.SimulateBuilderSchedule(ctx, app.WorkflowScope(scope), opt, expected, observed)
 		if err != nil {
@@ -84,5 +94,31 @@ func (command Command) workflowBuilderSchedule(ctx context.Context, action strin
 		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s (exclusive)\n", slot.Index, slot.At.Format(time.RFC3339Nano), slot.ExpiresAt.Format(time.RFC3339Nano))
 	}
 	fmt.Fprintf(command.Stdout, "Preview digest: %s\n", view.Digest)
+	return ExitOK
+}
+
+// workflowBuilderScheduleDryRun 读显式假结果文件，报告依赖传播，不调用任何节点。
+func (command Command) workflowBuilderScheduleDryRun(ctx context.Context, label string, scope app.TaskScope, opt app.BuilderScheduleOptions, expected string, at time.Time, fixture string, jsonOutput bool) int {
+	if fixture == "" {
+		fmt.Fprintln(command.Stderr, label+" requires --fixture")
+		return ExitUsage
+	}
+	raw, err := readTaskPlannerCandidate(fixture)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.DryRunBuilderSchedule(ctx, app.WorkflowScope(scope), opt, expected, at, raw)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "Dry run of virtual slot %d (nothing ran)\n", view.Window.Next.Slot.Index)
+	for _, node := range view.Graph.Nodes {
+		fmt.Fprintf(command.Stdout, "%s: %s\n", node.ID, node.State)
+	}
 	return ExitOK
 }
