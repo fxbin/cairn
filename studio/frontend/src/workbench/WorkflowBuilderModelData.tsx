@@ -22,6 +22,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
 }) {
   const [record, setRecord] = useState(false);
   const [attempt, setAttempt] = useState("");
+  const [artifactDigest, setArtifactDigest] = useState("");
   const [recordedID, setRecordedID] = useState("");
   const [node, setNode] = useState("");
   const [review, setReview] = useState<{ request: BuilderDataRunRequest; view: BuilderModelDataReview; attemptID?: string; digest: string } | null>(null);
@@ -29,6 +30,30 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const modelOutput = result?.results.find((step) => step.node_id === node && step.state === "completed");
+
+  async function saveArtifact() {
+    if (locked || inFlight.current || !recordedID || !modelOutput?.output || !modelOutput.output_digest) return;
+    inFlight.current = true;
+    onLock(true);
+    setBusy(true);
+    setError("");
+    try {
+      const receipt = await desktop.saveStudioBuilderModelArtifact({
+        workspace: data.workspace, attempt_id: recordedID, text: modelOutput.output,
+      });
+      if (receipt.attempt_id !== recordedID || receipt.output_digest !== modelOutput.output_digest || !receipt.digest) {
+        throw new Error("unexpected artifact");
+      }
+      setArtifactDigest(receipt.digest);
+    } catch {
+      setError("未能确认制品保存。来源不匹配或产出需要脱敏时，原文不会保存。");
+    } finally {
+      inFlight.current = false;
+      onLock(false);
+      setBusy(false);
+    }
+  }
 
   async function submit(send: boolean) {
     const id = record ? attempt.trim() : "";
@@ -40,6 +65,7 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
     setReview(null);
     setResult(null);
     setRecordedID("");
+    setArtifactDigest("");
     try {
       if (send && review) {
         const request = { ...review.request, confirmed_digest: review.digest };
@@ -79,16 +105,16 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
     <fieldset disabled={busy || locked}>
       <label>使用模型的汇总节点 <select value={node} onChange={(event) => {
         setNode(event.target.value);
-        setReview(null); setResult(null); setRecordedID(""); setError("");
+        setReview(null); setResult(null); setRecordedID(""); setArtifactDigest(""); setError("");
       }}>
         <option value="">选择一个</option>
         {availableNodes.map((id) => <option key={id} value={id}>{id}</option>)}
       </select></label>
       <label><input type="checkbox" checked={record} onChange={(event) => {
-        setRecord(event.target.checked); setReview(null); setResult(null); setRecordedID(""); setError("");
+        setRecord(event.target.checked); setReview(null); setResult(null); setRecordedID(""); setArtifactDigest(""); setError("");
       }} />保存可查询的尝试与节点摘要，不保存原文</label>
       {record && <label>本次尝试 ID <input value={attempt} maxLength={128} onChange={(event) => {
-        setAttempt(event.target.value); setReview(null); setResult(null); setRecordedID(""); setError("");
+        setAttempt(event.target.value); setReview(null); setResult(null); setRecordedID(""); setArtifactDigest(""); setError("");
       }} /></label>}
       <button type="button" disabled={!node || (record && !attempt.trim())} onClick={() => void submit(false)}>预览确切发送内容</button>
       {review && <section aria-label="模型发送范围">
@@ -102,6 +128,11 @@ export default function WorkflowBuilderModelData({ data, availableNodes, locked,
     {busy && <p role="status">正在处理模型汇总请求</p>}
     {error && <p role="alert">{error}</p>}
     {recordedID && <p role="status">已保存摘要，查询 ID：{recordedID}</p>}
+    {recordedID && modelOutput?.output && <div>
+      <p>上面的尝试记录没有正文。另行保存才会把当前模型产出正文留在本机。</p>
+      <button type="button" disabled={busy || locked || !!artifactDigest} onClick={() => void saveArtifact()}>保存模型产出正文到本机</button>
+      {artifactDigest && <p role="status">制品摘要：<code>{artifactDigest}</code></p>}
+    </div>}
     {result && <ol aria-label="模型流程实际结果">{result.results.map((step) => <li key={step.node_id}>
       <strong>{step.node_id}</strong>：{labels[step.state] ?? "未知"}
       {step.blocked_by?.length ? <span>（{step.blocked_by.join("、")}）</span> : null}
