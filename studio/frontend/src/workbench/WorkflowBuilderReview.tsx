@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderCandidateView, BuilderReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
+import type { BuilderCandidateView, BuilderReviewView, BuilderSourceReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
 import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
 
 const sampleIntent = "整理两份已提供的模拟记录，汇总后交给我审阅。";
@@ -28,6 +28,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   const [intent, setIntent] = useState("");
   const [proposal, setProposal] = useState("");
   const [candidate, setCandidate] = useState<BuilderCandidateView | null>(null);
+  const [source, setSource] = useState<BuilderSourceReviewView | null>(null);
   const [first, setFirst] = useState("");
   const [interval, setInterval] = useState("");
   const [window, setWindow] = useState("");
@@ -52,6 +53,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   function clearDraft() {
     setDraft(null);
     setCandidate(null);
+    setSource(null);
     clearTiming();
   }
 
@@ -65,6 +67,36 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
       setCandidate(result);
     } catch {
       setError("候选不符合草案格式。可先载入离线示例查看格式。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function inspectSource() {
+    if (!validTarget || !intent.trim() || busy) return;
+    clearDraft();
+    setBusy(true);
+    try {
+      setSource(await desktop.previewWorkflowBuilderSource({ workspace, intent }));
+    } catch {
+      setError("没有可用于草案生成的已配置来源。仍可粘贴候选或使用离线示例。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateCandidate() {
+    if (!source || !validTarget || busy) return;
+    clearDraft();
+    setBusy(true);
+    try {
+      const result = await desktop.generateWorkflowBuilderSource({ workspace, intent: source.intent, confirmed_digest: source.digest });
+      if (!result.review.review_only || !result.review.digest || !result.proposal) throw new Error("invalid generated candidate");
+      setIntent(source.intent);
+      setProposal(result.proposal);
+      setCandidate(result.review);
+    } catch {
+      setError("未能生成可审阅草案。没有保存草案或启用排期。");
     } finally {
       setBusy(false);
     }
@@ -137,7 +169,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   return (
     <details className="wb-wf-history-record">
       <summary>流程草案与排期预览</summary>
-      <p>复核你提供的候选，或查看已保存的固定版本。这里不会自动生成候选、注册排期或启动任务。</p>
+      <p>复核你提供的候选，或查看已保存的固定版本。生成、保存需要各自确认。这里不会注册排期或启动任务。</p>
       <fieldset disabled={busy}>
         <label>草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); clearDraft(); }} /></label>
         <label>基准版本（新草案填 0） <input type="number" min="0" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>
@@ -149,6 +181,15 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
             setIntent(sampleIntent); setProposal(sampleProposal); clearDraft();
           }}>填入离线示例</button>
           <label>目标 <textarea rows={2} maxLength={2048} value={intent} onChange={(event) => { setIntent(event.target.value); clearDraft(); }} /></label>
+          <button type="button" disabled={!validTarget || !intent.trim()} onClick={() => void inspectSource()}>查看生成发送范围</button>
+          {source && (
+            <div>
+              <p>目的地：{source.destination}；模型：{source.model}</p>
+              <p>只发送下方目标和固定的草案格式说明，不发送文件、对话或工具。</p>
+              <pre>{source.intent}</pre>
+              <button type="button" onClick={() => void generateCandidate()}>确认发送并生成草案</button>
+            </div>
+          )}
           <label>候选 JSON <textarea rows={6} maxLength={8192} value={proposal} onChange={(event) => { setProposal(event.target.value); clearDraft(); }} /></label>
           <button type="button" disabled={!validTarget || !intent.trim() || !proposal.trim()} onClick={() => void reviewCandidate()}>审阅候选</button>
         </details>
