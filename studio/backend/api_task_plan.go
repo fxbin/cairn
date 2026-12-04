@@ -1,6 +1,6 @@
 // [INPUT]: Studio 当前工作区和用户观察到的任务 ID / 修订。
-// [OUTPUT]: 现有 App 规划内核的只读确定性预览。
-// [POS]: 不经过 Run 控制器，不写计划或启动执行。
+// [OUTPUT]: App 确定性预览及显式保存后的草案修订。
+// [POS]: 不经过 Run 控制器。只有显式保存入口写草案，不启动执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -34,4 +34,39 @@ func (api *API) PreviewTaskPlan(ctx context.Context, request TaskPlanPreviewRequ
 // PreviewTaskPlan 将只读计划预览接入原生和 HTTP 桥。
 func (service *Service) PreviewTaskPlan(ctx context.Context, request TaskPlanPreviewRequest) (app.TaskPlan, error) {
 	return service.api.PreviewTaskPlan(ctx, request)
+}
+
+// ReviewedTaskPlanSaveRequest 固定用户审阅的任务版本、模板基线和计划摘要。
+type ReviewedTaskPlanSaveRequest struct {
+	TaskPlanPreviewRequest
+	ExpectedDefinitionRevision uint64 `json:"expected_definition_revision"`
+	Digest                     string `json:"digest"`
+}
+
+// ReviewedTaskPlanSaveReceipt 只返回成功保存的 Task 标识和新草案修订。
+type ReviewedTaskPlanSaveReceipt struct {
+	TaskID             app.TaskID `json:"task_id"`
+	DefinitionRevision uint64     `json:"definition_revision"`
+}
+
+// SaveReviewedTaskPlan 只委托 App 在锁下校验并保存准确的草案，不绑定或启动。
+func (api *API) SaveReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanSaveRequest) (ReviewedTaskPlanSaveReceipt, error) {
+	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.Digest == "" {
+		return ReviewedTaskPlanSaveReceipt{}, errInvalid("valid task_id, task_revision and plan digest are required")
+	}
+	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
+	if err != nil {
+		return ReviewedTaskPlanSaveReceipt{}, err
+	}
+	id := app.TaskID(request.TaskID)
+	definition, err := api.service.SaveTaskPlan(ctx, app.TaskScope(scope), id, request.TaskRevision, request.ExpectedDefinitionRevision, request.Digest)
+	if err != nil {
+		return ReviewedTaskPlanSaveReceipt{}, err
+	}
+	return ReviewedTaskPlanSaveReceipt{TaskID: id, DefinitionRevision: definition.Revision}, nil
+}
+
+// SaveReviewedTaskPlan 将显式保存操作接到 Studio 原生和 HTTP 桥。
+func (service *Service) SaveReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanSaveRequest) (ReviewedTaskPlanSaveReceipt, error) {
+	return service.api.SaveReviewedTaskPlan(ctx, request)
 }
