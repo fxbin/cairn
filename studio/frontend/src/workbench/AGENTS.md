@@ -27,7 +27,7 @@ ContextRecallPanel.tsx: 按需查询有来源的可见历史，不把结果隐�
 sideDiscussion.css: 旁路问答、选段、回执布局。
 ScheduleCatalog.tsx: 工作流页中的只读调度登记，按用户请求加载与分页，不推断执行状态。
 ScheduleDetail.tsx: 按需展示授权与执行证据；不把确认或领取当作运行。
-SavedTaskPlanReview.tsx: 独立查看已保存计划及只读前置条件检查，不创建运行。
+SavedTaskPlanReview.tsx: 独立查看已保存计划及前置条件；可显式准备但不开始运行。
 TaskPlanReview.tsx: 展开查看确定性计划；按用户确认保存确切草案，不启动任务。
 TaskCenter.tsx: 在前台同步工作区 Task 目录。关联 Run 和 Workflow 停点，控制复用现有门面。
 TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。

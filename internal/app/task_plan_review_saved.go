@@ -14,9 +14,10 @@ import (
 
 // SavedTaskPlanReview 是已核验的冻结草案及运行前置检查，只能用于显示。
 type SavedTaskPlanReview struct {
-	Plan   TaskPlan `json:"plan"`
-	Ready  bool     `json:"ready"`
-	Reason string   `json:"reason,omitempty"`
+	ConfigFingerprint string   `json:"config_fingerprint,omitempty"`
+	Plan              TaskPlan `json:"plan"`
+	Ready             bool     `json:"ready"`
+	Reason            string   `json:"reason,omitempty"`
 }
 
 // ReadSavedTaskPlanReview 不改写草案，也不会用更晚的模板替换用户选中的修订。
@@ -41,7 +42,8 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 	}
 	review := SavedTaskPlanReview{Plan: plan}
 	// 检查失败不否认已核验的草案，也不把错误伪称为执行成功。
-	if _, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor); err != nil {
+	admission, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
+	if err != nil {
 		if ctx.Err() != nil {
 			return SavedTaskPlanReview{}, ctx.Err()
 		}
@@ -56,5 +58,6 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 		return review, nil
 	}
 	review.Ready = true
+	review.ConfigFingerprint = admission.ConfigFingerprint
 	return review, nil
 }

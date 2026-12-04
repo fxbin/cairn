@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 用户选择的已保存计划及 Task 修订。
  * [OUTPUT]: 实际保存的草案，以及是否满足当前执行前置检查。
- * [POS]: 只读核验，不准备工作流或发起执行。
+ * [POS]: 只读核验后可显式准备；准备不启动执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { SavedTaskPlanReviewView } from "../desktop/types";
 
@@ -31,8 +31,12 @@ export default function SavedTaskPlanReview(props: SavedPlanProps) {
 function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }: SavedPlanProps) {
   const [view, setView] = useState<SavedTaskPlanReviewView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [prepare, setPrepare] = useState<"idle" | "submitting" | "recorded" | "unconfirmed">("idle");
+  const submission = useRef(false);
+  const visible = useRef(false);
   useEffect(() => {
     let current = true;
+    visible.current = true;
     void desktop.readSavedTaskPlanReview({
       workspace, task_id: taskId, task_revision: taskRevision, definition_revision: definitionRevision,
     }).then(
@@ -44,14 +48,30 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }:
       },
       () => { if (current) setFailed(true); },
     );
-    return () => { current = false; };
+    return () => { current = false; visible.current = false; };
   }, [workspace, taskId, taskRevision, definitionRevision]);
 
   if (failed) return <p role="alert">无法核验此草案版本。请重新打开计划预览，核对任务和最新已保存修订。</p>;
   if (!view) return <p role="status">正在核对已保存草案…</p>;
+  const prepareReviewed = async () => {
+    if (!view.ready || !view.config_fingerprint || submission.current || prepare !== "idle") return;
+    submission.current = true;
+    setPrepare("submitting");
+    try {
+      const receipt = await desktop.prepareReviewedTaskPlan({
+        workspace, task_id: taskId, task_revision: taskRevision, definition_revision: definitionRevision,
+        digest: view.plan.digest, config_fingerprint: view.config_fingerprint,
+      });
+      if (visible.current) setPrepare(receipt.task_id === taskId && receipt.definition_revision === definitionRevision &&
+        receipt.workflow_id ? "recorded" : "unconfirmed");
+    } catch {
+      if (visible.current) setPrepare("unconfirmed");
+    }
+  };
+
   return (
     <section aria-label="已保存计划事实">
-      <p>已核验草案修订 {definitionRevision}，仍未准备或启动任务。</p>
+      <p>已核验草案修订 {definitionRevision}。核验本身不准备或启动任务。</p>
       <p>{view.ready ? "当前执行前置检查通过。" : view.reason === "structured_acceptance_required" ?
         "执行前还需要结构化验收条件。" : "当前工作区配置或运行前置条件未通过核验。"}</p>
       <ol aria-label="已保存草案步骤">
@@ -62,6 +82,13 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision }:
           </li>
         ))}
       </ol>
+      {view.ready && view.config_fingerprint && (
+        prepare === "recorded" ? <p role="status">已记录准备状态。这一步没有启动任务。</p>
+          : prepare === "unconfirmed" ? <p role="alert">准备状态未获确认。请刷新任务，核对是否已记录工作流绑定。</p>
+            : <button type="button" className="wb-secondary" disabled={prepare==="submitting"} onClick={() => void prepareReviewed()}>
+                {prepare === "submitting" ? "正在记录准备状态…" : "准备此计划（不启动）"}
+              </button>
+      )}
     </section>
   );
 }
