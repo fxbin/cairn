@@ -21,6 +21,11 @@ const scheduleAuthorizationPollInterval = 2 * time.Second
 
 // AwaitWorkflowSchedule 为明确确认的登记等待首个时隙，复验当前配置后只尝试一次派发。
 func (service Service) AwaitWorkflowSchedule(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, sink EventSink) (WorkflowOutcome, error) {
+	return service.awaitWorkflowSchedule(ctx, loadScope, id, expected, nil, sink)
+}
+
+// awaitWorkflowSchedule 将附加收紧条件带到等待复查及实际派发，绝不重试。
+func (service Service) awaitWorkflowSchedule(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, guard scheduleTailDispatchGuard, sink EventSink) (WorkflowOutcome, error) {
 	if loadScope == nil || expected == "" {
 		return WorkflowOutcome{}, errors.New("foreground schedule requires an explicit confirmation digest and scope")
 	}
@@ -38,6 +43,11 @@ func (service Service) AwaitWorkflowSchedule(ctx context.Context, loadScope func
 	consent, err := service.readForegroundScheduleConsent(ctx, scope, id, expected)
 	if err != nil {
 		return WorkflowOutcome{}, err
+	}
+	if guard != nil {
+		if err := guard(ctx, scope); err != nil {
+			return WorkflowOutcome{}, err
+		}
 	}
 	if _, err := service.ReadWorkflowScheduleDispatch(ctx, scope, id); err == nil {
 		return WorkflowOutcome{}, fmt.Errorf("%w: schedule was already claimed; do not retry", workflow.ErrConflict)
@@ -62,6 +72,11 @@ func (service Service) AwaitWorkflowSchedule(ctx context.Context, loadScope func
 		if current.Terms != consent.Terms {
 			return WorkflowOutcome{}, fmt.Errorf("%w: schedule scope changed during wait", workflow.ErrConflict)
 		}
+		if guard != nil {
+			if err := guard(ctx, scope); err != nil {
+				return WorkflowOutcome{}, err
+			}
+		}
 	}
 	latest, err := loadScope()
 	if err != nil {
@@ -83,7 +98,7 @@ func (service Service) AwaitWorkflowSchedule(ctx context.Context, loadScope func
 		return WorkflowOutcome{}, fmt.Errorf("%w: schedule scope changed before dispatch", workflow.ErrConflict)
 	}
 	// 专用派发再次在锁内核对范围、时隙及授权；这里不加外层锁，也不重试。
-	return service.DispatchWorkflowSchedule(ctx, latest, id, consent.Terms.Slot, sink)
+	return service.dispatchWorkflowSchedule(ctx, latest, id, consent.Terms.Slot, guard, sink)
 }
 
 // readForegroundScheduleConsent 仅验证可等待的历史确认，不承诺之后仍满足授权。
