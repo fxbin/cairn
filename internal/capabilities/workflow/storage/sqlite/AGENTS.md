@@ -8,6 +8,7 @@ App 显式选择可写或只读打开，并关闭连接。
 
 AGENTS.md: 模块职责地图与成员入口。
 definition.go: 追加定义修订索引。记录正文摘要，校验预期修订。
+schedule_catalog.go: 只读快照分页，复用冻结登记的完整性校验。
 schedule_registration.go: 独立 SQLite 草案库；显式新建、幂等重读、不覆盖。
 schedule_consent.go: 独立登记库中的单次确认、按任务排重和保留撤销事实。
 schedule_dispatch.go: 同一调度库原子领取确切时隙，跨登记按任务去重，冷读不重派。

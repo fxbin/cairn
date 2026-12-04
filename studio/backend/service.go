@@ -256,6 +256,11 @@ func (service *Service) ListTasks(ctx context.Context, request TaskListRequest) 
 	return service.api.ListTasks(ctx, request)
 }
 
+// ListScheduleRegistrations 读取工作区的冻结调度登记，不启用或执行调度。
+func (service *Service) ListScheduleRegistrations(ctx context.Context, request ScheduleCatalogRequest) (app.WorkflowScheduleCatalogPage, error) {
+	return service.api.ListScheduleRegistrations(ctx, request)
+}
+
 // GetTask 查询任务事实及已分配运行。
 func (service *Service) GetTask(ctx context.Context, request TaskGetRequest) (app.TaskView, error) {
 	return service.api.GetTask(ctx, request)
