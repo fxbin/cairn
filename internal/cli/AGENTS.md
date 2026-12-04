@@ -21,6 +21,7 @@ command_workflow_schedule_registration.go: 新建、读取与只读复核停用�
 command_workflow_schedule_await.go: 前台等待已确认的单次调度、只读唤醒判定、有界观察和对账；没有常驻进程。
 command_workflow_schedule_continuation.go: 独立续推审阅与确认；只有独立 run 子命令显式执行已确认范围。
 command_workflow_schedule_authorization.go: 预览、显式确认、查询和撤销一次性调度；不派发。
+command_workflow_schedule_tail_opt_in.go: 管理首启前独立续跑回执，不接调度执行。
 command_workflow_schedule.go: 工作流调度只读模拟；不访问持久状态或启动运行。
 command_workflow_control.go: 转交绑定链头的显式控制、审批与对账。
 command_workflow_definition.go: 严格解析定义草案并提交选定修订。
