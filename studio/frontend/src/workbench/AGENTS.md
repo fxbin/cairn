@@ -40,6 +40,7 @@ WorkflowChatCards.tsx: 展示模型草案及权威实例步骤；保存需要用
 WorkflowInstanceControls.tsx: 用链头、Run 和操作身份提交控制。提交中的审批暂时隐藏控制。
 BuilderDataSeriesStatus.tsx: 展示明确文本周期的已核验回执和进程状态，可明确取消但不恢复。
 WorkflowBuilderDataRun.tsx: 按冻结版本和显式粘贴素材预览、确认并执行本地文本运算，不启动任务。
+WorkflowBuilderModelData.tsx: 单独展示模型实际接收内容，明确确认后才处理一次。
 WorkflowBuilderDataSchedule.tsx: 单独预览和确认有限周期；启动请求不是逐槽结果。
 WorkflowBuilderRehearsal.tsx: 选择已预览时隙及逐步骤假结果，展示模拟状态。
 WorkflowBuilderReview.tsx: 在同页复核候选来源和内容、显式冻结版本与预览排期，不发起运行。

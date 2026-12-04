@@ -42,15 +42,20 @@ func (service Service) DraftWorkflowBuilderWithProvider(ctx context.Context, sco
 
 // DraftWorkflow 仅提交规则与目标，拒绝工具调用、不完整的文本流和过长响应。
 func (drafter providerBuilderDrafter) DraftWorkflow(ctx context.Context, intent string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, builderDraftTimeout)
-	defer cancel()
 	request := ports.ModelRequest{Model: drafter.model, Messages: []ports.Message{
 		{Role: "system", Content: builderDraftInstructions},
 		{Role: "user", Content: intent},
 	}}
+	return streamBuilderText(ctx, drafter.provider, request, workflow.BuilderProposalLimit)
+}
+
+// streamBuilderText 复用只接受一段完整文本的无工具响应边界。
+func streamBuilderText(ctx context.Context, provider ports.Provider, request ports.ModelRequest, limit int) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, builderDraftTimeout)
+	defer cancel()
 	var text strings.Builder
 	var done, rejected bool
-	err := drafter.provider.Stream(ctx, request, func(event ports.ModelEvent) error {
+	err := provider.Stream(ctx, request, func(event ports.ModelEvent) error {
 		if ctx.Err() != nil || rejected || event.ToolCall != nil {
 			rejected = true
 			return workflow.ErrConflict
@@ -59,7 +64,7 @@ func (drafter providerBuilderDrafter) DraftWorkflow(ctx context.Context, intent 
 		case ports.UsageEvent:
 			return nil
 		case ports.TextDelta:
-			if !done && len(event.Text) <= workflow.BuilderProposalLimit-text.Len() {
+			if !done && len(event.Text) <= limit-text.Len() {
 				text.WriteString(event.Text)
 				return nil
 			}

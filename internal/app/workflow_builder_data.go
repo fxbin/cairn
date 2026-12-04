@@ -72,6 +72,11 @@ func (service Service) ExecuteBuilderData(ctx context.Context, scope WorkflowSco
 
 // compileBuilderData 复用冻结草案完整性检查，并隔离文本运算与其他审阅模式的摘要。
 func (service Service) compileBuilderData(ctx context.Context, scope WorkflowScope, options BuilderDataOptions) (BuilderDataReview, workflow.BuilderDataPlan, error) {
+	return service.compileBuilderDataMode(ctx, scope, options, workflow.CompileBuilderDataPlan)
+}
+
+// compileBuilderDataMode 绑定冻结草案与显式选择的单一编译入口；普通数据审阅摘要保持不变。
+func (service Service) compileBuilderDataMode(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, compile func(workflow.BuilderDraft, []byte) (workflow.BuilderDataPlan, error)) (BuilderDataReview, workflow.BuilderDataPlan, error) {
 	if options.Revision == 0 || options.DraftDigest == "" {
 		return BuilderDataReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
 	}
@@ -82,7 +87,7 @@ func (service Service) compileBuilderData(ctx context.Context, scope WorkflowSco
 	if v.Review.Digest != options.DraftDigest || v.Revision != options.Revision {
 		return BuilderDataReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
 	}
-	plan, err := workflow.CompileBuilderDataPlan(v.Review.Draft, options.Bindings)
+	plan, err := compile(v.Review.Draft, options.Bindings)
 	if err != nil {
 		return BuilderDataReview{}, workflow.BuilderDataPlan{}, err
 	}

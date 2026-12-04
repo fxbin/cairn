@@ -824,6 +824,25 @@ export interface BuilderDataSeriesControlView {
   state: string;
 }
 
+export interface BuilderModelDataConfirmation extends BuilderDataRunRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderModelDataReview {
+  data: BuilderDataReview;
+  preset: string;
+  destination: string;
+  model: string;
+  instruction: string;
+  payload: string;
+  digest: string;
+}
+
+export interface BuilderModelDataExecution {
+  review_digest: string;
+  results: BuilderDataExecution["results"];
+}
+
 export interface BuilderDataSeriesRequest {
   workspace: string;
   series_id: string;

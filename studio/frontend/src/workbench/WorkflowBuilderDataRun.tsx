@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 已冻结版本与用户逐根节点粘贴的小段文本。
  * [OUTPUT]: 可确认的操作、依赖及实际文本结果，可选仅摘要回执。
- * [POS]: 不读项目、不请求模型、不创建任务或排期。
+ * [POS]: 默认本地运算；可选模型和排期均由独立范围确认。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useRef, useState } from "react";
+import WorkflowBuilderModelData from "./WorkflowBuilderModelData";
 import WorkflowBuilderDataSchedule from "./WorkflowBuilderDataSchedule";
 import { desktop } from "../desktop/client";
 import type { BuilderDataExecution, BuilderDataReview, BuilderDataRunRequest, BuilderReviewView } from "../desktop/types";
@@ -24,6 +25,7 @@ const reasons: Record<string, string> = {
 
 /** 明确预览并确认本地计算；切换冻结版本由父组件卸载。 */
 export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace: string; draft: BuilderReviewView }) {
+  const [modelLocked, setModelLocked] = useState(false);
   const [seriesLocked, setSeriesLocked] = useState(false);
   const [inputRevision, setInputRevision] = useState(0);
   const [texts, setTexts] = useState(new Map<string, string>());
@@ -34,6 +36,7 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const nodes = draft.review.draft.nodes;
+  const summarizeIDs = nodes.filter((node) => node.kind === "summarize").map((node) => node.id);
   const roots = nodes.filter((node) => node.kind === "analyse");
   const supported = roots.length > 0 && nodes.every((node) => {
     const count = node.depends_on?.length ?? 0;
@@ -97,8 +100,8 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
   return <details>
     <summary>本地运行文本流程</summary>
     {!supported ? <p>这个版本的节点结构不支持本地文本运算，不会自动替换操作。</p> : <>
-      <p>只处理下面明确提供的文本，不读取项目，不调用模型，不启动 Agent 任务。人工节点会停下等待；周期必须另行确认。</p>
-      <fieldset disabled={busy || seriesLocked}>
+      <p>默认仅本地处理下面提供的文本，不读取项目或启动 Agent 任务。模型汇总与周期需要各自单独确认。</p>
+      <fieldset disabled={busy || seriesLocked || modelLocked}>
         {roots.map((node) => <label key={node.id}>{node.id} 的输入
           <textarea rows={2} maxLength={16384} value={texts.get(node.id) ?? ""} onChange={(event) => {
             if (inFlight.current) return;
@@ -119,7 +122,11 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
           <button type="button" onClick={() => void run()}>确认运行一次</button>
         </>}
       </fieldset>
-      {roots.every((node) => Boolean(texts.get(node.id))) && <WorkflowBuilderDataSchedule key={inputRevision} data={makeRequest()} setParentLocked={setSeriesLocked} />}
+      {roots.every((node) => Boolean(texts.get(node.id))) && <>
+        <fieldset disabled={busy || modelLocked}><WorkflowBuilderDataSchedule key={inputRevision} data={makeRequest()} setParentLocked={setSeriesLocked} /></fieldset>
+        {summarizeIDs.length > 0 && <WorkflowBuilderModelData key={inputRevision} data={makeRequest()}
+          availableNodes={summarizeIDs} locked={busy || seriesLocked} onLock={setModelLocked} />}
+      </>}
       {busy && <p role="status">正在处理文本运算请求</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>

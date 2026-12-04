@@ -24,3 +24,5 @@ step_test.go: 步骤迁移、取消、恢复与重复身份回归。
 storage/: 能力内的持久化叶子入口。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+builder_model_data.go: 单一模型汇总节点的有界数据端口；不提供模型来源、工作区或工具权限。
