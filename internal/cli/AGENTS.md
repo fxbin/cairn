@@ -18,6 +18,7 @@ command_task_plan.go: 预览任务计划，或按任务版本和审阅摘要显�
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
+command_workflow_schedule_await.go: 前台等待已确认的单次调度及单独的只读对账；没有常驻进程。
 command_workflow_schedule_authorization.go: 预览、显式确认、查询和撤销一次性调度；不派发。
 command_workflow_schedule.go: 工作流调度只读模拟；不访问持久状态或启动运行。
 command_workflow_control.go: 转交绑定链头的显式控制、审批与对账。
