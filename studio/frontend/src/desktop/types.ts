@@ -893,6 +893,29 @@ export interface RecurringScheduleDesktopView {
   slots: { index: number; at: string; expires_at: string }[];
 }
 
+export interface RecurringStartReview {
+  series_id: string;
+  consent_digest: string;
+  task_id: string;
+  task_revision: number;
+  definition_id: string;
+  definition_revision: number;
+  definition_digest: string;
+  draft_id?: string;
+  draft_revision?: number;
+  draft_digest?: string;
+  slots: RecurringScheduleDesktopView["slots"];
+  providers: {
+    step_id: string;
+    base_url: string;
+    model: string;
+    protocol: string;
+    admitted: boolean;
+    data_categories: string[];
+  }[];
+  digest: string;
+}
+
 export interface RecurringSlotResultRequest extends RecurringScheduleLookup {
   index: number;
 }

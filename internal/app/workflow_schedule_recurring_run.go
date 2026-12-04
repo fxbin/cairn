@@ -8,7 +8,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,12 +51,8 @@ func (service Service) RunRecurringForeground(ctx context.Context, loadScope fun
 		return RecurringForegroundResult{}, err
 	}
 	defer hostLease.Release()
-	for _, slot := range consent.Slots {
-		if _, err := service.ReadRecurringSlotPreparation(ctx, initial, id, slot.Index); err == nil {
-			return RecurringForegroundResult{}, fmt.Errorf("%w: recurring series already has a claim; inspect before continuing", workflow.ErrConflict)
-		} else if !errors.Is(err, ErrWorkflowNotFound) {
-			return RecurringForegroundResult{}, err
-		}
+	if err := service.checkRecurringNoClaims(ctx, initial, consent); err != nil {
+		return RecurringForegroundResult{}, err
 	}
 	result := RecurringForegroundResult{Items: make([]RecurringForegroundItem, 0, len(consent.Slots))}
 	for _, slot := range consent.Slots {

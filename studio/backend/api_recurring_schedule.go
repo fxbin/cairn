@@ -160,3 +160,12 @@ func (service *Service) RevokeRecurringAutomation(ctx context.Context, request R
 	}
 	return recurringDesktopView(view), nil
 }
+
+// ReviewRecurringAutomationStart 仅显示已确认周期的首启范围，不发起运行。
+func (service *Service) ReviewRecurringAutomationStart(ctx context.Context, request RecurringScheduleLookup) (app.RecurringStartReview, error) {
+	scope, err := recurringDesktopScope(request)
+	if err != nil {
+		return app.RecurringStartReview{}, err
+	}
+	return service.api.service.ReviewRecurringForegroundStart(ctx, scope, request.SeriesID, app.TaskID(request.TaskID), request.Digest)
+}
