@@ -5,9 +5,14 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { BuilderReviewView, RecurringScheduleRequest, RecurringScheduleDesktopView, RecurringSlotResultView, RecurringStartReview, RecurringAutomationControlView } from "../desktop/types";
+
+export interface RecurringTaskTarget {
+  taskId: string;
+  workflowId?: string;
+}
 
 interface RecurringProps {
   workspace: string;
@@ -16,6 +21,7 @@ interface RecurringProps {
   definitionRevision: number;
   planDigest: string;
   ready: boolean;
+  onOpenTask: (target: RecurringTaskTarget) => void;
 }
 
 const states: Record<string, string> = {
@@ -57,6 +63,12 @@ const slotStates: Record<string, string> = {
   workflow_linked: "已核验关联工作流",
 };
 
+/** 领取记号本身不是可导航的任务事实。 */
+function canOpenTask(result: RecurringSlotResultView): boolean {
+  return Boolean(result.task_id && (result.state === "prepared" ||
+    (result.state === "workflow_linked" && result.workflow_id)));
+}
+
 /** 先展示实际时隙，再用完全相同的输入确认；读取和撤销不依赖预览。 */
 export default function RecurringAutomationPanel(props: RecurringProps) {
   const [linkDraft, setLinkDraft] = useState(false);
@@ -76,6 +88,11 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const series = seriesId.trim();
 
   function invalidate() {
@@ -205,8 +222,10 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     }
   }
 
-  async function readSlot(index: number) {
+  async function readSlot(index: number, openTask = false) {
     if (inFlight.current || !view || view.state === "preview") return;
+    const expected = openTask && slotResult?.index === index ? slotResult : null;
+    if (openTask && !expected) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -216,7 +235,16 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
         workspace: props.workspace, task_id: props.taskId, series_id: series, index,
       });
       if (outcome.index !== index) throw new Error("slot mismatch");
+      if (!mounted.current) return;
       setSlotResult(outcome);
+      if (expected) {
+        if (outcome.task_id !== expected.task_id || outcome.workflow_id !== expected.workflow_id ||
+          !outcome.task_id || outcome.task_id === props.taskId || !canOpenTask(outcome)) {
+          setError("时隙的任务关联已变化。请核对最新结果后再打开。");
+          return;
+        }
+        props.onOpenTask({ taskId: outcome.task_id, workflowId: outcome.workflow_id });
+      }
     } catch {
       setError("未能核验该时隙的持久状态。");
     } finally {
@@ -270,6 +298,9 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
                       <p>{slotStates[slotResult.state] ?? "状态未知"}</p>
                       {slotResult.task_id && <p>任务：{slotResult.task_id}</p>}
                       {slotResult.workflow_id && <p>工作流：{slotResult.workflow_id}（{slotResult.workflow_phase === "waiting_human" ? "等待人工验收" : slotResult.workflow_phase || "阶段未知"}）</p>}
+                      {canOpenTask(slotResult) && <button type="button" onClick={() => void readSlot(slot.index, true)}>
+                        {slotResult.workflow_phase === "waiting_human" ? "打开任务查看人工验收" : "打开此时隙的任务"}
+                      </button>}
                     </div>
                   )}
                 </li>
