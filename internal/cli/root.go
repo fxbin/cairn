@@ -595,6 +595,7 @@ Usage:
   cairn workflow schedule-authorize <schedule-id> --expires-at <RFC3339> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-authorization <schedule-id> [scope flags] [--json]
   cairn workflow schedule-await <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-dispatch-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-revoke <schedule-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-preview --at <RFC3339> --due <RFC3339> --interval <duration> [--miss skip|run_once|fail] [--paused] [--assume-runtime] [--assume-owner] [--json]

@@ -10,6 +10,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/fxbin/cairn/internal/app"
 )
@@ -30,6 +31,30 @@ func (command Command) workflowScheduleAwait(ctx context.Context, arguments []st
 		return command.taskScope(flags)
 	}, flags.Arg(0), *digest, nil)
 	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
+}
+
+// workflowScheduleWakeStatus 读取单条调度的时窗和领取事实，不准备或触发工作流。
+func (command Command) workflowScheduleWakeStatus(ctx context.Context, arguments []string) int {
+	const label = "workflow schedule-wake-status"
+	flags := command.appFlags(label, "<schedule-id>")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	view, err := command.Service.InspectWorkflowScheduleWake(ctx, scope, flags.Arg(0), time.Now())
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "%s: %s (slot %s; read-only)\n", view.ScheduleID, view.State, view.Slot.Format(time.RFC3339Nano))
+	return ExitOK
 }
 
 // workflowScheduleDispatchStatus 冷读领取与运行锚点，单独于启动或等待命令。
