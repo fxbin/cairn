@@ -53,7 +53,7 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
     setArtifact(null);
     try {
       const value = await desktop.readStudioBuilderModelArtifact({ workspace, attempt_id: result.attempt_id, digest });
-      if (value.attempt_id !== result.attempt_id || value.node_id !== result.model_node_id ||
+      if (value.attempt_id !== result.attempt_id || value.node_id !== result.model_node_id || value.output_format !== result.output_format ||
         !result.nodes?.some((node) => node.node_id === value.node_id && node.output_digest === value.output_digest)) {
         throw new Error("artifact provenance mismatch");
       }
@@ -75,7 +75,7 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
     <button type="button" disabled={!attempt.trim() || busy} onClick={() => void read()}>查找尝试记录</button>
     {error && <p role="alert">{error}</p>}
     {result && <>
-      <p>草案 {result.draft_id}（版本 {result.draft_revision}），模型节点 {result.model_node_id}。</p>
+      <p>草案 {result.draft_id}（版本 {result.draft_revision}），模型节点 {result.model_node_id}。{result.output_format === "summary_v1" && "固定 JSON 摘要。"}</p>
       <p>本地记号时间：<time dateTime={result.started_at}>{new Date(result.started_at).toLocaleString()}</time></p>
       {result.state === "outbound_unconfirmed" && <p role="status">已记录发送前的记号，但无法确认是否已发出或返回。相同 ID 不会重发。</p>}
       {result.state === "results_recorded" && <ol aria-label="已核验节点摘要">
@@ -88,7 +88,7 @@ export default function BuilderModelAttemptStatus({ workspace }: { workspace: st
           setArtifactID(event.target.value); setArtifact(null); setError("");
         }} /></label>
         <button type="button" disabled={busy || !artifactID.trim()} onClick={() => void readArtifact()}>读取本地制品正文</button>
-        {artifact && <pre aria-label="已核验的模型产出">{artifact.text}</pre>}
+        {artifact && <pre aria-label={artifact.output_format === "summary_v1" ? "已核验的结构化摘要" : "已核验的模型产出"}>{artifact.text}</pre>}
       </>}
     </>}
   </details>;
