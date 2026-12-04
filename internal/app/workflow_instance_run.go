@@ -150,7 +150,7 @@ func (execution workflowExecution) advanceVersionedStep(ctx context.Context, sna
 		return true, "", err
 	}
 	if step.State == workflow.StepPending {
-		return false, "", execution.startVersionedStepRun(ctx, snapshot, node, configuration)
+		return false, "", execution.startVersionedStepRun(ctx, snapshot, node, configuration, nil)
 	}
 	return false, "", execution.resumeVersionedStepRun(ctx, snapshot, node, configuration)
 }
@@ -174,7 +174,7 @@ func requireScheduledFirstAttempt(snapshot *workflow.Snapshot) error {
 }
 
 // startVersionedStepRun 在既有 Run 锁内追加绑定。持久化以前失败不会留下可执行尝试。
-func (execution workflowExecution) startVersionedStepRun(ctx context.Context, snapshot *workflow.Snapshot, node WorkflowNode, configuration config.Config) error {
+func (execution workflowExecution) startVersionedStepRun(ctx context.Context, snapshot *workflow.Snapshot, node WorkflowNode, configuration config.Config, reserve func(workflow.StepStartedPayload) error) error {
 	dependencies, err := snapshot.Dependencies(snapshot.ResumeIndex)
 	if err != nil {
 		return err
@@ -236,6 +236,11 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 		}
 		if reviewVersion != "" {
 			if err := requireWorkflowVerificationVersion(boot, reviewVersion); err != nil {
+				return err
+			}
+		}
+		if reserve != nil {
+			if err := reserve(attempt); err != nil {
 				return err
 			}
 		}
