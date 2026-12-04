@@ -24,6 +24,14 @@ func (service Service) provider(configuration config.Config, workspacePath strin
 
 // providerWithRedirectCheck 复用协议装配，允许受限调用方收紧 HTTP 重定向。
 func (service Service) providerWithRedirectCheck(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error) (ports.Provider, error) {
+	return service.providerWithSendPolicy(configuration, workspacePath, checkRedirect, false)
+}
+
+// providerWithSendPolicy 在窄文本出口禁止适配器重试，其他用例不受影响。
+func (service Service) providerWithSendPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt bool) (ports.Provider, error) {
+	if singleAttempt && configuration.Provider.Protocol != config.ProtocolOpenAIChatCompletions {
+		return nil, errors.New("single-attempt builder data requires chat completions")
+	}
 	if service.NewProvider != nil {
 		return service.NewProvider(configuration)
 	}
@@ -50,7 +58,7 @@ func (service Service) providerWithRedirectCheck(configuration config.Config, wo
 	switch protocol {
 	case config.ProtocolOpenAIChatCompletions:
 		client := openaicompat.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: singleAttempt,
 			HTTPClient: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
 			Requirements: openaicompat.Requirements{
 				RequireUsage:       card.StreamingUsage,

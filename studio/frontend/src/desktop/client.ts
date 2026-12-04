@@ -83,6 +83,9 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderModelDataConfirmation,
+  BuilderModelDataReview,
+  BuilderModelDataExecution,
   BuilderDataSeriesRequest,
   BuilderDataSeriesDesktopView,
   BuilderTimingReviewRequest,
@@ -207,6 +210,10 @@ export const desktop = {
     call(() => DesktopAPI.ObserveStudioBuilderDataSeries(request)),
   cancelStudioBuilderDataSeries: (request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView> =>
     call(() => DesktopAPI.CancelStudioBuilderDataSeries(request)),
+  previewStudioBuilderModelData: (request: BuilderDataRunRequest): Promise<BuilderModelDataReview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderModelData(request)),
+  runStudioBuilderModelData: (request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution> =>
+    call(() => DesktopAPI.RunStudioBuilderModelData(request)),
   readBuilderDataSeriesStatus: (request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView> =>
     call(() => DesktopAPI.ReadBuilderDataSeriesStatus(request)),
   previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>

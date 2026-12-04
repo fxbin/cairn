@@ -47,3 +47,23 @@ func summarizeBuilderData(ctx context.Context, inputs []string, summarize Builde
 	}
 	return output, ""
 }
+
+// PreviewBuilderModelInputs 只计算模型前序的本地文本，不构造或请求模型。
+func PreviewBuilderModelInputs(ctx context.Context, plan BuilderDataPlan) ([]string, error) {
+	if !plan.modelNode {
+		return nil, ErrConflict
+	}
+	var inputs []string
+	_, err := executeBuilderDataPlan(ctx, plan, func(_ context.Context, arguments []string) (string, error) {
+		inputs = arguments
+		// 预览禁止把替代值传播为实际模型结果。
+		return "", ErrConflict
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, ErrConflict
+	}
+	return inputs, nil
+}
