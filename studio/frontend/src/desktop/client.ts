@@ -63,6 +63,10 @@ import type {
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
+  BuilderSourceReviewRequest,
+  BuilderSourceReviewView,
+  BuilderSourceGenerateRequest,
+  BuilderSourceGenerateView,
   BuilderCandidateRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
@@ -163,6 +167,10 @@ export const desktop = {
     call(() => DesktopAPI.RevokeScheduleContinuation(request)),
   runScheduleContinuation: (request: ScheduleContinuationRequest): Promise<WorkflowControlResult> =>
     call(() => DesktopAPI.RunScheduleContinuation(request)),
+  previewWorkflowBuilderSource: (request: BuilderSourceReviewRequest): Promise<BuilderSourceReviewView> =>
+    call(() => DesktopAPI.PreviewWorkflowBuilderSource(request)),
+  generateWorkflowBuilderSource: (request: BuilderSourceGenerateRequest): Promise<BuilderSourceGenerateView> =>
+    call(() => DesktopAPI.GenerateWorkflowBuilderSource(request)),
   previewWorkflowBuilderCandidate: (request: BuilderCandidateRequest): Promise<BuilderCandidateView> =>
     call(() => DesktopAPI.PreviewWorkflowBuilderCandidate(request)),
   saveWorkflowBuilderCandidate: (request: BuilderCandidateSaveRequest): Promise<BuilderReviewView> =>
