@@ -135,6 +135,7 @@ workflow_builder_schedule.go: 精确草案版本与手工时隙对照，纯模�
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。
 workflow_builder_data_receipt.go: 可选本地冷读回执，仅含实际节点状态与结果摘要，始终不存正文或表示批准。
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
+workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。
 task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
 task_plan_execution_admission.go: 显式已审阅计划的结构化验收与人工终审准入，不启动运行。
