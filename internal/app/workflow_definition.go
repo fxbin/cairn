@@ -58,6 +58,9 @@ type WorkflowNode = workflow.Node
 
 // SaveWorkflowDefinition 先校验并保存脱敏正文，再按预期修订追加索引。
 func (service Service) SaveWorkflowDefinition(ctx context.Context, scope WorkflowScope, draft WorkflowDefinitionDraft, expectedRevision uint64) (WorkflowDefinition, error) {
+	if isBuilderAgentDefinition(draft.ID) {
+		return WorkflowDefinition{}, errors.New("builder Agent definitions require their dedicated start")
+	}
 	if isTaskPlanDefinition(draft.ID) {
 		return WorkflowDefinition{}, errors.New("task plans must be saved through their owning task")
 	}
