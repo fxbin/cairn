@@ -608,6 +608,10 @@ Usage:
   cairn workflow schedule-host-preview <manifest.json> [scope flags] [--json]
   cairn workflow schedule-host-run <manifest.json> --plan-digest <sha256:...> [scope flags] [--json]
     Host manifest: {"entries":[{"schedule_id":"id","start_digest":"sha256:...","tail_digest":"sha256:..."}]}
+  cairn workflow recurring-preview <series-id> <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [scope flags] [--json]
+  cairn workflow recurring-confirm <series-id> <recipe-task> [same preview flags] --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow recurring-status <series-id> [scope flags] [--json]
+  cairn workflow recurring-revoke <series-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-watch <schedule-id> --workspace <path> --state-dir <path> --timeout <duration> [--config <path>] [--json]
   cairn workflow schedule-dispatch-status <schedule-id> [scope flags] [--json]
