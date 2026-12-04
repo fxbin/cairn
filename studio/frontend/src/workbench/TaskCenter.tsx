@@ -15,6 +15,7 @@ import type {
   WorkflowControlRequest,
   WorkflowInstanceView,
 } from "../desktop/types";
+import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
@@ -98,6 +99,7 @@ export default function TaskCenter(props: TaskCenterProps) {
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState("");
+  const [recurringTarget, setRecurringTarget] = useState<RecurringTaskTarget | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -139,7 +141,21 @@ export default function TaskCenter(props: TaskCenterProps) {
   };
   const visible = rows.filter(({ item, attention }) => filter === "all" ||
     (filter === "attention" ? Boolean(attention) : item.state === filter));
-  const selected = rows.find(({ item }) => item.id === selectedId) ?? visible[0];
+  const requested = recurringTarget ? rows.find(({ item }) => item.id === recurringTarget.taskId &&
+    item.source_state === "known" && (!recurringTarget.workflowId || item.workflow_id === recurringTarget.workflowId)) : undefined;
+  const selected = recurringTarget ? requested : rows.find(({ item }) => item.id === selectedId) ?? visible[0];
+
+  function chooseTask(id: string) {
+    setRecurringTarget(null);
+    setSelectedId(id);
+  }
+
+  function openRecurringTask(target: RecurringTaskTarget) {
+    setFilter("all");
+    setRecurringTarget(target);
+    setSelectedId(target.taskId);
+    setRefresh((value) => value + 1);
+  }
 
   useEffect(() => {
     if (selected && selected.item.id !== selectedId) setSelectedId(selected.item.id);
@@ -149,7 +165,7 @@ export default function TaskCenter(props: TaskCenterProps) {
     <div className="wb-wf-history-list">
       <div className="wb-wf-history-actions" role="group" aria-label="任务筛选">
         {filters.map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setSelectedId(""); }}>
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); chooseTask(""); }}>
             {label}{catalog && (key !== "attention" || !historyError) ? ` (${counts[key]})` : ""}
           </button>
         ))}
@@ -160,6 +176,12 @@ export default function TaskCenter(props: TaskCenterProps) {
       {!catalog && !catalogError && <p role="status">正在读取任务目录</p>}
       {catalog?.length === 0 && <p>此工作区尚无持久任务。</p>}
       {Boolean(catalog?.length) && visible.length === 0 && <p>此筛选暂无任务。</p>}
+      {recurringTarget && !requested && (
+        <div role="status">
+          正在核对所选时隙的目标任务。找不到匹配时，可刷新或返回任务列表。
+          <button type="button" onClick={() => chooseTask("")}>返回任务列表</button>
+        </div>
+      )}
       {selected && (
         <div className="wb-wf-portal-grid">
           <aside className="wb-wf-directory" aria-label="持久任务列表">
@@ -170,7 +192,7 @@ export default function TaskCenter(props: TaskCenterProps) {
                   type="button"
                   className={"wb-wf-dir-item" + (selected.item.id === item.id ? " is-selected" : "")}
                   aria-current={selected.item.id === item.id ? "true" : undefined}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => chooseTask(item.id)}
                 >
                   <strong>{item.goal || item.id}</strong>
                   <span>{attention || stopLabel(instance ?? run) || (item.state && taskLabels[item.state])}</span>
@@ -185,6 +207,8 @@ export default function TaskCenter(props: TaskCenterProps) {
               item={selected.item}
               liveInstance={selected.instance}
               liveRun={selected.run}
+              recurringTarget={recurringTarget}
+              onOpenRecurringTask={openRecurringTask}
               refresh={refresh}
               refreshCatalog={() => setRefresh((value) => value + 1)}
             />
@@ -215,12 +239,14 @@ interface DetailProps extends TaskCenterProps {
   liveRun?: RunHistoryView;
   refresh: number;
   refreshCatalog: () => void;
+  recurringTarget: RecurringTaskTarget | null;
+  onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
 /** 在真实任务修订与当前 Workflow 链头上提供用户动作。 */
 function TaskCenterDetail({
   workspace, item, liveInstance, liveRun, historyError, approvalsInFlight, onControlWorkflow,
-  onOpenRun, onOpenEvidence, refresh, refreshCatalog,
+  onOpenRun, onOpenEvidence, refresh, refreshCatalog, recurringTarget, onOpenRecurringTask,
 }: DetailProps) {
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [detailError, setDetailError] = useState("");
@@ -231,6 +257,7 @@ function TaskCenterDetail({
   const [refreshing, setRefreshing] = useState(true);
   const runRequest = useRef<{ revision: number; assignment_id: string; session_id: string } | null>(null);
   const submitting = useRef(false);
+  const heading = useRef<HTMLHeadingElement | null>(null);
   const sequence = liveInstance?.sequence;
   const runPhase = liveRun?.phase;
   const runState = liveRun?.state;
@@ -246,6 +273,15 @@ function TaskCenterDetail({
     return () => { live = false; };
   }, [workspace, item.id, item.revision, refresh, sequence, runPhase, runState]);
 
+  const reachedTarget = Boolean(recurringTarget && detail?.id === recurringTarget.taskId &&
+    (!recurringTarget.workflowId || detail.workflow_binding?.workflow_id === recurringTarget.workflowId));
+  useEffect(() => {
+    if (reachedTarget) heading.current?.focus();
+  }, [reachedTarget]);
+
+  if (recurringTarget && detail && !reachedTarget) {
+    return <p role="alert">时隙回执与当前任务不一致。请刷新后核对。</p>;
+  }
   if (!detail) {
     return <article className="wb-wf-history-record">
       {detailError ? <p role="alert">任务详情不可用。{detailError}</p> : <p role="status">正在读取任务详情</p>}
@@ -324,7 +360,7 @@ function TaskCenterDetail({
   return (
     <article className="wb-wf-history-record">
       <div className="wb-wf-history-top">
-        <h2>{detail.definition.goal}</h2>
+        <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
         <span className="wb-badge">{taskLabels[detail.state]}</span>
       </div>
       <p>任务 {detail.id} · 修订 {detail.revision}</p>
@@ -335,7 +371,7 @@ function TaskCenterDetail({
         </section>
       )}
       {fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
-        <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} />
+        <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} onOpenRecurringTask={onOpenRecurringTask} />
       )}
       {detail.workflow_binding && (
         <section aria-label="关联工作流">
