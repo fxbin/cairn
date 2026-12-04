@@ -41,13 +41,19 @@ func (service Service) ReconcileWorkflowScheduleDispatch(ctx context.Context, sc
 	if err != nil {
 		return WorkflowScheduleReconciliation{}, err
 	}
-	registration := consent.Terms.Registration
-	if claim.ProposalDigest != consent.ProposalDigest || claim.TaskID != TaskID(registration.TaskID) || !claim.Slot.Equal(consent.Terms.Slot) {
-		return WorkflowScheduleReconciliation{}, fmt.Errorf("%w: schedule dispatch anchors changed", ErrStateCorrupt)
-	}
 	current, err := service.GetTask(ctx, scope, claim.TaskID)
 	if err != nil {
 		return WorkflowScheduleReconciliation{}, err
+	}
+	return reconcileObservedScheduleDispatch(ctx, scope, claim, consent, current)
+}
+
+// reconcileObservedScheduleDispatch 对同一个 Task 投影核对其领取和首个尝试，不另读可能已经推进的链头。
+func reconcileObservedScheduleDispatch(ctx context.Context, scope TaskScope, claim WorkflowScheduleDispatchView, consent WorkflowScheduleConsentView, current TaskView) (WorkflowScheduleReconciliation, error) {
+	registration := consent.Terms.Registration
+	if claim.ProposalDigest != consent.ProposalDigest || claim.TaskID != TaskID(registration.TaskID) ||
+		!claim.Slot.Equal(consent.Terms.Slot) || current.ID != claim.TaskID {
+		return WorkflowScheduleReconciliation{}, fmt.Errorf("%w: schedule dispatch anchors changed", ErrStateCorrupt)
 	}
 	view := WorkflowScheduleReconciliation{Dispatch: claim, State: "needs_reconciliation", Reason: "no_proven_workflow"}
 	binding := current.WorkflowBinding
