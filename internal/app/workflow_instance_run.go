@@ -150,6 +150,9 @@ func (execution workflowExecution) advanceVersionedStep(ctx context.Context, sna
 		return true, "", err
 	}
 	if step.State == workflow.StepPending {
+		if isBuilderAgentDefinition(execution.definition.ID) && !execution.builderAgentInitial {
+			return true, "", fmt.Errorf("%w: builder Agent initial start was not observed; generic resume cannot dispatch it", workflow.ErrConflict)
+		}
 		return false, "", execution.startVersionedStepRun(ctx, snapshot, node, configuration, nil)
 	}
 	return false, "", execution.resumeVersionedStepRun(ctx, snapshot, node, configuration)

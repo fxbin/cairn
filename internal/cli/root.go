@@ -585,6 +585,8 @@ Usage:
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
   cairn task complete <task-id> --revision <n> --run <run-id> [scope flags] [--json]
   cairn workflow builder-preview <proposal.json> --intent <text> [scope flags] [--json]
+  cairn workflow builder-agent-series-preview <series-id> <draft-id> --revision <n> --preset <name> --first-at <RFC3339> --interval <duration> --window <duration> --count <n>
+  cairn workflow builder-agent-series-run <series-id> <draft-id> --revision <n> --preset <name> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> --confirm-digest <sha256:...>
   cairn workflow builder-agent-preview <draft-id> --revision <n> --preset <name> --launch-id <id> [scope flags] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [scope flags] [--json]
