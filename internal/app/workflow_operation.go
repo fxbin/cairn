@@ -29,7 +29,7 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
-	run, _, err := execution.loadVersionedStepRun(ctx, workflowAttemptSession(snapshot.SessionID, node.Kind), attempt)
+	run, _, err := execution.loadVersionedStepRun(ctx, builderAgentAttemptSession(snapshot, node.ID, node.Kind), attempt)
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
@@ -56,7 +56,7 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 	if errors.Is(runErr, ErrVerifierTarget) {
 		return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", runErr)
 	}
-	if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, workflowAttemptSession(snapshot.SessionID, node.Kind), runErr); err != nil {
+	if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, builderAgentAttemptSession(snapshot, node.ID, node.Kind), runErr); err != nil {
 		return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", err)
 	}
 	return execution.advance(ctx, snapshot.WorkflowID)
@@ -69,7 +69,7 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 		if err != nil {
 			return WorkflowOutcome{}, err
 		}
-		run, _, err := execution.loadVersionedStepRun(ctx, workflowAttemptSession(snapshot.SessionID, node.Kind), attempt)
+		run, _, err := execution.loadVersionedStepRun(ctx, builderAgentAttemptSession(snapshot, node.ID, node.Kind), attempt)
 		if err != nil {
 			return WorkflowOutcome{}, err
 		}
@@ -90,7 +90,7 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 		if errors.Is(runErr, ErrReconcileBusy) {
 			return WorkflowOutcome{}, runErr
 		}
-		if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, workflowAttemptSession(snapshot.SessionID, node.Kind), runErr); err != nil {
+		if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, builderAgentAttemptSession(snapshot, node.ID, node.Kind), runErr); err != nil {
 			return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", err)
 		}
 		return execution.advance(ctx, snapshot.WorkflowID)
