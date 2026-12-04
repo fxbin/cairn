@@ -21,11 +21,16 @@ import (
 
 // DispatchWorkflowSchedule 消费一次新领取并尝试首个 Worker；不自动续推后续步骤或重派历史领取。
 func (service Service) DispatchWorkflowSchedule(ctx context.Context, scope TaskScope, id string, slot time.Time, sink EventSink) (WorkflowOutcome, error) {
+	return service.dispatchWorkflowSchedule(ctx, scope, id, slot, nil, sink)
+}
+
+// dispatchWorkflowSchedule 可附加收紧检查，原首启边界保持不变。
+func (service Service) dispatchWorkflowSchedule(ctx context.Context, scope TaskScope, id string, slot time.Time, guard scheduleTailDispatchGuard, sink EventSink) (WorkflowOutcome, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
-	claim, err := service.ClaimWorkflowScheduleDispatch(ctx, scope, id, slot)
+	claim, err := service.claimWorkflowScheduleDispatch(ctx, scope, id, slot, guard)
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
@@ -52,6 +57,11 @@ func (service Service) DispatchWorkflowSchedule(ctx context.Context, scope TaskS
 		return WorkflowOutcome{}, err
 	}
 	reserve := func(attempt workflow.StepStartedPayload) error {
+		if guard != nil {
+			if err := guard(ctx, scope); err != nil {
+				return err
+			}
+		}
 		return service.reserveScheduledRunStart(ctx, scope, hash, claim, workflowsqlite.ScheduleStartAttempt{
 			WorkflowID: workflowID, RunID: domain.RunID(attempt.RunID), CreationEventID: attempt.CreationEventID,
 		})

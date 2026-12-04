@@ -1,6 +1,6 @@
 // [INPUT]: 已持久确认的独立摘要，及其同一调度实例的未尝试后续节点。
 // [OUTPUT]: 只尝试程序检查及独立复核，遇到阻塞或人工门就停止。
-// [POS]: 单独显式前台入口；不接首启等待器，不提供自动复跑。
+// [POS]: 显式前台续跑及固定两步共享内核，不提供自动复跑。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -19,20 +19,29 @@ func (service Service) DispatchWorkflowScheduleContinuation(ctx context.Context,
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
-	wid := consent.Terms.WorkflowID
+	guard := func(ctx context.Context, scope TaskScope) error {
+		_, err := service.liveScheduleContinuation(ctx, scope, id, expected)
+		return err
+	}
+	return service.runScheduledTail(ctx, scope, id, consent.Terms, expected, guard, sink)
+}
+
+// runScheduledTail 接受调用方已核验的唯一首步事实，并在锁内重验两个未开始节点。
+func (service Service) runScheduledTail(ctx context.Context, scope TaskScope, id string, terms WorkflowScheduleContinuationTerms, headDigest string, guard scheduleTailDispatchGuard, sink EventSink) (WorkflowOutcome, error) {
+	wid := terms.WorkflowID
 	execution, snapshot, release, err := service.openWorkflowMutation(ctx, WorkflowScope(scope), wid, sink)
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
 	defer release()
-	preview, err := service.PreviewWorkflowScheduleContinuation(ctx, scope, id, consent.Terms.ExpiresAt)
+	preview, err := service.PreviewWorkflowScheduleContinuation(ctx, scope, id, terms.ExpiresAt)
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
-	if preview.ProposalDigest != expected || snapshot.LastSeq != consent.Terms.WorkflowSequence {
+	if preview.ProposalDigest != headDigest || snapshot.LastSeq != terms.WorkflowSequence {
 		return WorkflowOutcome{}, fmt.Errorf("%w: scheduled continuation no longer starts at the reviewed head", workflow.ErrConflict)
 	}
-	for offset, step := range consent.Terms.Steps {
+	for offset, step := range terms.Steps {
 		index := offset + 1
 		if snapshot.ResumeIndex != index || snapshot.Paused || snapshot.Finished || len(snapshot.Steps) != 4 ||
 			snapshot.Steps[index].ID != step.ID || snapshot.Kinds[step.ID] != step.Kind ||
@@ -46,7 +55,7 @@ func (service Service) DispatchWorkflowScheduleContinuation(ctx context.Context,
 		}
 		// 绑定发生在实际 Run 的工作区锁内；撤销与尝试写盘之间不会穿过同一把锁。
 		reserve := func(_ workflow.StepStartedPayload) error {
-			if _, err := service.liveScheduleContinuation(ctx, scope, id, expected); err != nil {
+			if err := guard(ctx, scope); err != nil {
 				return err
 			}
 			if err := execution.requireActiveTaskWorkflow(ctx, snapshot); err != nil {

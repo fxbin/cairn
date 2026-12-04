@@ -30,6 +30,11 @@ type WorkflowScheduleDispatchView struct {
 
 // ClaimWorkflowScheduleDispatch 对单个已确认时隙落账；不自动准备或重试运行。
 func (service Service) ClaimWorkflowScheduleDispatch(ctx context.Context, scope TaskScope, id string, slot time.Time) (WorkflowScheduleDispatchView, error) {
+	return service.claimWorkflowScheduleDispatch(ctx, scope, id, slot, nil)
+}
+
+// claimWorkflowScheduleDispatch 可在原领取锁内核对显式组合入口的附加收紧条件。
+func (service Service) claimWorkflowScheduleDispatch(ctx context.Context, scope TaskScope, id string, slot time.Time, guard scheduleTailDispatchGuard) (WorkflowScheduleDispatchView, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return WorkflowScheduleDispatchView{}, err
@@ -39,6 +44,11 @@ func (service Service) ClaimWorkflowScheduleDispatch(ctx context.Context, scope 
 		return WorkflowScheduleDispatchView{}, err
 	}
 	defer lease.Release()
+	if guard != nil {
+		if err := guard(ctx, scope); err != nil {
+			return WorkflowScheduleDispatchView{}, err
+		}
+	}
 	consent, err := service.ReadWorkflowScheduleAuthorization(ctx, scope, id)
 	if err != nil {
 		return WorkflowScheduleDispatchView{}, err
