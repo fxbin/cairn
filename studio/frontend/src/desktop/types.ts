@@ -719,6 +719,30 @@ export interface ScheduleContinuationView {
   expires_at?: string;
 }
 
+export interface RecurringScheduleLookup extends WorkspaceRequest {
+  series_id: string;
+  task_id: string;
+  digest?: string;
+}
+
+export interface RecurringScheduleRequest extends RecurringScheduleLookup {
+  task_revision: number;
+  definition_revision: number;
+  plan_digest: string;
+  first_at: string;
+  interval_minutes: number;
+  window_minutes: number;
+  count: number;
+}
+
+export interface RecurringScheduleDesktopView {
+  series_id: string;
+  task_id: string;
+  state: string;
+  digest: string;
+  slots: { index: number; at: string; expires_at: string }[];
+}
+
 export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_id: string;
   task_revision: number;

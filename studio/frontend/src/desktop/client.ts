@@ -61,6 +61,9 @@ import type {
   PreparedTaskFirstStartRequest,
   TaskControlResult,
   TaskDetail,
+  RecurringScheduleLookup,
+  RecurringScheduleRequest,
+  RecurringScheduleDesktopView,
   ScheduleCatalogPage,
   ScheduleCatalogRequest,
   ScheduleContinuationRequest,
@@ -147,6 +150,14 @@ export const desktop = {
     call(() => DesktopAPI.RevokeScheduleContinuation(request)),
   runScheduleContinuation: (request: ScheduleContinuationRequest): Promise<WorkflowControlResult> =>
     call(() => DesktopAPI.RunScheduleContinuation(request)),
+  previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
+    call(() => DesktopAPI.PreviewRecurringAutomation(request)),
+  confirmRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
+    call(() => DesktopAPI.ConfirmRecurringAutomation(request)),
+  readRecurringAutomation: (request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView> =>
+    call(() => DesktopAPI.ReadRecurringAutomation(request)),
+  revokeRecurringAutomation: (request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView> =>
+    call(() => DesktopAPI.RevokeRecurringAutomation(request)),
   listScheduleRegistrations: (request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage> =>
     call(() => DesktopAPI.ListScheduleRegistrations(request)),
   prepareReviewedTaskPlan: (request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt> =>
