@@ -1,6 +1,6 @@
 // [INPUT]: 已冻结的草案形状和操作者逐节点指定的小型文本运算。
 // [OUTPUT]: 可审阅的确定性执行计划；运行产生实际数据和人工门状态。
-// [POS]: 只在内存处理明确输入，不解释草案文字，不读项目、调用工具/模型或保存状态。
+// [POS]: 内置模式只处理文本；模型模式须显式注入窄端口，不解释草案文字、不读项目或调用工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -43,7 +43,8 @@ type BuilderDataStep struct {
 
 // BuilderDataPlan 是可展示的固定计划。创建时已独立于草案意图校验操作和依赖。
 type BuilderDataPlan struct {
-	steps []BuilderDataStep
+	steps     []BuilderDataStep
+	modelNode bool
 }
 
 // ReviewSteps 返回深拷贝的可见计划，不能改变待运行的数据。
@@ -62,6 +63,16 @@ func (plan BuilderDataPlan) ReviewSteps() []BuilderDataStep {
 
 // CompileBuilderDataPlan 严格按冻结 DAG 编译选定运算，不接受外部命令、节点伪造或隐式输入。
 func CompileBuilderDataPlan(draft BuilderDraft, raw []byte) (BuilderDataPlan, error) {
+	return compileBuilderDataPlan(draft, raw, false)
+}
+
+// CompileBuilderModelDataPlan 仅在明确的模型模式允许一个独立的汇总节点。
+func CompileBuilderModelDataPlan(draft BuilderDraft, raw []byte) (BuilderDataPlan, error) {
+	return compileBuilderDataPlan(draft, raw, true)
+}
+
+// compileBuilderDataPlan 以同一来源规则核验根数据、拓扑和实际绑定。
+func compileBuilderDataPlan(draft BuilderDraft, raw []byte, model bool) (BuilderDataPlan, error) {
 	bad := fmt.Errorf("%w: data plan requires one allowed operation per non-human node", ErrConflict)
 	if len(raw) == 0 || len(raw) > builderDataLimit || !utf8.Valid(raw) || len(draft.Nodes) < 2 || len(draft.Nodes) > builderNodeLimit {
 		return BuilderDataPlan{}, bad
@@ -97,10 +108,19 @@ func CompileBuilderDataPlan(draft BuilderDraft, raw []byte) (BuilderDataPlan, er
 				return BuilderDataPlan{}, bad
 			}
 			binding.NodeID = node.ID
+		} else if exists && model && binding.Operation == builderModelSummarize &&
+			node.Kind == "summarize" && len(node.DependsOn) > 0 && binding.Text == nil {
+			if plan.modelNode {
+				return BuilderDataPlan{}, bad
+			}
+			plan.modelNode = true
 		} else if !exists || !validBuilderDataBinding(node, binding) {
 			return BuilderDataPlan{}, bad
 		}
 		plan.steps = append(plan.steps, BuilderDataStep{BuilderDataBinding: binding, DependsOn: node.DependsOn})
+	}
+	if plan.modelNode != model {
+		return BuilderDataPlan{}, bad
 	}
 	return plan, nil
 }
@@ -131,6 +151,14 @@ type BuilderDataResult struct {
 
 // ExecuteBuilderDataPlan 沿确定的拓扑顺序传递小型实际结果，失败仅阻挡依赖分支；不通过人工节点。
 func ExecuteBuilderDataPlan(ctx context.Context, plan BuilderDataPlan) ([]BuilderDataResult, error) {
+	if plan.modelNode {
+		return nil, ErrConflict
+	}
+	return executeBuilderDataPlan(ctx, plan, nil)
+}
+
+// executeBuilderDataPlan 沿固定拓扑传播实际输出；模型模式使用专用窄端口。
+func executeBuilderDataPlan(ctx context.Context, plan BuilderDataPlan, model BuilderModelSummarizer) ([]BuilderDataResult, error) {
 	if len(plan.steps) == 0 {
 		return nil, ErrConflict
 	}
@@ -156,7 +184,15 @@ func ExecuteBuilderDataPlan(ctx context.Context, plan BuilderDataPlan) ([]Builde
 		case step.Operation == "":
 			result.State = "waiting_human"
 		default:
-			output, reason := runBuilderDataOperation(step, inputs)
+			var output, reason string
+			if step.Operation == builderModelSummarize {
+				output, reason = summarizeBuilderData(ctx, inputs, model)
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			} else {
+				output, reason = runBuilderDataOperation(step, inputs)
+			}
 			if reason != "" {
 				result.State, result.Reason = "failed", reason
 			} else {
