@@ -58,3 +58,35 @@ func (service *Service) RunStudioBuilderModelData(ctx context.Context, request B
 	}
 	return service.api.service.ExecuteBuilderModelData(ctx, scope, options, service.namedBuilderDataSource, request.ConfirmedDigest)
 }
+
+// PreviewStudioStructuredBuilderModelData 单独展示固定报告格式和出站内容。
+func (service *Service) PreviewStudioStructuredBuilderModelData(ctx context.Context, request BuilderDataRunRequest) (app.BuilderModelDataReview, error) {
+	if service.namedBuilderDataSource == "" {
+		return app.BuilderModelDataReview{}, workflow.ErrConflict
+	}
+	scope, err := builderReviewScope(request.BuilderReviewLookup)
+	if err != nil {
+		return app.BuilderModelDataReview{}, err
+	}
+	options, err := builderDataRunOptions(request)
+	if err != nil {
+		return app.BuilderModelDataReview{}, err
+	}
+	return service.api.service.PreviewStructuredBuilderModelData(ctx, scope, options, service.namedBuilderDataSource)
+}
+
+// RunStudioStructuredBuilderModelData 核对固定报告模式，只把合规数据送给下游。
+func (service *Service) RunStudioStructuredBuilderModelData(ctx context.Context, request BuilderModelDataConfirmation) (app.BuilderModelDataExecution, error) {
+	if service.namedBuilderDataSource == "" {
+		return app.BuilderModelDataExecution{}, workflow.ErrConflict
+	}
+	scope, err := builderReviewScope(request.BuilderReviewLookup)
+	if err != nil {
+		return app.BuilderModelDataExecution{}, err
+	}
+	options, err := builderDataRunOptions(request.BuilderDataRunRequest)
+	if err != nil {
+		return app.BuilderModelDataExecution{}, err
+	}
+	return service.api.service.ExecuteStructuredBuilderModelData(ctx, scope, options, service.namedBuilderDataSource, request.ConfirmedDigest)
+}
