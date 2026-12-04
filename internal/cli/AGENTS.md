@@ -17,6 +17,7 @@ command_task.go: 持久任务分页、分配与自主推进。显示逐标准报
 command_task_plan.go: 预览任务计划，或按任务版本和审阅摘要显式保存定义。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
+command_workflow_recurring.go: 可选显式绑定冻结草案，预览或确认已有固定配方的有限周期；不启动任务。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
 command_workflow_schedule_await.go: 前台等待已确认的单次调度、只读唤醒判定、有界观察和对账；没有常驻进程。
 command_workflow_schedule_continuation.go: 独立续推审阅与确认；只有独立 run 子命令显式执行已确认范围。

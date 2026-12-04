@@ -68,6 +68,9 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 	if now := time.Now(); now.Before(slot.At) || !now.Before(slot.ExpiresAt) {
 		return RecurringSlotPreparation{}, workflow.ErrConflict
 	}
+	if err := service.checkRecurringDraft(ctx, scope, consent.Terms.recurringDraftAnchor()); err != nil {
+		return RecurringSlotPreparation{}, err
+	}
 	ready, err := service.CheckReviewedTaskExecution(ctx, scope, consent.Terms.TaskID, consent.Terms.Anchor)
 	if err != nil {
 		return RecurringSlotPreparation{}, err
