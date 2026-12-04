@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 const scheduleContinuationApplicationID = 0x43534354
@@ -145,6 +147,25 @@ func (s *ScheduleContinuationStore) Save(ctx context.Context, id string, r Sched
 		return ScheduleContinuationRecord{}, errors.New("schedule continuation receipt cannot be replaced")
 	}
 	return prior, nil
+}
+
+// InsertOnce 记录唯一领取，绝不在已存在时把原记录返回为新的可用领取。
+func (s *ScheduleContinuationStore) InsertOnce(ctx context.Context, id string, r ScheduleContinuationRecord) error {
+	if id == "" || len(r.Body) == 0 || len(r.Body) > scheduleContinuationPayloadLimit || r.ConfirmedAt.IsZero() || r.Digest == "" {
+		return errors.New("invalid schedule claim receipt")
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO schedule_continuations(workflow_id,digest,body,confirmed_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, id, r.Digest, r.Body, r.ConfirmedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("%w: schedule slot was already claimed", workflow.ErrConflict)
+	}
+	return nil
 }
 
 // Revoke 只撤销当前摘要，不改变确认时间或允许重新授权。
