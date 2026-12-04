@@ -74,6 +74,10 @@ import type {
   BuilderRehearsalView,
   BuilderReviewLookup,
   BuilderReviewView,
+  BuilderDataRunRequest,
+  BuilderDataRunConfirmation,
+  BuilderDataReview,
+  BuilderDataExecution,
   BuilderDataSeriesRequest,
   BuilderDataSeriesDesktopView,
   BuilderTimingReviewRequest,
@@ -183,6 +187,10 @@ export const desktop = {
     call(() => DesktopAPI.RehearseWorkflowBuilderTiming(request)),
   previewWorkflowBuilderTiming: (request: BuilderTimingReviewRequest): Promise<BuilderTimingReviewView> =>
     call(() => DesktopAPI.PreviewWorkflowBuilderTiming(request)),
+  previewStudioBuilderData: (request: BuilderDataRunRequest): Promise<BuilderDataReview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderData(request)),
+  runStudioBuilderData: (request: BuilderDataRunConfirmation): Promise<BuilderDataExecution> =>
+    call(() => DesktopAPI.RunStudioBuilderData(request)),
   readBuilderDataSeriesStatus: (request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesDesktopView> =>
     call(() => DesktopAPI.ReadBuilderDataSeriesStatus(request)),
   previewRecurringAutomation: (request: RecurringScheduleRequest): Promise<RecurringScheduleDesktopView> =>
