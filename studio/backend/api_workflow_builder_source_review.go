@@ -66,10 +66,17 @@ func NewServiceWithWorkflowDraftSource(api *API, source WorkflowDraftSource) (*S
 	return service, nil
 }
 
+// NewServiceWithNamedWorkflowDraftSource 只在宿主显式填入预设名时开启真实来源查找。
+func NewServiceWithNamedWorkflowDraftSource(api *API, preset string) *Service {
+	service := NewService(api)
+	service.namedWorkflowDraftSource = strings.TrimSpace(preset)
+	return service
+}
+
 // builderSourceReview 重新解析工作区，冻结目标、配置和已注入的目标地址，不请求模型。
 func (service *Service) builderSourceReview(request BuilderSourceReviewRequest) (BuilderSourceReviewView, app.WorkflowScope, error) {
 	source := service.workflowDraftSource
-	if source == nil || strings.TrimSpace(request.Workspace) == "" {
+	if (source == nil && service.namedWorkflowDraftSource == "") || strings.TrimSpace(request.Workspace) == "" {
 		return BuilderSourceReviewView{}, app.WorkflowScope{}, workflow.ErrConflict
 	}
 	intent, err := workflow.ValidateBuilderIntent(request.Intent)
@@ -80,12 +87,22 @@ func (service *Service) builderSourceReview(request BuilderSourceReviewRequest) 
 	if err != nil {
 		return BuilderSourceReviewView{}, app.WorkflowScope{}, err
 	}
-	body, err := json.Marshal([]string{scope.Workspace, scope.Config.Fingerprint(), source.Destination, source.Model, intent})
+	destination, model := "", ""
+	if source != nil {
+		destination, model = source.Destination, source.Model
+	} else {
+		named, err := service.api.service.InspectWorkflowBuilderNamedSource(scope, service.namedWorkflowDraftSource)
+		if err != nil {
+			return BuilderSourceReviewView{}, app.WorkflowScope{}, err
+		}
+		destination, model = named.Destination, named.Model
+	}
+	body, err := json.Marshal([]string{scope.Workspace, scope.Config.Fingerprint(), destination, model, intent})
 	if err != nil {
 		return BuilderSourceReviewView{}, app.WorkflowScope{}, err
 	}
 	hash := sha256.Sum256(append([]byte("cairn-studio-builder-source-review-v1\x00"), body...))
-	return BuilderSourceReviewView{Destination: source.Destination, Model: source.Model, Intent: intent, Digest: fmt.Sprintf("sha256:%x", hash)}, scope, nil
+	return BuilderSourceReviewView{Destination: destination, Model: model, Intent: intent, Digest: fmt.Sprintf("sha256:%x", hash)}, scope, nil
 }
 
 // PreviewWorkflowBuilderSource 展示发送范围，默认无来源时拒绝，不发出网络请求。
@@ -109,7 +126,14 @@ func (service *Service) GenerateWorkflowBuilderSource(ctx context.Context, reque
 	if request.ConfirmedDigest != view.Digest {
 		return BuilderSourceGenerateView{}, workflow.ErrConflict
 	}
-	review, err := service.api.service.DraftWorkflowBuilderWithProvider(ctx, scope, view.Intent, service.workflowDraftSource.Provider, view.Model)
+	var review workflow.ReviewedBuilderDraft
+	if source := service.workflowDraftSource; source != nil {
+		review, err = service.api.service.DraftWorkflowBuilderWithProvider(ctx, scope, view.Intent, source.Provider, view.Model)
+	} else {
+		review, err = service.api.service.DraftWorkflowBuilderFromNamedSource(ctx, scope, view.Intent, app.WorkflowBuilderNamedSource{
+			Preset: service.namedWorkflowDraftSource, Destination: view.Destination, Model: view.Model,
+		})
+	}
 	if err != nil {
 		return BuilderSourceGenerateView{}, err
 	}
