@@ -104,6 +104,9 @@ func workflowNodeConfig(base config.Config, node WorkflowNode) (config.Config, e
 	return base, nil
 }
 
+// ErrScheduleInitialStartRequired 表示调度实例的首步禁止走通用继续入口。
+var ErrScheduleInitialStartRequired = errors.New("scheduled workflow requires its dedicated initial start")
+
 // advanceVersionedStep 推进当前步骤一次。遇到人工门、终态或异常时停止。
 func (execution workflowExecution) advanceVersionedStep(ctx context.Context, snapshot *workflow.Snapshot) (bool, string, error) {
 	if snapshot.Finished {
@@ -113,6 +116,9 @@ func (execution workflowExecution) advanceVersionedStep(ctx context.Context, sna
 		return true, "waiting for explicit continuation", nil
 	}
 	if err := execution.requireActiveTaskWorkflow(ctx, snapshot); err != nil {
+		return true, "", err
+	}
+	if err := requireScheduledFirstAttempt(snapshot); err != nil {
 		return true, "", err
 	}
 	if snapshot.ResumeIndex < 0 {
@@ -147,6 +153,24 @@ func (execution workflowExecution) advanceVersionedStep(ctx context.Context, sna
 		return false, "", execution.startVersionedStepRun(ctx, snapshot, node, configuration)
 	}
 	return false, "", execution.resumeVersionedStepRun(ctx, snapshot, node, configuration)
+}
+
+// requireScheduledFirstAttempt 阻止手工推进尚无首步绑定的调度实例。
+func requireScheduledFirstAttempt(snapshot *workflow.Snapshot) error {
+	if !workflow.IsScheduleDispatchWorkflowID(snapshot.WorkflowID) {
+		return nil
+	}
+	if len(snapshot.Steps) == 0 {
+		return fmt.Errorf("%w: scheduled workflow requires a first step", ErrStateCorrupt)
+	}
+	attempts := snapshot.Attempts[snapshot.Steps[0].ID]
+	if len(attempts) == 0 {
+		return ErrScheduleInitialStartRequired
+	}
+	if attempts[0].RunID == "" || attempts[0].CreationEventID == "" {
+		return fmt.Errorf("%w: scheduled first attempt requires a Run and creation event", ErrStateCorrupt)
+	}
+	return nil
 }
 
 // startVersionedStepRun 在既有 Run 锁内追加绑定。持久化以前失败不会留下可执行尝试。

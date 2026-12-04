@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -58,5 +59,13 @@ func (registration ScheduleRegistration) Validate() error {
 // ScheduleDispatchWorkflowID 用可重现且与手工工作流分离的方式绑定同一次领取的实例身份。
 func ScheduleDispatchWorkflowID(digest string, claimedAt time.Time) ID {
 	key := "cairn-schedule-workflow-id-v1\x00" + digest + "\x00" + claimedAt.UTC().Format(time.RFC3339Nano)
-	return ID(fmt.Sprintf("wf_schedule_%x", sha256.Sum256([]byte(key))))
+	return ID(fmt.Sprintf("%s%x", scheduleDispatchWorkflowPrefix, sha256.Sum256([]byte(key))))
+}
+
+// scheduleDispatchWorkflowPrefix 保留给调度派生身份，普通工作流不使用。
+const scheduleDispatchWorkflowPrefix = "wf_schedule_"
+
+// IsScheduleDispatchWorkflowID 区分调度保留命名空间，不授予提交或启动权限。
+func IsScheduleDispatchWorkflowID(id ID) bool {
+	return strings.HasPrefix(string(id), scheduleDispatchWorkflowPrefix)
 }
