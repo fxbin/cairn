@@ -1,0 +1,193 @@
+// [INPUT]: 已冻结的草案形状和操作者逐节点指定的小型文本运算。
+// [OUTPUT]: 可审阅的确定性执行计划；运行产生实际数据和人工门状态。
+// [POS]: 只在内存处理明确输入，不解释草案文字，不读项目、调用工具/模型或保存状态。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package workflow
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	// builderDataLimit 同时约束累计文本输入与任何一个节点的输出。
+	builderDataLimit = 16 * 1024
+	// builderNormalize 用于无依赖的分析节点，对明确输入做空白归一。
+	builderNormalize = "normalize_text"
+	// builderJoin 用于汇总节点，只按已规范化的依赖顺序合并实际结果。
+	builderJoin = "join_text"
+	// builderRequire 用于验证节点，只有所有输入都有非空文本才通过。
+	builderRequire = "require_nonempty"
+)
+
+// BuilderDataBinding 对单个非人审节点选择已知操作；只有根节点能带文本输入。
+type BuilderDataBinding struct {
+	NodeID    string  `json:"node_id"`
+	Operation string  `json:"operation"`
+	Text      *string `json:"text,omitempty"`
+}
+
+// BuilderDataStep 固定用户绑定的操作和数据来源；不包含草案提示词。
+type BuilderDataStep struct {
+	BuilderDataBinding
+	DependsOn []string `json:"depends_on,omitempty"`
+}
+
+// BuilderDataPlan 是可展示的固定计划。创建时已独立于草案意图校验操作和依赖。
+type BuilderDataPlan struct {
+	steps []BuilderDataStep
+}
+
+// ReviewSteps 返回深拷贝的可见计划，不能改变待运行的数据。
+func (plan BuilderDataPlan) ReviewSteps() []BuilderDataStep {
+	steps := make([]BuilderDataStep, len(plan.steps))
+	for index, step := range plan.steps {
+		steps[index] = step
+		steps[index].DependsOn = append([]string(nil), step.DependsOn...)
+		if step.Text != nil {
+			text := *step.Text
+			steps[index].Text = &text
+		}
+	}
+	return steps
+}
+
+// CompileBuilderDataPlan 严格按冻结 DAG 编译选定运算，不接受外部命令、节点伪造或隐式输入。
+func CompileBuilderDataPlan(draft BuilderDraft, raw []byte) (BuilderDataPlan, error) {
+	bad := fmt.Errorf("%w: data plan requires one allowed operation per non-human node", ErrConflict)
+	if len(raw) == 0 || len(raw) > builderDataLimit || !utf8.Valid(raw) || len(draft.Nodes) < 2 || len(draft.Nodes) > builderNodeLimit {
+		return BuilderDataPlan{}, bad
+	}
+	nodes, _, err := normalizeBuilderGraph(draft.Nodes)
+	if err != nil {
+		return BuilderDataPlan{}, err
+	}
+	var input struct {
+		Bindings []BuilderDataBinding `json:"bindings"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return BuilderDataPlan{}, bad
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); err != io.EOF || len(input.Bindings) != len(nodes)-1 {
+		return BuilderDataPlan{}, bad
+	}
+	bindings := make(map[string]BuilderDataBinding, len(input.Bindings))
+	for _, binding := range input.Bindings {
+		if _, exists := bindings[binding.NodeID]; exists {
+			return BuilderDataPlan{}, bad
+		}
+		bindings[binding.NodeID] = binding
+	}
+	plan := BuilderDataPlan{steps: make([]BuilderDataStep, 0, len(nodes))}
+	for _, node := range nodes {
+		binding, exists := bindings[node.ID]
+		if node.Kind == "human" {
+			if exists {
+				return BuilderDataPlan{}, bad
+			}
+			binding.NodeID = node.ID
+		} else if !exists || !validBuilderDataBinding(node, binding) {
+			return BuilderDataPlan{}, bad
+		}
+		plan.steps = append(plan.steps, BuilderDataStep{BuilderDataBinding: binding, DependsOn: node.DependsOn})
+	}
+	return plan, nil
+}
+
+// validBuilderDataBinding 禁止自动采用草案目标或周期建议作为运算输入。
+func validBuilderDataBinding(node BuilderNode, binding BuilderDataBinding) bool {
+	switch node.Kind {
+	case "analyse":
+		return binding.Operation == builderNormalize && len(node.DependsOn) == 0 && binding.Text != nil
+	case "summarize":
+		return binding.Operation == builderJoin && len(node.DependsOn) > 0 && binding.Text == nil
+	case "verify":
+		return binding.Operation == builderRequire && len(node.DependsOn) > 0 && binding.Text == nil
+	default:
+		return false
+	}
+}
+
+// BuilderDataResult 记录真正完成的文本运算，或说明未运行的依赖与人工停点。
+type BuilderDataResult struct {
+	NodeID    string   `json:"node_id"`
+	State     string   `json:"state"`
+	Output    *string  `json:"output,omitempty"`
+	Digest    string   `json:"output_digest,omitempty"`
+	BlockedBy []string `json:"blocked_by,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+}
+
+// ExecuteBuilderDataPlan 沿确定的拓扑顺序传递小型实际结果，失败仅阻挡依赖分支；不通过人工节点。
+func ExecuteBuilderDataPlan(ctx context.Context, plan BuilderDataPlan) ([]BuilderDataResult, error) {
+	if len(plan.steps) == 0 {
+		return nil, ErrConflict
+	}
+	results := make([]BuilderDataResult, 0, len(plan.steps))
+	byID := make(map[string]BuilderDataResult, len(plan.steps))
+	for _, step := range plan.steps {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result := BuilderDataResult{NodeID: step.NodeID}
+		inputs := make([]string, 0, len(step.DependsOn))
+		for _, id := range step.DependsOn {
+			prior := byID[id]
+			if prior.Output == nil {
+				result.BlockedBy = append(result.BlockedBy, id)
+				continue
+			}
+			inputs = append(inputs, *prior.Output)
+		}
+		switch {
+		case len(result.BlockedBy) != 0:
+			result.State = "blocked_by_dependency"
+		case step.Operation == "":
+			result.State = "waiting_human"
+		default:
+			output, reason := runBuilderDataOperation(step, inputs)
+			if reason != "" {
+				result.State, result.Reason = "failed", reason
+			} else {
+				sum := sha256.Sum256([]byte(output))
+				result.State, result.Output, result.Digest = "completed", &output, fmt.Sprintf("sha256:%x", sum)
+			}
+		}
+		byID[step.NodeID] = result
+		results = append(results, result)
+	}
+	return results, nil
+}
+
+// runBuilderDataOperation 限定单节点数据体积，并以稳定原因码报告正常校验失败。
+func runBuilderDataOperation(step BuilderDataStep, inputs []string) (string, string) {
+	if step.Operation == builderNormalize {
+		return strings.Join(strings.Fields(*step.Text), " "), ""
+	}
+	if step.Operation == builderRequire {
+		for _, text := range inputs {
+			if strings.TrimSpace(text) == "" {
+				return "", "empty_input"
+			}
+		}
+	}
+	total := len(inputs) - 1
+	for _, text := range inputs {
+		total += len(text)
+		if total > builderDataLimit {
+			return "", "output_limit_exceeded"
+		}
+	}
+	return strings.Join(inputs, "\n"), ""
+}
