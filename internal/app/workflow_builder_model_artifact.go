@@ -36,6 +36,7 @@ type BuilderModelArtifact struct {
 	DraftVersion uint64 `json:"draft_revision"`
 	DraftDigest  string `json:"draft_digest"`
 	NodeID       string `json:"node_id"`
+	OutputFormat string `json:"output_format,omitempty"`
 	OutputDigest string `json:"output_digest"`
 	Text         string `json:"text"`
 }
@@ -68,10 +69,16 @@ func (service Service) materializeBuilderModelArtifact(ctx context.Context, scop
 	digest := fmt.Sprintf("sha256:%x", sum)
 	for _, node := range view.Nodes {
 		if node.NodeID == view.ModelNodeID && node.State == "completed" && node.OutputDigest == digest {
+			if view.OutputFormat == workflow.BuilderStructuredSummaryV1 {
+				canonical, err := workflow.CanonicalBuilderStructuredSummary([]byte(text))
+				if err != nil || !bytes.Equal(canonical, []byte(text)) {
+					return BuilderModelArtifact{}, workflow.ErrConflict
+				}
+			}
 			return BuilderModelArtifact{
 				Version: builderModelArtifactVersion, AttemptID: id, DraftID: view.DraftID,
 				DraftVersion: view.Revision, DraftDigest: view.DraftDigest, NodeID: node.NodeID,
-				OutputDigest: digest, Text: text,
+				OutputDigest: digest, OutputFormat: view.OutputFormat, Text: text,
 			}, nil
 		}
 	}

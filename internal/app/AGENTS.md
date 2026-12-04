@@ -134,7 +134,7 @@ workflow_builder_versions.go: 独立冻结审核草案修订；不接可执行�
 workflow_builder_schedule.go: 精确草案版本与手工时隙对照，纯模拟、不授权。
 workflow_builder_artifact_model_input.go: 显式制品模型两段数据流，核验实际依赖与出站内容、独立确认，无隐式权限。
 workflow_builder_artifact_input.go: 显式将同工作区核验制品用于单个本地根输入，独立审阅后同步处理。
-workflow_builder_model_artifact.go: 明确保存与核验节点产出摘要匹配的制品；读取保持来源锚点，不重新请求模型。
+workflow_builder_model_artifact.go: 明确保存与核验节点产出摘要匹配的制品（可保留固定报告格式）；读取保持来源锚点，不重新请求模型。
 workflow_builder_model_attempt.go: 显式可选的唯一模型尝试与结果摘要，冷读未确认，不重发或保存正文。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。
