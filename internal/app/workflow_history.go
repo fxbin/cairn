@@ -137,7 +137,7 @@ func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, 
 				defer opened.Close()
 				journal = opened
 			}
-			run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, workflowAttemptSession(snapshot.SessionID, step.Kind), attempt)
+			run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, builderAgentAttemptSession(snapshot, step.ID, step.Kind), attempt)
 			if err != nil {
 				if current && errors.Is(err, ErrWorkflowAttemptUnconfirmed) {
 					view.Steps[index].RunPhase = "binding_unconfirmed"
