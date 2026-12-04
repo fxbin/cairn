@@ -67,6 +67,8 @@ import type {
   TaskPlanPreviewView,
   SavedTaskPlanReviewRequest,
   SavedTaskPlanReviewView,
+  ReviewedTaskPlanPrepareRequest,
+  ReviewedTaskPlanPrepareReceipt,
   ReviewedTaskPlanSaveRequest,
   ReviewedTaskPlanSaveReceipt,
   TaskListRequest,
@@ -141,6 +143,7 @@ interface DesktopBindings {
   ListWorkflowInstances(request: WorkspaceRequest): Promise<WorkflowInstanceView[]>;
   ReadScheduleDetail(request: ScheduleDetailRequest): Promise<ScheduleDetailView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
+  PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
   PreviewTaskPlan(request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView>;
