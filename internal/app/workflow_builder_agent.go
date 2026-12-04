@@ -82,17 +82,14 @@ func (service Service) prepareBuilderAgent(ctx context.Context, scope WorkflowSc
 	if err != nil {
 		return BuilderAgentReview{}, WorkflowScope{}, "", err
 	}
-	graph := version.Review.Draft.Nodes
-	if len(graph) != 2 || graph[0].Kind != "analyse" || len(graph[0].DependsOn) != 0 || graph[1].Kind != "human" ||
-		len(graph[1].DependsOn) != 1 || graph[1].DependsOn[0] != graph[0].ID {
-		return BuilderAgentReview{}, WorkflowScope{}, "", fmt.Errorf("%w: expected one root analyse node followed by one human node", workflow.ErrConflict)
+	nodes, err := builderAgentNodes(version.Review.Draft.Nodes)
+	if err != nil {
+		return BuilderAgentReview{}, WorkflowScope{}, "", err
 	}
 	review := BuilderAgentReview{Selection: selection, Workspace: scope.Workspace, DraftDigest: version.Review.Digest,
-		Destination: source.Destination, Model: source.Model, DataScope: "目标、工作区指引及 Worker 在当前工作区内可见的只读文件内容可能发送到上述模型；不读取其他工作区、不执行命令、不写文件、不自动续跑到人工门之后。",
-		Nodes: []WorkflowNode{
-			{ID: graph[0].ID, Kind: workflow.StepKindExecute, Prompt: graph[0].Goal, ReadOnly: true, MaxAttempts: 1},
-			{ID: graph[1].ID, Kind: workflow.StepKindAccept, Prompt: graph[1].Goal, Inputs: []string{graph[0].ID}, MaxAttempts: 1},
-		}}
+		Destination: source.Destination, Model: source.Model, DataScope: "目标、工作区指引及 Worker 在当前工作区内可见的只读文件内容可能发送到上述模型。各节点只传递声明的前序产出；不执行命令、不写文件、不越过人工门。",
+		Nodes: nodes}
+
 	body, err := json.Marshal(struct {
 		Domain, WorkspaceHash, StateDir, Config string
 		Review                                  BuilderAgentReview
@@ -102,6 +99,38 @@ func (service Service) prepareBuilderAgent(ctx context.Context, scope WorkflowSc
 	}
 	review.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(body))
 	return review, scope, hash, nil
+}
+
+// builderAgentNodes 将受支持的有向图按已审阅的拓扑顺序冻结，不猜测不支持节点的执行方式。
+func builderAgentNodes(graph []workflow.BuilderNode) ([]WorkflowNode, error) {
+	nodes := make([]WorkflowNode, 0, len(graph))
+	for i, node := range graph {
+		compiled := WorkflowNode{ID: node.ID, Prompt: node.Goal, Inputs: slices.Clone(node.DependsOn), MaxAttempts: 1}
+		switch {
+		case i == len(graph)-1 && node.Kind == "human":
+			compiled.Kind = workflow.StepKindAccept
+		case i < len(graph)-1 && (node.Kind == "analyse" || node.Kind == "summarize"):
+			compiled.Kind = workflow.StepKindExecute
+			compiled.ReadOnly = true
+		default:
+			return nil, fmt.Errorf("%w: Agent graph supports analyse/summarize and one terminal human gate", workflow.ErrConflict)
+		}
+		nodes = append(nodes, compiled)
+	}
+	if len(nodes) < 2 {
+		return nil, workflow.ErrConflict
+	}
+	return nodes, nil
+}
+
+// builderAgentAttemptSession 不借同一工作流中偶然更早执行的节点前情。
+// 历史单 Worker 仍保留旧会话身份，已有工作流可原样读取。
+func builderAgentAttemptSession(snapshot *workflow.Snapshot, stepID, kind string) string {
+	if snapshot.Definition == nil || !isBuilderAgentDefinition(snapshot.Definition.ID) || len(snapshot.Specs) <= 2 {
+		return workflowAttemptSession(snapshot.SessionID, kind)
+	}
+	key := sha256.Sum256([]byte("cairn-builder-agent-node-session-v1\x00" + snapshot.SessionID + "\x00" + stepID))
+	return fmt.Sprintf("session_agent_%x", key[:16])
 }
 
 // StartBuilderAgent 先核对精确确认，再用唯一工作流创建事件预占启动，不重试相同标识。
@@ -168,9 +197,20 @@ func builderAgentConfig(base config.Config) (config.Config, error) {
 
 // bindBuilderAgentWorker 在恢复和启动共用的版本化入口再次锁定能力和出口。
 func (execution *workflowExecution) bindBuilderAgentWorker(snapshot *workflow.Snapshot, definition WorkflowDefinition) error {
-	if snapshot.AuthorizationSource != builderAgentAuthorization || snapshot.TaskID != "" || len(definition.Nodes) != 2 || definition.Nodes[0].Kind != workflow.StepKindExecute ||
-		!definition.Nodes[0].ReadOnly || definition.Nodes[0].MaxAttempts != 1 || definition.Nodes[1].Kind != workflow.StepKindAccept {
+	if snapshot.AuthorizationSource != builderAgentAuthorization || snapshot.TaskID != "" || definition.Verification != nil || len(definition.Nodes) < 2 || len(definition.Nodes) > 8 {
 		return ErrStateCorrupt
+	}
+	for i, node := range definition.Nodes {
+		if node.MaxAttempts != 1 || len(node.Argv) != 0 || node.Model != "" || node.RetryFrom != "" {
+			return ErrStateCorrupt
+		}
+		if i == len(definition.Nodes)-1 {
+			if node.Kind != workflow.StepKindAccept || node.ReadOnly || len(node.Inputs) == 0 {
+				return ErrStateCorrupt
+			}
+		} else if node.Kind != workflow.StepKindExecute || !node.ReadOnly {
+			return ErrStateCorrupt
+		}
 	}
 	if err := requireStateOutsideWorkspace(execution.workspacePath, execution.stateDir, "builder Agent state must be outside the workspace"); err != nil {
 		return err
