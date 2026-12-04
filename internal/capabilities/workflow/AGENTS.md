@@ -15,6 +15,7 @@ instance.go: 版本化尝试、运行锚点及原子人工门。检查审查节�
 events_test.go: 顺序执行、未决对账、非法事件与链损坏回归。
 schedule.go: 内存调度合同与触发记录；Preview 与 Tick 共用判定，预览不预留并发槽、不写记录。无运行接线，不执行宿主 cron。
 schedule_registration.go: 定时规则和已审阅任务锚点的草案合同。没有启用状态，不授予执行权限。
+schedule_recurring.go: 有限周期合同和精确槽位键；纯观察、不授权或执行。
 schedule_test.go: 触发、错过策略、运行缺失、并发与所有者回归。
 step.go: 步骤状态机与恢复位置。不确定副作用先对账。
 step_test.go: 步骤迁移、取消、恢复与重复身份回归。
