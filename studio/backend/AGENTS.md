@@ -16,6 +16,7 @@ api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权�
 api_recurring_schedule_start.go: 经精确首启审阅复用已审核周期前台执行器，观察与取消仅限当前进程。
 api_recurring_schedule.go: 传递固定配方及可选冻结草案的有限周期授权，支持预览、确认、查询、撤销及只读首启范围，无启动。
 api_task_planner_candidate.go: 对比精确任务及当前模板基线，候选只读。
+api_builder_artifact_model_input.go: 显式另行确认制品数据进入原生准入模型，默认关闭。
 api_builder_artifact_input.go: 将明确可核验制品绑定为一个本地根输入，不接模型或调度。
 api_builder_model_artifact.go: 明确保存和冷读已核验的模型产出制品，不调用模型。
 api_builder_model_attempt.go: 显式记录或冷读最小模型尝试，查询不依赖模型连接。
