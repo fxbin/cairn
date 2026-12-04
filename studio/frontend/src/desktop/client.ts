@@ -67,6 +67,8 @@ import type {
   TaskListPage,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
+  ReviewedTaskPlanSaveRequest,
+  ReviewedTaskPlanSaveReceipt,
   TaskListRequest,
   TaskTimelinePage,
   TaskTimelineRequest,
@@ -132,6 +134,8 @@ export const desktop = {
     call(() => DesktopAPI.ReadScheduleDetail(request)),
   listScheduleRegistrations: (request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage> =>
     call(() => DesktopAPI.ListScheduleRegistrations(request)),
+  saveReviewedTaskPlan: (request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt> =>
+    call(() => DesktopAPI.SaveReviewedTaskPlan(request)),
   previewTaskPlan: (request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView> =>
     call(() => DesktopAPI.PreviewTaskPlan(request)),
   listTasks: (request: TaskListRequest): Promise<TaskListPage> =>

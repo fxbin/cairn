@@ -708,6 +708,16 @@ export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_revision: number;
 }
 
+export interface ReviewedTaskPlanSaveRequest extends TaskPlanPreviewRequest {
+  expected_definition_revision: number;
+  digest: string;
+}
+
+export interface ReviewedTaskPlanSaveReceipt {
+  task_id: string;
+  definition_revision: number;
+}
+
 export interface TaskPlanPreviewView {
   task_id: string;
   task_revision: number;
