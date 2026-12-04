@@ -1,18 +1,32 @@
 /**
- * [INPUT]: 当前工作区、固定草案 ID/修订及用户另填的时间规则。
- * [OUTPUT]: 分层依赖、人工节点、时间窗口；无确认或启动。
- * [POS]: 工作流页只读审阅，结果不会自动进入对话或运行。
+ * [INPUT]: 当前工作区、显式目标与候选、草案修订及手填时间。
+ * [OUTPUT]: 候选依赖、确认后冻结的版本和只读时间窗口。
+ * [POS]: 不请求模型，不注册排期，不发起运行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useState } from "react";
 import { desktop } from "../desktop/client";
-import type { BuilderReviewView, BuilderTimingReviewView } from "../desktop/types";
+import type { BuilderCandidateView, BuilderReviewView, BuilderTimingReviewView } from "../desktop/types";
 
-/** 先查看冻结版本，再以该版本和摘要预览手填时隙。 */
+const sampleIntent = "整理两份已提供的模拟记录，汇总后交给我审阅。";
+const sampleProposal = JSON.stringify({
+  name: "模拟记录整理",
+  nodes: [
+    { id: "alpha", kind: "analyse", goal: "读取模拟记录一" },
+    { id: "beta", kind: "analyse", goal: "读取模拟记录二" },
+    { id: "summary", kind: "summarize", goal: "整理共同发现", depends_on: ["alpha", "beta"] },
+    { id: "review", kind: "human", goal: "由人核对汇总", depends_on: ["summary"] },
+  ],
+}, null, 2);
+
+/** 从明确候选进入审核和单独保存，再预览手填时隙。 */
 export default function WorkflowBuilderReview({ workspace }: { workspace: string }) {
   const [draftId, setDraftId] = useState("");
-  const [revision, setRevision] = useState("");
+  const [revision, setRevision] = useState("0");
+  const [intent, setIntent] = useState("");
+  const [proposal, setProposal] = useState("");
+  const [candidate, setCandidate] = useState<BuilderCandidateView | null>(null);
   const [first, setFirst] = useState("");
   const [interval, setInterval] = useState("");
   const [window, setWindow] = useState("");
@@ -22,8 +36,9 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const version = Number(revision);
-  const validVersion = draftId.trim() !== "" && Number.isSafeInteger(version) && version > 0;
-  const nodes = new Map(draft?.review.draft.nodes.map((node) => [node.id, node]));
+  const validTarget = draftId.trim() !== "" && revision.trim() !== "" && Number.isSafeInteger(version) && version >= 0;
+  const graph = candidate ?? draft?.review;
+  const nodes = new Map(graph?.draft.nodes.map((node) => [node.id, node]));
   const labels: Record<string, string> = {
     analyse: "分析", summarize: "整理", verify: "验证", human: "人工审批",
   };
@@ -35,11 +50,51 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
 
   function clearDraft() {
     setDraft(null);
+    setCandidate(null);
     clearTiming();
   }
 
+  async function reviewCandidate() {
+    if (!validTarget || !intent.trim() || !proposal.trim() || busy) return;
+    clearDraft();
+    setBusy(true);
+    try {
+      const result = await desktop.previewWorkflowBuilderCandidate({ workspace, intent, proposal });
+      if (!result.review_only || !result.digest) throw new Error("invalid candidate");
+      setCandidate(result);
+    } catch {
+      setError("候选不符合草案格式。可先载入离线示例查看格式。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCandidate() {
+    if (!candidate || !validTarget || busy) return;
+    clearTiming();
+    setBusy(true);
+    try {
+      const target = draftId.trim();
+      const result = await desktop.saveWorkflowBuilderCandidate({
+        workspace, intent, proposal, draft_id: target, expected_revision: version, confirmed_digest: candidate.digest,
+      });
+      if (result.id !== target || result.revision !== version + 1 || !result.review.review_only || result.review.digest !== candidate.digest) {
+        throw new Error("unverified save receipt");
+      }
+      setDraftId(result.id);
+      setRevision(String(result.revision));
+      setCandidate(null);
+      setDraft(result);
+    } catch {
+      setError("未能确认保存结果。请核对目标草案和基准版本，再审阅候选。");
+      setCandidate(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function read() {
-    if (!validVersion || busy) return;
+    if (!validTarget || version === 0 || busy) return;
     clearDraft();
     setBusy(true);
     try {
@@ -80,16 +135,26 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   return (
     <details className="wb-wf-history-record">
       <summary>流程草案与排期预览</summary>
-      <p>查看此工作区已保存的固定版本。这里不会注册排期、授予权限或启动任务。</p>
+      <p>复核你提供的候选，或查看已保存的固定版本。这里不会自动生成候选、注册排期或启动任务。</p>
       <fieldset disabled={busy}>
         <label>草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); clearDraft(); }} /></label>
-        <label>版本 <input type="number" min="1" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>
-        <button type="button" disabled={!validVersion} onClick={() => void read()}>查看版本</button>
-        {draft && (
+        <label>基准版本（新草案填 0） <input type="number" min="0" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>
+        <button type="button" disabled={!validTarget || version === 0} onClick={() => void read()}>查看版本</button>
+        <details>
+          <summary>输入候选</summary>
+          <p>输入自然语言目标，并粘贴已有的候选 JSON。离线示例不会请求模型或保存文件。</p>
+          <button type="button" onClick={() => {
+            setIntent(sampleIntent); setProposal(sampleProposal); clearDraft();
+          }}>填入离线示例</button>
+          <label>目标 <textarea rows={2} maxLength={2048} value={intent} onChange={(event) => { setIntent(event.target.value); clearDraft(); }} /></label>
+          <label>候选 JSON <textarea rows={6} maxLength={8192} value={proposal} onChange={(event) => { setProposal(event.target.value); clearDraft(); }} /></label>
+          <button type="button" disabled={!validTarget || !intent.trim() || !proposal.trim()} onClick={() => void reviewCandidate()}>审阅候选</button>
+        </details>
+        {graph && (
           <>
-            <h3>{draft.review.draft.name}（版本 {draft.revision}）</h3>
+            <h3>{graph.draft.name}{draft ? `（版本 ${draft.revision}）` : "（未保存）"}</h3>
             <ol aria-label="流程依赖层">
-              {draft.review.dependency_waves.map((wave, index) => (
+              {graph.dependency_waves.map((wave, index) => (
                 <li key={wave.join(":")}>
                   第 {index + 1} 层
                   <ul>{wave.map((id) => {
@@ -101,6 +166,11 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
                 </li>
               ))}
             </ol>
+            {candidate && <button type="button" onClick={() => void saveCandidate()}>确认保存为 {draftId.trim()} 的版本 {version + 1}</button>}
+          </>
+        )}
+        {draft && (
+          <>
             <label>首次时间（本地） <input type="datetime-local" value={first} onChange={(event) => { setFirst(event.target.value); clearTiming(); }} /></label>
             <label>间隔（分钟） <input type="number" min="1" max="1440" value={interval} onChange={(event) => { setInterval(event.target.value); clearTiming(); }} /></label>
             <label>窗口（分钟） <input type="number" min="1" max="1440" value={window} onChange={(event) => { setWindow(event.target.value); clearTiming(); }} /></label>
