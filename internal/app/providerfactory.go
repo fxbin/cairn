@@ -19,6 +19,11 @@ import (
 
 // 时失败关闭校验；显式生成参数原样透传，不在此层引入默认值。
 func (service Service) provider(configuration config.Config, workspacePath string) (ports.Provider, error) {
+	return service.providerWithRedirectCheck(configuration, workspacePath, nil)
+}
+
+// providerWithRedirectCheck 复用协议装配，允许受限调用方收紧 HTTP 重定向。
+func (service Service) providerWithRedirectCheck(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error) (ports.Provider, error) {
 	if service.NewProvider != nil {
 		return service.NewProvider(configuration)
 	}
@@ -46,7 +51,7 @@ func (service Service) provider(configuration config.Config, workspacePath strin
 	case config.ProtocolOpenAIChatCompletions:
 		client := openaicompat.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient: &http.Client{Timeout: timeout},
+			HTTPClient: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
 			Requirements: openaicompat.Requirements{
 				RequireUsage:       card.StreamingUsage,
 				AllowedStopReasons: append([]string(nil), card.StopReasons...),
@@ -65,7 +70,7 @@ func (service Service) provider(configuration config.Config, workspacePath strin
 	case config.ProtocolAnthropicMessages:
 		client := anthropicmessages.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout},
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
 			Requirements: anthropicmessages.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {
@@ -80,7 +85,7 @@ func (service Service) provider(configuration config.Config, workspacePath strin
 	case config.ProtocolOpenAIResponses:
 		client := openairesponses.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout},
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
 			Requirements: openairesponses.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {
@@ -95,7 +100,7 @@ func (service Service) provider(configuration config.Config, workspacePath strin
 	case config.ProtocolGeminiGenerate:
 		client := geminigen.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout},
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
 			Requirements: geminigen.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {

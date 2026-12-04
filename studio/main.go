@@ -61,7 +61,7 @@ func main() {
 		Name:        "Cairn",
 		Description: "Cairn — 事件溯源编码 Agent 桌面端",
 		Services: []application.Service{
-			application.NewService(desktop.NewService(api)),
+			application.NewService(newStudioService(api)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
