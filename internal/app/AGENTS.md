@@ -121,6 +121,7 @@ subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不�
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
+task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
 task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
 task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
