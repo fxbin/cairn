@@ -33,6 +33,25 @@ func (command Command) workflowScheduleAwait(ctx context.Context, arguments []st
 	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
 }
 
+// workflowScheduleAwaitWithTail 在明确提供两个确认时组合一次前台运行，保留人工验收。
+func (command Command) workflowScheduleAwaitWithTail(ctx context.Context, arguments []string) int {
+	const label = "workflow schedule-await-with-tail"
+	flags := command.appFlags(label, "<schedule-id> --confirm-digest <sha256:...> --tail-digest <sha256:...>")
+	first := flags.String("confirm-digest", "", "exact confirmed one-shot start digest")
+	tail := flags.String("tail-digest", "", "separately confirmed pre-start continuation digest")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if *first == "" || *tail == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	outcome, err := command.Service.AwaitWorkflowScheduleWithTail(ctx, func() (app.TaskScope, error) {
+		return command.taskScope(flags)
+	}, flags.Arg(0), *first, *tail, nil)
+	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
+}
+
 // workflowScheduleWakeStatus 读取单条调度的时窗和领取事实，不准备或触发工作流。
 func (command Command) workflowScheduleWakeStatus(ctx context.Context, arguments []string) int {
 	const label = "workflow schedule-wake-status"
