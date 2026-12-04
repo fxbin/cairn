@@ -79,7 +79,7 @@ func migrateScheduleDispatch(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	switch version {
-	case scheduleDispatchSchemaVersion:
+	case scheduleDispatchSchemaVersion, scheduleStartSchemaVersion:
 		return nil
 	case scheduleConsentSchemaVersion:
 	default:
@@ -110,11 +110,20 @@ func (store *ScheduleRegistrationStore) ReadScheduleDispatch(ctx context.Context
 	if version == scheduleSchemaVersion || version == scheduleConsentSchemaVersion {
 		return ScheduleDispatchClaim{}, sql.ErrNoRows
 	}
-	if version != scheduleDispatchSchemaVersion {
+	if version != scheduleDispatchSchemaVersion && version != scheduleStartSchemaVersion {
 		return ScheduleDispatchClaim{}, fmt.Errorf("%w: unexpected schedule dispatch schema", ErrPersistedContent)
 	}
+	claim, err := readScheduleDispatchClaim(ctx, tx, registration, expected)
+	if err != nil {
+		return ScheduleDispatchClaim{}, err
+	}
+	return claim, tx.Commit()
+}
+
+// readScheduleDispatchClaim 核对唯一领取的持久化时间、摘要和完整所有者。
+func readScheduleDispatchClaim(ctx context.Context, query scheduleRegistrationQuery, registration workflow.ScheduleRegistration, expected ScheduleConsent) (ScheduleDispatchClaim, error) {
 	var owner, digest, slot, at string
-	err = tx.QueryRowContext(ctx, `
+	err := query.QueryRowContext(ctx, `
 		SELECT task_id,consent_digest,slot,claimed_at FROM schedule_dispatch_claims
 		WHERE workspace_hash=? AND schedule_id=?`, registration.WorkspaceHash, registration.ID).
 		Scan(&owner, &digest, &slot, &at)
@@ -133,5 +142,5 @@ func (store *ScheduleRegistrationStore) ReadScheduleDispatch(ctx context.Context
 		!expected.ConfirmedAt.Before(parsedSlot) || claimedAt.Before(parsedSlot) || !claimedAt.Before(expected.ExpiresAt) {
 		return ScheduleDispatchClaim{}, fmt.Errorf("%w: invalid schedule dispatch anchors", ErrPersistedContent)
 	}
-	return ScheduleDispatchClaim{Slot: parsedSlot, ClaimedAt: claimedAt}, tx.Commit()
+	return ScheduleDispatchClaim{Slot: parsedSlot, ClaimedAt: claimedAt}, nil
 }

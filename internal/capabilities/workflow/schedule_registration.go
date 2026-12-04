@@ -8,7 +8,9 @@
 package workflow
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 )
@@ -51,4 +53,10 @@ func (registration ScheduleRegistration) Validate() error {
 		return nil
 	}
 	return errors.New("invalid schedule registration missed-trigger policy")
+}
+
+// ScheduleDispatchWorkflowID 用可重现且与手工工作流分离的方式绑定同一次领取的实例身份。
+func ScheduleDispatchWorkflowID(digest string, claimedAt time.Time) ID {
+	key := "cairn-schedule-workflow-id-v1\x00" + digest + "\x00" + claimedAt.UTC().Format(time.RFC3339Nano)
+	return ID(fmt.Sprintf("wf_schedule_%x", sha256.Sum256([]byte(key))))
 }
