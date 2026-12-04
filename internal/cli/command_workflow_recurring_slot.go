@@ -51,7 +51,10 @@ func (command Command) workflowRecurringSlot(ctx context.Context, action string,
 				return code
 			}
 		} else {
-			fmt.Fprintf(command.Stdout, "%s slot %d: %s; task %s (not a Run)\n", result.Claim.SeriesID, result.Claim.Slot.Index, result.State, result.Claim.TaskID)
+			fmt.Fprintf(command.Stdout, "%s slot %d: %s; task %s\n", result.Claim.SeriesID, result.Claim.Slot.Index, result.State, result.Claim.TaskID)
+			if result.WorkflowID != "" {
+				fmt.Fprintf(command.Stdout, "Workflow: %s (%s)\n", result.WorkflowID, result.WorkflowPhase)
+			}
 		}
 	}
 	if err != nil {

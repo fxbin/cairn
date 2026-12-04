@@ -36,8 +36,10 @@ type RecurringSlotClaim struct {
 
 // RecurringSlotPreparation 区分已领取待对账与已核验的初始新任务。
 type RecurringSlotPreparation struct {
-	Claim RecurringSlotClaim `json:"claim"`
-	State string             `json:"state"`
+	Claim         RecurringSlotClaim `json:"claim"`
+	State         string             `json:"state"`
+	WorkflowID    string             `json:"workflow_id,omitempty"`
+	WorkflowPhase string             `json:"workflow_phase,omitempty"`
 }
 
 // PrepareRecurringSlot 仅在准确时窗内为已审阅配方准备独立任务，不执行。
@@ -164,6 +166,27 @@ func (service Service) ReadRecurringSlotPreparation(ctx context.Context, scope T
 		return RecurringSlotPreparation{}, ErrStateCorrupt
 	}
 	result := RecurringSlotPreparation{Claim: claim, State: "claimed_needs_reconciliation"}
+	child, err := service.GetTask(ctx, scope, claim.TaskID)
+	if err != nil {
+		return result, nil
+	}
+	if binding := child.WorkflowBinding; binding != nil {
+		if !binding.Attached || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 ||
+			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint ||
+			child.Workflow == nil || child.Workflow.WorkflowID != binding.WorkflowID || child.Workflow.TaskID != string(child.ID) {
+			return result, nil
+		}
+		ref := taskWorkflowDefinitionRef(*binding)
+		if child.Workflow.Definition == nil || *child.Workflow.Definition != ref {
+			return result, nil
+		}
+		definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ref)
+		if err != nil || verifyRecurringChildRecipe(scope, hash, consent.Terms.Definition, TaskPlan{Definition: definition}) != nil {
+			return result, nil
+		}
+		result.State, result.WorkflowID, result.WorkflowPhase = "workflow_linked", child.Workflow.WorkflowID, child.Workflow.Phase
+		return result, nil
+	}
 	ready, err := service.CheckTaskPlanReadiness(ctx, scope, claim.TaskID, TaskPlanReviewAnchor{TaskRevision: 1, DefinitionRevision: 1, Digest: claim.PlanDigest})
 	if err != nil {
 		return result, nil
