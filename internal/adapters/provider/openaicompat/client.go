@@ -26,6 +26,8 @@ type Client struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	// DisableRetry 用于已明确确认且不能自动重送内容的调用。
+	DisableRetry bool
 	// Generation 携带显式生成参数；nil 表示整块未声明（全部 unsupported），
 	// 请求载荷不会出现任何采样字段。
 	Generation *GenerationOptions
@@ -228,7 +230,7 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 			return nil
 		}
 		var providerError *ProviderError
-		if semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
+		if client.DisableRetry || semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
 			return err
 		}
 		timer := time.NewTimer(retryDelay(providerError.RetryAfter, attempt))

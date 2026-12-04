@@ -23,6 +23,7 @@ type Service struct {
 	sideDiscussions          sideDiscussionJobs
 	workflowDraftSource      *WorkflowDraftSource
 	namedWorkflowDraftSource string
+	namedBuilderDataSource   string
 }
 
 // NewService 创建前端门面。

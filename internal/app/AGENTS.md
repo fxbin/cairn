@@ -132,6 +132,7 @@ workflow_builder_provider_draft.go: 仅以显式注入的模型端口有界生�
 workflow_builder_draft.go: 可注入自然语言建议端及独立工作流只读验证，不接执行。
 workflow_builder_versions.go: 独立冻结审核草案修订；不接可执行定义或调度。
 workflow_builder_schedule.go: 精确草案版本与手工时隙对照，纯模拟、不授权。
+workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。
 workflow_builder_data_receipt.go: 可选本地冷读回执，仅含实际节点状态与结果摘要，始终不存正文或表示批准。
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
