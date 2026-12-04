@@ -16,6 +16,7 @@ api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权�
 api_recurring_schedule.go: 传递固定配方及可选冻结草案的有限周期授权，支持预览、确认、查询和撤销，无启动。
 api_task_planner_candidate.go: 对比精确任务及当前模板基线，候选只读。
 api_builder_data_run.go: 为冻结版本接入实际文本运算与可选摘要回执，不启动 Agent 或排期。
+api_builder_data_series_run.go: 明确确认有界时隙，接入桌面同进程取消和观察，不补跑。
 api_builder_data_series.go: 冷读当前工作区明确数据周期的结果，裁剪领取键与配置。
 api_recurring_slot_result.go: 仅冷读核验实际周期时隙结果，不启动或重试。
 api_schedule_continuation_run.go: 用户另行触发的显式续跑，沿用桌面运行事件与 App 审批。

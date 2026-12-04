@@ -795,6 +795,35 @@ export interface BuilderDataExecution {
   results: { node_id: string; state: string; output?: string; output_digest?: string; blocked_by?: string[]; reason?: string }[];
 }
 
+export interface BuilderDataSeriesRunRequest extends BuilderDataRunRequest {
+  series_id: string;
+  first_at: string;
+  interval_minutes: number;
+  window_minutes: number;
+  count: number;
+}
+
+export interface BuilderDataSeriesRunConfirmation extends BuilderDataSeriesRunRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderDataSeriesRunPreview {
+  series_id: string;
+  review: BuilderDataReview;
+  slots: BuilderTimingReviewView["slots"];
+  digest: string;
+}
+
+export interface BuilderDataSeriesControlRequest extends BuilderDataSeriesRequest {
+  digest: string;
+}
+
+export interface BuilderDataSeriesControlView {
+  series_id: string;
+  digest?: string;
+  state: string;
+}
+
 export interface BuilderDataSeriesRequest {
   workspace: string;
   series_id: string;
