@@ -55,14 +55,7 @@ func (service Service) PreviewTaskPlannerCandidate(ctx context.Context, scope Ta
 	if err != nil {
 		return TaskPlannerCandidate{}, err
 	}
-	current, err := service.GetTask(ctx, scope, id)
-	if err != nil {
-		return TaskPlannerCandidate{}, err
-	}
-	if current.Revision != expected {
-		return TaskPlannerCandidate{}, fmt.Errorf("%w: task changed before candidate review", ErrTaskConflict)
-	}
-	baseline, err := proposeTaskPlan(current, 0)
+	baseline, err := service.PreviewTaskPlanReview(ctx, scope, id, expected)
 	if err != nil {
 		return TaskPlannerCandidate{}, err
 	}

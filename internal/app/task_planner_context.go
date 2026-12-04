@@ -71,7 +71,7 @@ func (service Service) PreviewTaskPlannerInput(ctx context.Context, scope TaskSc
 	if current.Revision != revision {
 		return TaskPlannerInput{}, fmt.Errorf("%w: task changed before planner input preview", ErrTaskConflict)
 	}
-	baseline, err := proposeTaskPlan(current, 0)
+	baseline, err := service.PreviewTaskPlanReview(ctx, scope, id, revision)
 	if err != nil {
 		return TaskPlannerInput{}, err
 	}
