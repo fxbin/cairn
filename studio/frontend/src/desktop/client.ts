@@ -88,6 +88,8 @@ import type {
   BuilderTimingReviewRequest,
   BuilderTimingReviewView,
   RecurringScheduleLookup,
+  RecurringAutomationStartRequest,
+  RecurringAutomationControlView,
   RecurringStartReview,
   RecurringScheduleRequest,
   RecurringScheduleDesktopView,
@@ -215,6 +217,12 @@ export const desktop = {
     call(() => DesktopAPI.ReadRecurringAutomation(request)),
   reviewRecurringAutomationStart: (request: RecurringScheduleLookup): Promise<RecurringStartReview> =>
     call(() => DesktopAPI.ReviewRecurringAutomationStart(request)),
+  startRecurringAutomationForeground: (request: RecurringAutomationStartRequest): Promise<RecurringAutomationControlView> =>
+    call(() => DesktopAPI.StartRecurringAutomationForeground(request)),
+  observeRecurringAutomationForeground: (request: RecurringScheduleLookup): Promise<RecurringAutomationControlView> =>
+    call(() => DesktopAPI.ObserveRecurringAutomationForeground(request)),
+  cancelRecurringAutomationForeground: (request: RecurringAutomationStartRequest): Promise<RecurringAutomationControlView> =>
+    call(() => DesktopAPI.CancelRecurringAutomationForeground(request)),
   readRecurringAutomationSlot: (request: RecurringSlotResultRequest): Promise<RecurringSlotResultView> =>
     call(() => DesktopAPI.ReadRecurringAutomationSlot(request)),
   revokeRecurringAutomation: (request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView> =>

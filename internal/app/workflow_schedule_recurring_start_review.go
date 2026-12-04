@@ -48,6 +48,7 @@ type RecurringStartReview struct {
 	DraftDigest        string                   `json:"draft_digest,omitempty"`
 	Slots              []RecurringStartSlot     `json:"slots"`
 	Providers          []RecurringStartProvider `json:"providers"`
+	StartBlockers      []string                 `json:"start_blockers,omitempty"`
 	Digest             string                   `json:"digest"`
 }
 
@@ -132,6 +133,7 @@ func (service Service) ReviewRecurringForegroundStart(ctx context.Context, scope
 	if err := ctx.Err(); err != nil {
 		return RecurringStartReview{}, err
 	}
+	view.StartBlockers = recurringStartBlockers(scope.Config, view.Providers)
 	body, err := json.Marshal(view)
 	if err != nil {
 		return RecurringStartReview{}, err
