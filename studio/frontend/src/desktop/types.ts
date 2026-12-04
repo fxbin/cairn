@@ -732,6 +732,27 @@ export interface BuilderCandidateView {
   draft: { name: string; nodes: Array<{ id: string; kind: string; goal: string; depends_on?: string[] }> };
 }
 
+export interface BuilderSourceReviewRequest {
+  workspace: string;
+  intent: string;
+}
+
+export interface BuilderSourceReviewView {
+  destination: string;
+  model: string;
+  intent: string;
+  digest: string;
+}
+
+export interface BuilderSourceGenerateRequest extends BuilderSourceReviewRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderSourceGenerateView {
+  review: BuilderCandidateView;
+  proposal: string;
+}
+
 export interface BuilderCandidateRequest {
   workspace: string;
   intent: string;

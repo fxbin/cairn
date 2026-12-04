@@ -61,6 +61,10 @@ import type {
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
+  BuilderSourceReviewRequest,
+  BuilderSourceReviewView,
+  BuilderSourceGenerateRequest,
+  BuilderSourceGenerateView,
   BuilderCandidateRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
@@ -165,6 +169,8 @@ interface DesktopBindings {
   ConfirmScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
   RevokeScheduleContinuation(request: ScheduleContinuationRequest): Promise<ScheduleContinuationView>;
   RunScheduleContinuation(request: ScheduleContinuationRequest): Promise<WorkflowControlResult>;
+  PreviewWorkflowBuilderSource(request: BuilderSourceReviewRequest): Promise<BuilderSourceReviewView>;
+  GenerateWorkflowBuilderSource(request: BuilderSourceGenerateRequest): Promise<BuilderSourceGenerateView>;
   PreviewWorkflowBuilderCandidate(request: BuilderCandidateRequest): Promise<BuilderCandidateView>;
   SaveWorkflowBuilderCandidate(request: BuilderCandidateSaveRequest): Promise<BuilderReviewView>;
   ReadWorkflowBuilderReview(request: BuilderReviewLookup): Promise<BuilderReviewView>;
