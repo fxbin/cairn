@@ -38,6 +38,7 @@ TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳�
 UsageView.tsx: 从宿主读取用量并展示。
 WorkflowChatCards.tsx: 展示模型草案及权威实例步骤；保存需要用户动作。
 WorkflowInstanceControls.tsx: 用链头、Run 和操作身份提交控制。提交中的审批暂时隐藏控制。
+WorkflowBuilderReview.tsx: 在工作流页只读展示固定草案结构和手填排期，不发起运行。
 WorkflowsView.tsx: 浏览定义、权威历史与自主 Task。用跨视图提交状态屏蔽同一审批。
 WorkflowVerificationSummary.tsx: 投影逐标准报告、覆盖与可追溯 Run。
 composerContext.ts: 将显式引用组织成当前输入。
