@@ -760,6 +760,20 @@ export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_revision: number;
 }
 
+export interface TaskPlannerCandidateRequest extends TaskPlanPreviewRequest {
+  baseline_digest: string;
+  proposal: string;
+}
+
+export interface TaskPlannerCandidateView {
+  task_id: string;
+  task_revision: number;
+  baseline_digest: string;
+  candidate_digest: string;
+  review_only: boolean;
+  suggestions: { phase: string; goal: string; checkpoint: string }[];
+}
+
 export interface ReviewedTaskPlanSaveRequest extends TaskPlanPreviewRequest {
   expected_definition_revision: number;
   digest: string;

@@ -71,6 +71,8 @@ import type {
   ScheduleDetailRequest,
   ScheduleDetailView,
   TaskListPage,
+  TaskPlannerCandidateRequest,
+  TaskPlannerCandidateView,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
   SavedTaskPlanReviewRequest,
@@ -163,6 +165,7 @@ interface DesktopBindings {
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
+  PreviewPlannerCandidate(request: TaskPlannerCandidateRequest): Promise<TaskPlannerCandidateView>;
   PreviewTaskPlan(request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView>;
   ListTasks(request: TaskListRequest): Promise<TaskListPage>;
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;

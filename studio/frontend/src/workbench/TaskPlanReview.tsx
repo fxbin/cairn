@@ -6,6 +6,7 @@
  * Author: fxbin
  */
 import { useEffect, useRef, useState } from "react";
+import PlannerCandidateReview from "./PlannerCandidateReview";
 import SavedTaskPlanReview from "./SavedTaskPlanReview";
 import { desktop } from "../desktop/client";
 import type { TaskPlanPreviewView } from "../desktop/types";
@@ -95,6 +96,9 @@ function Preview({ workspace, taskId, revision }: TaskPlanReviewProps) {
             <li key={criterion.id}>{criterion.statement}（{criterion.required ? "必需" : "可选"}{criterion.checks?.length ? `；检查：${criterion.checks.join("、")}` : ""}）</li>
           ))}</ul>
         : <p>此任务没有结构化程序检查，仍需人工验收。</p>}
+      {saveStatus === "idle" && (
+        <PlannerCandidateReview key={plan.digest} workspace={workspace} taskId={taskId} revision={revision} baseline={plan.digest} />
+      )}
       {saveStatus === "saved" ? <p role="status">已保存草案修订 {plan.definition.revision}，未启动任务。</p>
         : saveStatus === "unknown" ? <p role="alert">保存未获确认。请合上并重新打开审阅，核对最新已保存修订后再决定是否保存。</p>
           : <button type="button" className="wb-secondary" disabled={saveStatus === "pending"}
