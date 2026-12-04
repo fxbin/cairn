@@ -11,6 +11,7 @@ api_files.go: 桌面文件选择、查看与受控操作入口。
 api_hooks.go: 桌面生命周期与轻量钩子偏好。
 api_provider_review.go: Provider 配置与审阅绑定入口。
 api_runs.go: Run 发起、恢复、对账和证据绑定。
+api_schedule_detail.go: 显式读取单条调度登记的确认和对账事实。
 api_schedule_catalog.go: 只读调度登记目录，不接执行和授权。
 api_task.go: 任务查询与控制绑定。时间线分页复用 App 的工作区和来源校验。
 api_workflow.go: 保存、预演和读取 App 模板修订。旧偏好只供导入。

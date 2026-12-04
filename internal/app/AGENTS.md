@@ -158,6 +158,7 @@ workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读�
 workflow_schedule_wake.go: 在显式前台命令中等待、重验作用域并一次派发，无后台任务。
 workflow_schedule_launch.go: 专用单次派发重验领取及授权，仅启动首个 Worker。无后台接线。
 workflow_schedule_reconcile.go: 以领取派生身份复核任务归属、工作流链与实际 Run。
+workflow_schedule_detail.go: 分开读取确认、领取与 Run 事实，不展示确认摘要。
 workflow_schedule_catalog.go: 按工作区分页展示冻结调度登记，不携带授权或运行状态。
 workflow_schedule_check.go: 与当前配置和完整审阅锚点比较。复核不启用调度。
 workflow_schedule_registration.go: 锁内核验审阅锚点，只写独立调度草案库；读不创建库。
