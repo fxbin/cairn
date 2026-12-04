@@ -43,8 +43,9 @@ type BuilderDataReview struct {
 
 // BuilderDataExecution 仅刻画本次同步操作，结果不冒充 Agent、调度或人工验收记录。
 type BuilderDataExecution struct {
-	Review  BuilderDataReview            `json:"review"`
-	Results []workflow.BuilderDataResult `json:"results"`
+	ReceiptDigest string                       `json:"receipt_digest,omitempty"`
+	Review        BuilderDataReview            `json:"review"`
+	Results       []workflow.BuilderDataResult `json:"results"`
 }
 
 // PreviewBuilderData 展示真正可运行的有限计划，不运行节点，不生成结果。
