@@ -96,3 +96,34 @@ func (command Command) workflowBuilderDataSeries(ctx context.Context, action str
 	fmt.Fprintf(command.Stdout, "Series digest: %s\n", preview.Digest)
 	return ExitOK
 }
+
+// workflowBuilderDataSeriesStatus 冷读系列的持久事实，不接受启动凭据或数据正文。
+func (command Command) workflowBuilderDataSeriesStatus(ctx context.Context, args []string) int {
+	const label = "workflow builder-data-series-status"
+	flags := command.appFlags(label, "<series-id>")
+	if !flags.parse(args, 1) {
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.ReadBuilderDataSeries(ctx, app.WorkflowScope(scope), flags.Arg(0))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "%s: %s\n", view.ID, view.State)
+	for _, slot := range view.Slots {
+		fmt.Fprintf(command.Stdout, "Slot %d: %s", slot.Slot.Index, slot.State)
+		if slot.ReceiptDigest != "" {
+			fmt.Fprintf(command.Stdout, " (%s)", slot.ReceiptDigest)
+		}
+		fmt.Fprintln(command.Stdout)
+	}
+	return ExitOK
+}

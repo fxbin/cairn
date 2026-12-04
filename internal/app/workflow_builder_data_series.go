@@ -71,12 +71,21 @@ func (service Service) PreviewBuilderDataSeries(ctx context.Context, scope Workf
 	if !now.Before(slots[0].At) || slots[len(slots)-1].ExpiresAt.After(now.Add(recurringConsentHorizon)) {
 		return BuilderDataSeriesPreview{}, fmt.Errorf("%w: data series slots must be future and within 24 hours", workflow.ErrConflict)
 	}
-	body, err := json.Marshal(spec)
+	digest, _, err := builderDataSeriesDigest(spec)
 	if err != nil {
 		return BuilderDataSeriesPreview{}, err
 	}
+	return BuilderDataSeriesPreview{Schedule: spec, Slots: slots, Review: review, Digest: digest}, nil
+}
+
+// builderDataSeriesDigest 生成与前台确认完全相同的规范范围，不接受其他回执的授权。
+func builderDataSeriesDigest(spec workflow.RecurringScheduleSpec) (string, []byte, error) {
+	body, err := json.Marshal(spec)
+	if err != nil {
+		return "", nil, err
+	}
 	digest := sha256.Sum256(append([]byte("cairn-builder-data-foreground-v1\x00"), body...))
-	return BuilderDataSeriesPreview{Schedule: spec, Slots: slots, Review: review, Digest: fmt.Sprintf("sha256:%x", digest)}, nil
+	return fmt.Sprintf("sha256:%x", digest), body, nil
 }
 
 // RunBuilderDataSeries 明确确认独立摘要后才等待。一个工作区周期 ID 一次使用，跳过已错过的槽位。
@@ -106,7 +115,7 @@ func (service Service) RunBuilderDataSeries(ctx context.Context, loadScope func(
 		return BuilderDataSeriesResult{}, err
 	}
 	defer lock.Release()
-	if err := insertBuilderDataSeriesRecord(ctx, scope, hash, "series:"+options.ID, expected, time.Now().UTC()); err != nil {
+	if err := insertBuilderDataSeriesStart(ctx, scope, hash, preview, time.Now().UTC()); err != nil {
 		return BuilderDataSeriesResult{}, err
 	}
 	result := BuilderDataSeriesResult{Digest: expected, Items: []BuilderDataSeriesItem{}}
@@ -168,14 +177,33 @@ func (service Service) RunBuilderDataSeries(ctx context.Context, loadScope func(
 
 // insertBuilderDataSeriesRecord 将槽位的领取和结果指针分开落到独立库，不覆盖历史记录。
 func insertBuilderDataSeriesRecord(ctx context.Context, scope WorkflowScope, hash, id, digest string, at time.Time) error {
-	if !validBuilderReceiptDigest(digest) || (!strings.HasPrefix(id, "claim:") && !strings.HasPrefix(id, "outcome:") && !strings.HasPrefix(id, "series:")) {
+	if !validBuilderReceiptDigest(digest) || (!strings.HasPrefix(id, "claim:") && !strings.HasPrefix(id, "outcome:")) {
 		return ErrStateCorrupt
 	}
-	path := filepath.Join(filepath.Dir(builderVersionDBPath(scope.StateDir, hash)), "builder-data-slots.db")
-	store, err := workflowsqlite.OpenScheduleContinuationStore(ctx, path, false)
+	store, err := openBuilderDataSeriesStore(ctx, scope, hash, false)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 	return store.InsertOnce(ctx, id, workflowsqlite.ScheduleContinuationRecord{Body: []byte(digest), Digest: digest, ConfirmedAt: at})
+}
+
+// insertBuilderDataSeriesStart 保存运行者实际获准的规范时间范围，不保存输入或批准正文。
+func insertBuilderDataSeriesStart(ctx context.Context, scope WorkflowScope, hash string, preview BuilderDataSeriesPreview, at time.Time) error {
+	digest, raw, err := builderDataSeriesDigest(preview.Schedule)
+	if err != nil || digest != preview.Digest {
+		return ErrStateCorrupt
+	}
+	store, err := openBuilderDataSeriesStore(ctx, scope, hash, false)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	return store.InsertOnce(ctx, "series:"+preview.Schedule.ID, workflowsqlite.ScheduleContinuationRecord{Body: raw, Digest: digest, ConfirmedAt: at})
+}
+
+// openBuilderDataSeriesStore 使用独立库，查询从不初始化新状态。
+func openBuilderDataSeriesStore(ctx context.Context, scope WorkflowScope, hash string, readOnly bool) (*workflowsqlite.ScheduleContinuationStore, error) {
+	path := filepath.Join(filepath.Dir(builderVersionDBPath(scope.StateDir, hash)), "builder-data-slots.db")
+	return workflowsqlite.OpenScheduleContinuationStore(ctx, path, readOnly)
 }
