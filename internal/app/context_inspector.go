@@ -37,6 +37,12 @@ type ContextCheckpointInspection struct {
 	UnitsSource     string `json:"units_source,omitempty"`
 }
 
+// ContextPendingInspection reports a request receipt, not executed compaction.
+type ContextPendingInspection struct {
+	ContextInspectionSource
+	Kind string `json:"kind"`
+}
+
 // ContextInspection 区分 Provider 回报、运行时估算和未观测的数据。
 type ContextInspection struct {
 	RunID                domain.RunID                 `json:"run_id"`
@@ -46,6 +52,8 @@ type ContextInspection struct {
 	Prefix               *ContextCheckpointInspection `json:"prefix,omitempty"`
 	Range                *ContextCheckpointInspection `json:"range,omitempty"`
 	ActivePins           int                          `json:"active_pins"`
+	PinSources           []ContextInspectionSource    `json:"pin_sources,omitempty"`
+	PendingCompaction    *ContextPendingInspection    `json:"pending_compaction,omitempty"`
 	PendingCompactionSeq uint64                       `json:"pending_compaction_seq,omitempty"`
 }
 
@@ -55,8 +63,32 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 	if err != nil {
 		return ContextInspection{}, err
 	}
+	pins := projection.ContextPins()
 	view := ContextInspection{RunID: projection.ID, ObservedAt: contextInspectionSource(events[len(events)-1]),
-		ActivePins: len(projection.ContextPins()), PendingCompactionSeq: projection.PendingManualCompactionSeq}
+		ActivePins: len(pins), PendingCompactionSeq: projection.PendingManualCompactionSeq}
+	for _, pin := range pins {
+		event, ok := contextInspectionEventAt(events, pin.SourceSeq)
+		if !ok || event.Type != domain.EventContextPinAdded {
+			return ContextInspection{}, fmt.Errorf("%w: missing active Pin source", ErrStateCorrupt)
+		}
+		view.PinSources = append(view.PinSources, contextInspectionSource(event))
+	}
+	if view.PendingCompactionSeq != 0 {
+		event, ok := contextInspectionEventAt(events, view.PendingCompactionSeq)
+		if !ok {
+			return ContextInspection{}, fmt.Errorf("%w: missing pending compaction source", ErrStateCorrupt)
+		}
+		var kind string
+		switch event.Type {
+		case domain.EventContextCompactionRequested:
+			kind = "prefix"
+		case domain.EventContextRangeCompactionRequested:
+			kind = "range"
+		default:
+			return ContextInspection{}, fmt.Errorf("%w: unexpected pending compaction source", ErrStateCorrupt)
+		}
+		view.PendingCompaction = &ContextPendingInspection{ContextInspectionSource: contextInspectionSource(event), Kind: kind}
+	}
 	for _, event := range events {
 		if err := ctx.Err(); err != nil {
 			return ContextInspection{}, err
@@ -103,4 +135,12 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 // contextInspectionSource 投影统一的序号和事件哈希。
 func contextInspectionSource(event domain.Event) ContextInspectionSource {
 	return ContextInspectionSource{Seq: event.Seq, Hash: "sha256:" + event.EventHash}
+}
+
+// contextInspectionEventAt derives a sequence lookup only from a verified contiguous stream.
+func contextInspectionEventAt(events []domain.Event, seq uint64) (domain.Event, bool) {
+	if seq == 0 || seq > uint64(len(events)) || events[seq-1].Seq != seq {
+		return domain.Event{}, false
+	}
+	return events[seq-1], true
 }

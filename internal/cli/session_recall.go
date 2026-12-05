@@ -25,7 +25,7 @@ func (command Command) sessionRecall(ctx context.Context, args []string) int {
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path")
 	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
+	configPath := flags.String("config", "", "optional explicit configuration path (default: read journal without loading config)")
 	before := flags.Uint64("before-seq", 0, "exclusive event sequence from the previous page")
 	chain := flags.Bool("chain", false, "include verified previous runs of the same session")
 	cursorRun := flags.String("cursor-run", "", "resume at this run from the previous chain page")
@@ -44,10 +44,14 @@ func (command Command) sessionRecall(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, "chain pagination requires --chain and the --cursor-run from the prior page")
 		return ExitUsage
 	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
+	var configuration config.Config
+	if *configPath != "" {
+		explicit, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+			return ExitUsage
+		}
+		configuration = explicit
 	}
 	options := app.ContextRecallOptions{
 		Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration},
