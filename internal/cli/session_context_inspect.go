@@ -24,7 +24,7 @@ func (command Command) sessionContextInspect(ctx context.Context, args []string)
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path")
 	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
+	configPath := flags.String("config", "", "optional explicit configuration path (default: read journal without loading config)")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
 		"--workspace": {}, "--state-dir": {}, "--config": {},
@@ -35,10 +35,14 @@ func (command Command) sessionContextInspect(ctx context.Context, args []string)
 		fmt.Fprintln(command.Stderr, label+" requires a run ID")
 		return ExitUsage
 	}
-	cfg, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
+	var cfg config.Config
+	if *configPath != "" {
+		explicit, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+			return ExitUsage
+		}
+		cfg = explicit
 	}
 	view, err := command.Service.InspectContext(ctx, app.ManualCompactionOptions{
 		RunID: domain.RunID(flags.Arg(0)),
@@ -57,6 +61,12 @@ func (command Command) sessionContextInspect(ctx context.Context, args []string)
 	command.writeContextCheckpoint("前缀", view.Prefix)
 	command.writeContextCheckpoint("区间", view.Range)
 	fmt.Fprintf(command.Stdout, "活动 Pin %d · 待压缩事件 %d（0 表示无）\n", view.ActivePins, view.PendingCompactionSeq)
+	for _, source := range view.PinSources {
+		fmt.Fprintf(command.Stdout, "Pin 来源：事件 %d · %s（不表示已进入模型上下文）\n", source.Seq, source.Hash)
+	}
+	if source := view.PendingCompaction; source != nil {
+		fmt.Fprintf(command.Stdout, "待压缩请求：%s · 事件 %d · %s（尚未执行）\n", source.Kind, source.Seq, source.Hash)
+	}
 	fmt.Fprintln(command.Stdout, "上述为已记录证据，不是下一次模型请求预测")
 	return ExitOK
 }
