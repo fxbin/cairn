@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { desktop } from "../desktop/client";
 import type { BuilderCandidateView, BuilderReviewView, BuilderSourceReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
+import WorkflowBuilderAgentSeries from "./WorkflowBuilderAgentSeries";
 import WorkflowBuilderAgent from "./WorkflowBuilderAgent";
 import WorkflowBuilderDataRun from "./WorkflowBuilderDataRun";
 import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
@@ -231,6 +232,8 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
           </>
         )}
       </fieldset>
+      <WorkflowBuilderAgentSeries key={JSON.stringify([workspace, draft?.id, draft?.revision, draft?.review.digest])}
+        workspace={workspace} draft={draft} onOpenRun={onOpenRun} onOutcome={onOutcome} />
       {busy && <p role="status">正在读取</p>}
       {error && <p role="alert">{error}</p>}
     </details>

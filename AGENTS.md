@@ -18,7 +18,7 @@ Cairn 是 Go 实现的事件溯源编码 Agent，模块为 `github.com/fxbin/cai
 | --- | --- |
 | `cmd/cairn/main.go`、`internal/cli/` | 信号处理、CLI 分发；裸命令进入交互体验，运行、恢复、诊断、Provider、记忆和评测命令以帮助为准 |
 | `internal/tui/` | 配置向导、会话、审批、差异查看及持久任务/工作流命令；业务动作调用应用层 |
-| `studio/` | Wails 桌面端（默认无草案模型来源；原生可显式设置 `CAIRN_STUDIO_DRAFT_PROVIDER` 选择当前已准入的命名预设，server 模式关闭；模型文本汇总独立由原生启动环境的 `CAIRN_STUDIO_MODEL_DATA_PROVIDER` 启用，发送前审阅确切内容；Agent 工作流独立使用原生启动环境的 `CAIRN_STUDIO_AGENT_PROVIDER`，按冻结版本和工作区发送范围单次确认，server 模式禁用）：`main.go` 壳与 `frontend/` 前端；`studio/backend/` 承载 App 任务/工作流桥接、事件出口与偏好存储。Task Center 从持久任务导航至原运行与工作流控制 |
+| `studio/` | Wails 桌面端（默认无草案模型来源；原生可显式设置 `CAIRN_STUDIO_DRAFT_PROVIDER` 选择当前已准入的命名预设，server 模式关闭；模型文本汇总独立由原生启动环境的 `CAIRN_STUDIO_MODEL_DATA_PROVIDER` 启用，发送前审阅确切内容；Agent 工作流独立使用原生启动环境的 `CAIRN_STUDIO_AGENT_PROVIDER`，按冻结版本和工作区发送范围分别确认单次或有限前台周期，server 模式禁用）：`main.go` 壳与 `frontend/` 前端；`studio/backend/` 承载 App 任务/工作流桥接、事件出口与偏好存储。Task Center 从持久任务导航至原运行与工作流控制 |
 | `internal/app/` | `boot.go` 装配与资源生命周期；`service.go` 运行/恢复/对账；`session.go` 前情；`rewind.go` 工作区回退；`task_context.go` 任务上下文的只读读取；`task_handoff.go` 交接摘要的显式注入 |
 | `internal/core/agent/` | 串行单写入者 Loop；模型、工具、审批、预算、压缩、取消及验证 |
 | `internal/capabilities/mcp/` | MCP 历史投影、请求声明、操作授权与释放提议；协议传输仍由显式适配器提供 |

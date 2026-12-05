@@ -83,6 +83,11 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderAgentSeriesRequest,
+  BuilderAgentSeriesConfirmation,
+  BuilderAgentSeriesPreview,
+  BuilderAgentSeriesControlRequest,
+  BuilderAgentSeriesStatus,
   BuilderAgentRequest,
   BuilderAgentConfirmation,
   BuilderAgentReview,
@@ -228,6 +233,14 @@ export const desktop = {
     call(() => DesktopAPI.ObserveStudioBuilderDataSeries(request)),
   cancelStudioBuilderDataSeries: (request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView> =>
     call(() => DesktopAPI.CancelStudioBuilderDataSeries(request)),
+  previewStudioBuilderAgentSeries: (request: BuilderAgentSeriesRequest): Promise<BuilderAgentSeriesPreview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderAgentSeries(request)),
+  startStudioBuilderAgentSeries: (request: BuilderAgentSeriesConfirmation): Promise<BuilderAgentSeriesStatus> =>
+    call(() => DesktopAPI.StartStudioBuilderAgentSeries(request)),
+  observeStudioBuilderAgentSeries: (workspace: string): Promise<BuilderAgentSeriesStatus> =>
+    call(() => DesktopAPI.ObserveStudioBuilderAgentSeries({ workspace })),
+  cancelStudioBuilderAgentSeries: (request: BuilderAgentSeriesControlRequest): Promise<BuilderAgentSeriesStatus> =>
+    call(() => DesktopAPI.CancelStudioBuilderAgentSeries(request)),
   previewStudioBuilderAgent: (request: BuilderAgentRequest): Promise<BuilderAgentReview> =>
     call(() => DesktopAPI.PreviewStudioBuilderAgent(request)),
   startStudioBuilderAgent: (request: BuilderAgentConfirmation): Promise<StudioBuilderAgentResult> =>
