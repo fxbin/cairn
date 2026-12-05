@@ -81,6 +81,11 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderAgentSeriesRequest,
+  BuilderAgentSeriesConfirmation,
+  BuilderAgentSeriesPreview,
+  BuilderAgentSeriesControlRequest,
+  BuilderAgentSeriesStatus,
   BuilderAgentRequest,
   BuilderAgentConfirmation,
   BuilderAgentReview,
@@ -217,6 +222,10 @@ interface DesktopBindings {
   StartStudioBuilderDataSeries(request: BuilderDataSeriesRunConfirmation): Promise<BuilderDataSeriesControlView>;
   ObserveStudioBuilderDataSeries(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesControlView>;
   CancelStudioBuilderDataSeries(request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView>;
+  PreviewStudioBuilderAgentSeries(request: BuilderAgentSeriesRequest): Promise<BuilderAgentSeriesPreview>;
+  StartStudioBuilderAgentSeries(request: BuilderAgentSeriesConfirmation): Promise<BuilderAgentSeriesStatus>;
+  ObserveStudioBuilderAgentSeries(request: { workspace: string }): Promise<BuilderAgentSeriesStatus>;
+  CancelStudioBuilderAgentSeries(request: BuilderAgentSeriesControlRequest): Promise<BuilderAgentSeriesStatus>;
   PreviewStudioBuilderAgent(request: BuilderAgentRequest): Promise<BuilderAgentReview>;
   StartStudioBuilderAgent(request: BuilderAgentConfirmation): Promise<StudioBuilderAgentResult>;
   PreviewStudioBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;

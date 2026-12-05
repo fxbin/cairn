@@ -47,6 +47,7 @@ WorkflowBuilderModelData.tsx: 单独展示模型实际接收内容，明确确�
 WorkflowBuilderDataSchedule.tsx: 单独预览和确认有限周期；启动请求不是逐槽结果。
 WorkflowBuilderRehearsal.tsx: 选择已预览时隙及逐步骤假结果，展示模拟状态。
 WorkflowBuilderReview.tsx: 复核候选并冻结版本，连接独立的 Agent 审阅入口及排期预览。
+WorkflowBuilderAgentSeries.tsx: 预览、确认、取消有限前台周期和查看已核验槽结果。
 WorkflowBuilderAgent.tsx: 确认单次 Agent 出站范围，展示结果并导航至已记录的 Run。
 WorkflowsView.tsx: 浏览定义、权威历史与自主 Task。用跨视图提交状态屏蔽同一审批。
 WorkflowVerificationSummary.tsx: 投影逐标准报告、覆盖与可追溯 Run。

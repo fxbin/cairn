@@ -824,6 +824,39 @@ export interface BuilderDataSeriesControlView {
   state: string;
 }
 
+export interface BuilderAgentSeriesRequest extends BuilderReviewLookup {
+  series_id: string;
+  first_at: string;
+  interval_minutes: number;
+  window_minutes: number;
+  count: number;
+}
+
+export interface BuilderAgentSeriesConfirmation extends BuilderAgentSeriesRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderAgentSeriesPreview {
+  series_id: string;
+  review: BuilderAgentReview;
+  digest: string;
+  slots: { index: number; at: string; expires_at: string }[];
+}
+
+export interface BuilderAgentSeriesControlRequest {
+  workspace: string;
+  series_id: string;
+  digest: string;
+}
+
+export interface BuilderAgentSeriesStatus {
+  series_id: string;
+  digest?: string;
+  state: string;
+  slots?: { index: number; workflow_id?: string; run_ids?: string[]; waiting_for_human: boolean }[];
+  skipped?: number[];
+}
+
 export interface BuilderAgentRequest extends BuilderReviewLookup {
   launch_id: string;
 }
