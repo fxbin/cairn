@@ -1,5 +1,5 @@
 // [INPUT]: 工作区、状态目录及一次已明确启动的有限 Agent 周期 ID。
-// [OUTPUT]: 按持久化确认、领取和 Workflow/Run 核对的时隙状态。
+// [OUTPUT]: 按持久化确认、退出、领取和 Workflow/Run 核对的时隙状态。
 // [POS]: 只读冷查，不读 Provider 配置、不派发、不推测前台进程或验收结果。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,6 +21,30 @@ import (
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 )
 
+const (
+	builderAgentExitCompleted = "completed"
+	builderAgentExitCancelled = "cancelled"
+	builderAgentExitDeadline  = "deadline"
+	builderAgentExitFailed    = "failed"
+)
+
+// builderAgentSeriesExit 绑定单次启动的摘要、受控退出原因和明确略过的时隙。
+type builderAgentSeriesExit struct {
+	SeriesDigest string `json:"series_digest"`
+	Outcome      string `json:"outcome"`
+	Skipped      []int  `json:"skipped,omitempty"`
+}
+
+// sealBuilderAgentSeriesExit 生成仅用于校验终止回执的域隔离摘要。
+func sealBuilderAgentSeriesExit(exit builderAgentSeriesExit) (string, []byte, error) {
+	raw, err := json.Marshal(exit)
+	if err != nil {
+		return "", nil, err
+	}
+	sum := sha256.Sum256(append([]byte("cairn-builder-agent-series-exit-v1\x00"), raw...))
+	return fmt.Sprintf("sha256:%x", sum), raw, nil
+}
+
 type builderAgentSlotClaim struct {
 	SeriesDigest string                         `json:"series_digest"`
 	WorkflowID   workflow.ID                    `json:"workflow_id"`
@@ -37,8 +61,15 @@ type BuilderAgentSeriesStatus struct {
 	ID          string                         `json:"series_id"`
 	Digest      string                         `json:"digest"`
 	ConfirmedAt time.Time                      `json:"confirmed_at"`
+	Exit        *BuilderAgentSeriesExitStatus  `json:"exit,omitempty"`
 	ObservedAt  time.Time                      `json:"observed_at"`
 	Slots       []BuilderAgentSeriesSlotStatus `json:"slots"`
+}
+
+// BuilderAgentSeriesExitStatus 表示记录到的前台返回，不代表所有结果获得人工验收。
+type BuilderAgentSeriesExitStatus struct {
+	Outcome string    `json:"outcome"`
+	At      time.Time `json:"at"`
 }
 
 type BuilderAgentSeriesSlotStatus struct {
@@ -90,10 +121,32 @@ func (service Service) ReadBuilderAgentSeries(ctx context.Context, input Workflo
 		return BuilderAgentSeriesStatus{}, ErrStateCorrupt
 	}
 	view := BuilderAgentSeriesStatus{ID: id, Digest: digest, ConfirmedAt: rec.ConfirmedAt, ObservedAt: time.Now().UTC(), Slots: make([]BuilderAgentSeriesSlotStatus, 0, len(slots))}
+	ended, skipped, err := readBuilderAgentSeriesExit(ctx, store, view, slots)
+	if err != nil {
+		return BuilderAgentSeriesStatus{}, err
+	}
+	view.Exit = ended
 	for _, slot := range slots {
 		row, err := service.readBuilderAgentSlot(ctx, scope, store, spec, slot, view)
 		if err != nil {
 			return BuilderAgentSeriesStatus{}, fmt.Errorf("agent series slot %d: %w", slot.Index, err)
+		}
+		if ended != nil {
+			switch {
+			case skipped[slot.Index]:
+				if row.ClaimedAt != nil {
+					return BuilderAgentSeriesStatus{}, ErrStateCorrupt
+				}
+				row.State = "skipped"
+			case row.ClaimedAt != nil:
+				if row.ClaimedAt.After(ended.At) || (ended.Outcome == builderAgentExitCompleted && row.WorkflowID == "") {
+					return BuilderAgentSeriesStatus{}, ErrStateCorrupt
+				}
+			case ended.Outcome == builderAgentExitCompleted:
+				return BuilderAgentSeriesStatus{}, ErrStateCorrupt
+			default:
+				row.State = "not_dispatched"
+			}
 		}
 		view.Slots = append(view.Slots, row)
 	}
@@ -139,4 +192,37 @@ func (service Service) readBuilderAgentSlot(ctx context.Context, scope WorkflowS
 		}
 	}
 	return view, nil
+}
+
+// readBuilderAgentSeriesExit 区分没有记录到退出与受控退出，并核对其时序及摘要。
+func readBuilderAgentSeriesExit(ctx context.Context, store *workflowsqlite.ScheduleContinuationStore, series BuilderAgentSeriesStatus, slots []workflow.RecurringScheduleSlot) (*BuilderAgentSeriesExitStatus, map[int]bool, error) {
+	rec, err := store.Read(ctx, "agent-series-exit:"+series.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var exit builderAgentSeriesExit
+	if rec.RevokedAt != nil || rec.ConfirmedAt.Before(series.ConfirmedAt) || json.Unmarshal(rec.Body, &exit) != nil || exit.SeriesDigest != series.Digest {
+		return nil, nil, ErrStateCorrupt
+	}
+	switch exit.Outcome {
+	case builderAgentExitCompleted, builderAgentExitCancelled, builderAgentExitDeadline, builderAgentExitFailed:
+	default:
+		return nil, nil, ErrStateCorrupt
+	}
+	digest, raw, err := sealBuilderAgentSeriesExit(exit)
+	if err != nil || digest != rec.Digest || !bytes.Equal(raw, rec.Body) {
+		return nil, nil, ErrStateCorrupt
+	}
+	skipped := make(map[int]bool, len(exit.Skipped))
+	last := 0
+	for _, index := range exit.Skipped {
+		if index <= last || index > len(slots) || rec.ConfirmedAt.Before(slots[index-1].At) {
+			return nil, nil, ErrStateCorrupt
+		}
+		skipped[index], last = true, index
+	}
+	return &BuilderAgentSeriesExitStatus{Outcome: exit.Outcome, At: rec.ConfirmedAt}, skipped, nil
 }
