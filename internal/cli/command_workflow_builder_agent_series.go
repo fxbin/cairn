@@ -84,3 +84,31 @@ func (command Command) workflowBuilderAgentSeries(ctx context.Context, action st
 	fmt.Fprintf(command.Stdout, "Series confirmation digest: %s\n", review.Digest)
 	return ExitOK
 }
+
+func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, args []string) int {
+	const label = "workflow builder-agent-series-status"
+	flags := command.appFlags(label, "<series-id>")
+	if !flags.parse(args, 1) || flags.configPath != "" {
+		return ExitUsage
+	}
+	view, err := command.Service.ReadBuilderAgentSeries(ctx, app.WorkflowScope{Workspace: flags.workspace, StateDir: flags.stateDir}, flags.Arg(0))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "Agent series %s (persisted evidence only)\n", view.ID)
+	for _, slot := range view.Slots {
+		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s · %s", slot.Index, slot.At.Format(time.RFC3339), slot.ExpiresAt.Format(time.RFC3339), slot.State)
+		if slot.WorkflowID != "" {
+			fmt.Fprintf(command.Stdout, " · workflow %s (%s)", slot.WorkflowID, slot.WorkflowPhase)
+		}
+		if len(slot.RunIDs) > 0 {
+			fmt.Fprintf(command.Stdout, " · runs %s", strings.Join(slot.RunIDs, ", "))
+		}
+		fmt.Fprintln(command.Stdout)
+	}
+	return ExitOK
+}

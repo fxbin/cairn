@@ -18,7 +18,7 @@ command_task_plan.go: 预览任务计划，或按任务版本和审阅摘要显�
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
 command_workflow_recurring.go: 可选显式绑定冻结草案，预览或确认已有固定配方的有限周期；不启动任务。
-command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅及运行，展示实际时隙与执行身份。
+command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读；读取不装配 Provider。
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker，不调度。
 command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
