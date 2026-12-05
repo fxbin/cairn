@@ -27,8 +27,9 @@ const builderDraftInstructions = `将用户目标整理为待审阅流程，只�
 
 // providerBuilderDrafter 把一次显式的模型文本流限制为草案候选字节。
 type providerBuilderDrafter struct {
-	provider ports.Provider
-	model    string
+	provider     ports.Provider
+	model        string
+	instructions string
 }
 
 // DraftWorkflowBuilderWithProvider 仅使用调用者提供的端口，不探测凭据或自动选用工作区模型。
@@ -42,8 +43,12 @@ func (service Service) DraftWorkflowBuilderWithProvider(ctx context.Context, sco
 
 // DraftWorkflow 仅提交规则与目标，拒绝工具调用、不完整的文本流和过长响应。
 func (drafter providerBuilderDrafter) DraftWorkflow(ctx context.Context, intent string) ([]byte, error) {
+	instructions := drafter.instructions
+	if instructions == "" {
+		instructions = builderDraftInstructions
+	}
 	request := ports.ModelRequest{Model: drafter.model, Messages: []ports.Message{
-		{Role: "system", Content: builderDraftInstructions},
+		{Role: "system", Content: instructions},
 		{Role: "user", Content: intent},
 	}}
 	return streamBuilderText(ctx, drafter.provider, request, workflow.BuilderProposalLimit)
