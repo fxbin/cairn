@@ -83,6 +83,10 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderAgentRequest,
+  BuilderAgentConfirmation,
+  BuilderAgentReview,
+  StudioBuilderAgentResult,
   BuilderModelDataConfirmation,
   BuilderModelDataReview,
   SaveBuilderModelArtifactRequest,
@@ -224,6 +228,10 @@ export const desktop = {
     call(() => DesktopAPI.ObserveStudioBuilderDataSeries(request)),
   cancelStudioBuilderDataSeries: (request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView> =>
     call(() => DesktopAPI.CancelStudioBuilderDataSeries(request)),
+  previewStudioBuilderAgent: (request: BuilderAgentRequest): Promise<BuilderAgentReview> =>
+    call(() => DesktopAPI.PreviewStudioBuilderAgent(request)),
+  startStudioBuilderAgent: (request: BuilderAgentConfirmation): Promise<StudioBuilderAgentResult> =>
+    call(() => DesktopAPI.StartStudioBuilderAgent(request)),
   previewStudioBuilderModelData: (request: BuilderDataRunRequest): Promise<BuilderModelDataReview> =>
     call(() => DesktopAPI.PreviewStudioBuilderModelData(request)),
   previewStudioStructuredBuilderModelData: (request: BuilderDataRunRequest): Promise<BuilderModelDataReview> =>
