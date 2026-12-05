@@ -137,8 +137,8 @@ workflow_builder_artifact_model_input.go: 显式制品模型两段数据流，�
 workflow_builder_artifact_input.go: 显式将同工作区核验制品用于单个本地根输入，独立审阅后同步处理。
 workflow_builder_model_artifact.go: 明确保存与核验节点产出摘要匹配的制品（可保留固定报告格式）；读取保持来源锚点，不重新请求模型。
 workflow_builder_model_attempt.go: 显式可选的唯一模型尝试与结果摘要，冷读未确认，不重发或保存正文。
-workflow_builder_agent_series.go: 独立审阅有限前台时隙，领取后复用 Worker 启动并返回已有 Run 身份。
-workflow_builder_agent_series_status.go: 冷读周期确认、领取、工作流授权和已核验 Run，不执行或推定前台状态。
+workflow_builder_agent_series.go: 独立审阅有限前台时隙，领取后复用 Worker，独立留存受控退出及明确略过时隙。
+workflow_builder_agent_series_status.go: 冷读周期确认、已记录退出、领取、工作流授权和已核验 Run，不执行或推定进程存活。
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；可显式回填既有终态回执，不推进下游。
 workflow_builder_agent_draft.go: 命名准入模型仅生成适合受限 Agent 的候选，不执行、不发送上下文。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。

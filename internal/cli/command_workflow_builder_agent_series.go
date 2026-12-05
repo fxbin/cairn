@@ -100,6 +100,11 @@ func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, arg
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "Agent series %s (persisted evidence only)\n", view.ID)
+	if view.Exit == nil {
+		fmt.Fprintln(command.Stdout, "Foreground exit: not recorded")
+	} else {
+		fmt.Fprintf(command.Stdout, "Foreground exit: %s at %s\n", view.Exit.Outcome, view.Exit.At.Format(time.RFC3339))
+	}
 	for _, slot := range view.Slots {
 		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s · %s", slot.Index, slot.At.Format(time.RFC3339), slot.ExpiresAt.Format(time.RFC3339), slot.State)
 		if slot.WorkflowID != "" {
