@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/domain"
 )
 
 func (command Command) workflowBuilderAgent(ctx context.Context, action string, args []string) int {
@@ -51,4 +52,25 @@ func (command Command) workflowBuilderAgent(ctx context.Context, action string, 
 	}
 	fmt.Fprintf(command.Stdout, "Confirmation digest: %s\n", review.Digest)
 	return ExitOK
+}
+
+// workflowBuilderAgentSettle 仅回填指定 Worker 的现成终态，不恢复执行。
+func (command Command) workflowBuilderAgentSettle(ctx context.Context, args []string) int {
+	const label = "workflow builder-agent-settle"
+	flags := command.appFlags(label, "<workflow-id> --seq <n> --run <id>")
+	sequence := flags.Uint64("seq", 0, "observed workflow sequence")
+	run := flags.String("run", "", "verified terminal Worker run ID")
+	if !flags.parse(args, 1) {
+		return ExitUsage
+	}
+	if *sequence == 0 || *run == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	outcome, err := command.Service.SettleBuilderAgent(ctx, scope, app.WorkflowID(flags.Arg(0)), *sequence, domain.RunID(*run))
+	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
 }

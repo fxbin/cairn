@@ -16,6 +16,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
+	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 )
 
@@ -176,6 +177,41 @@ func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScop
 		outcome.View = view
 	}
 	return outcome, err
+}
+
+// SettleBuilderAgent 收拢已终态且仍待回填的 Worker 回执，不推进依赖节点或人工门。
+func (service Service) SettleBuilderAgent(ctx context.Context, scope WorkflowScope, id workflow.ID, sequence uint64, runID domain.RunID) (WorkflowOutcome, error) {
+	if sequence == 0 || runID == "" {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	execution, snapshot, release, err := service.openWorkflowMutation(ctx, scope, id, nil)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	defer release()
+	if snapshot.LastSeq != sequence || snapshot.AuthorizationSource != builderAgentAuthorization ||
+		!isBuilderAgentDefinition(execution.definition.ID) || snapshot.ResumeIndex < 0 {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	index := snapshot.ResumeIndex
+	step, node := snapshot.Steps[index], execution.definition.Nodes[index]
+	if node.Kind != workflow.StepKindExecute || (step.State != workflow.StepRunning && step.State != workflow.StepUncertain) {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	attempts := snapshot.Attempts[node.ID]
+	if len(attempts) != 1 || attempts[0].RunID != runID {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	attempt := attempts[0]
+	run, events, err := execution.loadVersionedStepRun(ctx, builderAgentAttemptSession(snapshot, node.ID, node.Kind), attempt)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	if !run.Terminal() {
+		return WorkflowOutcome{}, fmt.Errorf("%w: Agent run %s has no terminal receipt", ErrActiveRun, runID)
+	}
+	err = execution.settleVersionedAttempt(ctx, id, node, attempt, run, events, nil)
+	return execution.versionedWorkflowOutcome(ctx, id, "terminal receipt only; no downstream step dispatched", err)
 }
 
 // builderAgentWorkflowID 让时隙领取可以预先绑定到同一工作流事实链。
