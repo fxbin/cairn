@@ -42,6 +42,7 @@ latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与�
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。
+memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
 memory_consolidate.go: MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
 memory_consolidate_test.go: 回归 MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
 memory_evolution.go: EvolutionCandidate 冻结评测引用与候选状态。试运行不改变生产默认。

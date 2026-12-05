@@ -11,6 +11,7 @@ command_memory.go: memory 系列子命令。
 command_memory_candidate.go: memory candidate 生命周期子命令。
 command_memory_promotion.go: 晋升、沙箱激活与遥测。
 command_memory_store.go: 记忆捕获、检索与派生检查。
+command_workflow_memory.go: 已人工验收的 Agent 工作流单节点记忆来源预览及显式捕获。
 command_resume_run.go: resume / run 子命令与参数规范化。
 command_app_scope.go: 集中持久任务和工作流的作用域参数。
 command_task.go: 持久任务分页、分配与自主推进。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
