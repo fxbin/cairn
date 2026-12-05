@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 func (command Command) workflowMemory(ctx context.Context, action string, args []string) int {
@@ -34,7 +33,7 @@ func (command Command) workflowMemory(ctx context.Context, action string, args [
 		return ExitUsage
 	}
 	scope := app.WorkflowScope{Workspace: flags.workspace, StateDir: flags.stateDir}
-	id := workflow.ID(flags.Arg(0))
+	id := app.WorkflowID(flags.Arg(0))
 	if capture {
 		result, err := command.Service.CaptureWorkflowMemory(ctx, scope, id, *step, *ttl, digest)
 		if err != nil {
