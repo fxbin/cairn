@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -86,7 +87,7 @@ func builderAgentSeriesSeal(spec workflow.RecurringScheduleSpec) (string, []byte
 }
 
 // RunBuilderAgentSeries 在前台按精确窗口领取；取消、错误或待对账不自动补发。
-func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func() (WorkflowScope, error), opts BuilderAgentSeriesOptions, expected string) (BuilderAgentSeriesResult, error) {
+func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func() (WorkflowScope, error), opts BuilderAgentSeriesOptions, expected string) (result BuilderAgentSeriesResult, runErr error) {
 	if loadScope == nil || expected == "" {
 		return BuilderAgentSeriesResult{}, workflow.ErrConflict
 	}
@@ -111,10 +112,24 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 		return BuilderAgentSeriesResult{}, err
 	}
 	defer store.Close()
-	if err := store.InsertOnce(ctx, "agent-series:"+opts.ID, workflowsqlite.ScheduleContinuationRecord{Body: raw, Digest: digest, ConfirmedAt: time.Now().UTC()}); err != nil {
+	started := time.Now().UTC()
+	if err := store.InsertOnce(ctx, "agent-series:"+opts.ID, workflowsqlite.ScheduleContinuationRecord{Body: raw, Digest: digest, ConfirmedAt: started}); err != nil {
 		return BuilderAgentSeriesResult{}, err
 	}
-	result := BuilderAgentSeriesResult{Digest: digest, Items: []BuilderAgentSeriesItem{}}
+	defer func() {
+		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowCommitTimeout)
+		defer cancel()
+		at := time.Now().UTC()
+		if at.Before(started) {
+			runErr = errors.Join(runErr, fmt.Errorf("%w: Agent series exit precedes confirmation", ErrStateCorrupt))
+			return
+		}
+		exit := builderAgentSeriesExit{SeriesDigest: digest, Outcome: builderAgentExitOutcome(runErr), Skipped: result.Skipped}
+		if err := insertBuilderAgentSeriesExit(finish, store, opts.ID, exit, at); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("record Agent series exit: %w", err))
+		}
+	}()
+	result = BuilderAgentSeriesResult{Digest: digest, Items: []BuilderAgentSeriesItem{}}
 	for _, slot := range preview.Slots {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -199,4 +214,27 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 		}
 	}
 	return result, nil
+}
+
+// builderAgentExitOutcome 固化前台调用的退出原因；不是 Workflow 人审结果。
+func builderAgentExitOutcome(err error) string {
+	switch {
+	case err == nil:
+		return builderAgentExitCompleted
+	case errors.Is(err, context.DeadlineExceeded):
+		return builderAgentExitDeadline
+	case errors.Is(err, context.Canceled):
+		return builderAgentExitCancelled
+	default:
+		return builderAgentExitFailed
+	}
+}
+
+// insertBuilderAgentSeriesExit 追加唯一回执；不读取、改写或授权领取事实。
+func insertBuilderAgentSeriesExit(ctx context.Context, store *workflowsqlite.ScheduleContinuationStore, id string, exit builderAgentSeriesExit, at time.Time) error {
+	digest, raw, err := sealBuilderAgentSeriesExit(exit)
+	if err != nil {
+		return err
+	}
+	return store.InsertOnce(ctx, "agent-series-exit:"+id, workflowsqlite.ScheduleContinuationRecord{Body: raw, Digest: digest, ConfirmedAt: at})
 }
