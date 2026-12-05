@@ -151,8 +151,7 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 		}
 		// 手动与周期共用 Worker 创建协议，但时隙有独立、可重复推导的启动身份。
 		sel := seriesAgentSelection(opts)
-		key := sha256.Sum256([]byte(slot.ClaimKey))
-		sel.LaunchID = fmt.Sprintf("agent-slot-%x", key[:16])
+		sel.LaunchID = builderAgentSlotLaunchID(slot)
 		review, err := service.PreviewBuilderAgent(ctx, current, sel)
 		if err != nil {
 			return result, err
@@ -163,11 +162,7 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 			continue
 		}
 		reservedID := builderAgentWorkflowID(hash, sel.LaunchID)
-		claim, err := json.Marshal(struct {
-			SeriesDigest string                         `json:"series_digest"`
-			WorkflowID   workflow.ID                    `json:"workflow_id"`
-			Slot         workflow.RecurringScheduleSlot `json:"slot"`
-		}{digest, reservedID, slot})
+		claim, err := json.Marshal(builderAgentSlotClaim{digest, reservedID, slot})
 		if err != nil {
 			return result, err
 		}
