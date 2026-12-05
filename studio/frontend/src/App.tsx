@@ -5045,7 +5045,16 @@ export default function App() {
               ) : (
                 <p>请先选择工作区。</p>
               )}
-              {workspace && <WorkflowBuilderReview key={workspace} workspace={workspace} />}
+              {workspace && <WorkflowBuilderReview key={workspace} workspace={workspace}
+                onOutcome={() => {
+                  const generation = generationRef.current;
+                  void Promise.all([refreshRuns(workspace, generation), refreshWorkflowInstances(workspace, generation)]).catch(() => {});
+                }}
+                onOpenRun={(id) => {
+                  followWorkflowId.current = null;
+                  selectRun(id);
+                  setPage("home");
+                }} />}
               {workspace && <BuilderDataSeriesStatus key={"data-series:" + workspace} workspace={workspace} />}
               {workspace && <BuilderModelAttemptStatus key={"model-attempt:" + workspace} workspace={workspace} />}
               {workspace && <ScheduleCatalog key={workspace} workspace={workspace} onOpenRun={selectRun} />}

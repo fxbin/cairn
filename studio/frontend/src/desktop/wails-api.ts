@@ -81,6 +81,10 @@ import type {
   BuilderDataSeriesRunPreview,
   BuilderDataSeriesControlRequest,
   BuilderDataSeriesControlView,
+  BuilderAgentRequest,
+  BuilderAgentConfirmation,
+  BuilderAgentReview,
+  StudioBuilderAgentResult,
   BuilderModelDataConfirmation,
   BuilderModelDataReview,
   SaveBuilderModelArtifactRequest,
@@ -213,6 +217,8 @@ interface DesktopBindings {
   StartStudioBuilderDataSeries(request: BuilderDataSeriesRunConfirmation): Promise<BuilderDataSeriesControlView>;
   ObserveStudioBuilderDataSeries(request: BuilderDataSeriesRequest): Promise<BuilderDataSeriesControlView>;
   CancelStudioBuilderDataSeries(request: BuilderDataSeriesControlRequest): Promise<BuilderDataSeriesControlView>;
+  PreviewStudioBuilderAgent(request: BuilderAgentRequest): Promise<BuilderAgentReview>;
+  StartStudioBuilderAgent(request: BuilderAgentConfirmation): Promise<StudioBuilderAgentResult>;
   PreviewStudioBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;
   PreviewStudioStructuredBuilderModelData(request: BuilderDataRunRequest): Promise<BuilderModelDataReview>;
   RunStudioStructuredBuilderModelData(request: BuilderModelDataConfirmation): Promise<BuilderModelDataExecution>;

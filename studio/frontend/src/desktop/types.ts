@@ -824,6 +824,37 @@ export interface BuilderDataSeriesControlView {
   state: string;
 }
 
+export interface BuilderAgentRequest extends BuilderReviewLookup {
+  launch_id: string;
+}
+
+export interface BuilderAgentConfirmation extends BuilderAgentRequest {
+  confirmed_digest: string;
+}
+
+export interface BuilderAgentReview {
+  selection: { draft_id: string; revision: number; launch_id: string; preset: string };
+  workspace: string;
+  draft_digest: string;
+  destination: string;
+  model: string;
+  data_scope: string;
+  nodes: { id: string; kind: string; prompt?: string; inputs?: string[] }[];
+  digest: string;
+}
+
+export interface StudioBuilderAgentResult {
+  outcome: {
+    view: {
+      workflow_id: string;
+      finish_state?: string;
+      phase?: string;
+      steps: { id: string; state: string; run_id?: string }[];
+    };
+  };
+  interrupted: boolean;
+}
+
 export interface BuilderModelDataConfirmation extends BuilderDataRunRequest {
   confirmed_digest: string;
 }
