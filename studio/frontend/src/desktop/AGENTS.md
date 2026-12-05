@@ -9,7 +9,7 @@ chatBlocks.ts: 将 Journal 回执投影到对话块。
 client.ts: 封装宿主绑定和错误传输。Task、Workflow 与旁路直接调用 App 门面。
 events.ts: 订阅真实运行事件通道。
 timeline.ts: 展示持久运行事件。任务时间线复用运行事件词表。
-types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排期、模拟与明确确认的文本运算；定义宿主传输、Task 目录、时间线分页、Workflow 验收报告和旁路回执。
+types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排期、模拟、明确确认的文本运算及单次 Agent 启动回执；定义宿主传输、Task 目录、时间线分页、Workflow 验收报告和旁路回执。
 wails-api.ts: 绑定生成方法，并保护原生与 HTTP 传输入口。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

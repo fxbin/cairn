@@ -24,6 +24,7 @@ type Service struct {
 	workflowDraftSource      *WorkflowDraftSource
 	namedWorkflowDraftSource string
 	namedBuilderDataSource   string
+	namedBuilderAgentSource  string
 }
 
 // NewService 创建前端门面。

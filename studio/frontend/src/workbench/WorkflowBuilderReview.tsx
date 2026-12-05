@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 当前工作区、显式目标与候选、草案修订及手填时间。
  * [OUTPUT]: 候选依赖、确认后冻结的版本和只读时间窗口。
- * [POS]: 不请求模型，不注册排期，不发起运行。
+ * [POS]: 预览本身不执行；Agent 启动必须经单独审阅。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useState } from "react";
 import { desktop } from "../desktop/client";
 import type { BuilderCandidateView, BuilderReviewView, BuilderSourceReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
+import WorkflowBuilderAgent from "./WorkflowBuilderAgent";
 import WorkflowBuilderDataRun from "./WorkflowBuilderDataRun";
 import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
 
@@ -23,7 +24,7 @@ const sampleProposal = JSON.stringify({
 }, null, 2);
 
 /** 从明确候选进入审核和单独保存，再预览手填时隙。 */
-export default function WorkflowBuilderReview({ workspace }: { workspace: string }) {
+export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome }: { workspace: string; onOpenRun?: (id: string) => void; onOutcome?: () => void }) {
   const [draftId, setDraftId] = useState("");
   const [revision, setRevision] = useState("0");
   const [intent, setIntent] = useState("");
@@ -170,7 +171,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
   return (
     <details className="wb-wf-history-record">
       <summary>流程草案与排期预览</summary>
-      <p>复核你提供的候选，或查看已保存的固定版本。生成、保存需要各自确认。这里不会注册排期或启动任务。</p>
+      <p>复核候选或查看已保存的固定版本。生成、保存和启动分别确认，时间预览不注册排期。</p>
       <fieldset disabled={busy}>
         <label>草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); clearDraft(); }} /></label>
         <label>基准版本（新草案填 0） <input type="number" min="0" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>
@@ -216,6 +217,7 @@ export default function WorkflowBuilderReview({ workspace }: { workspace: string
         {draft && (
           <>
             <p>冻结草案 ID：{draft.id}，版本 {draft.revision}。要绑定已审阅配方，请在任务中心的「有限周期自动化」中选择此草案。</p>
+            <WorkflowBuilderAgent key={JSON.stringify([workspace, draft.id, draft.revision, draft.review.digest])} workspace={workspace} draft={draft} onOpenRun={onOpenRun} onOutcome={onOutcome} />
             <WorkflowBuilderDataRun key={JSON.stringify([workspace, draft.id, draft.revision, draft.review.digest])} workspace={workspace} draft={draft} />
             <label>首次时间（本地） <input type="datetime-local" value={first} onChange={(event) => { setFirst(event.target.value); clearTiming(); }} /></label>
             <label>间隔（分钟） <input type="number" min="1" max="1440" value={interval} onChange={(event) => { setInterval(event.target.value); clearTiming(); }} /></label>

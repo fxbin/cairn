@@ -21,6 +21,7 @@ api_builder_artifact_input.go: 将明确可核验制品绑定为一个本地根�
 api_builder_model_artifact.go: 明确保存和冷读已核验的模型产出制品，不调用模型。
 api_builder_model_attempt.go: 显式记录或冷读最小模型尝试，查询不依赖模型连接。
 api_builder_model_data.go: 原生独立命名预设，先明确预览接收方和两条文本消息，再同步运行。
+api_builder_agent.go: 独立原生预设下复核并显式启动一次 Agent 工作流，返回持久事实。
 api_builder_data_run.go: 为冻结版本接入实际文本运算与可选摘要回执，不启动 Agent 或排期。
 api_builder_data_series_run.go: 明确确认有界时隙，接入桌面同进程取消和观察，不补跑。
 api_builder_data_series.go: 冷读当前工作区明确数据周期的结果，裁剪领取键与配置。
