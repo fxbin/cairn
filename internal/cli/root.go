@@ -596,7 +596,8 @@ Usage:
   cairn workflow builder-agent-status <launch-id> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
-  cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]
+    --from-agent-candidate reads the unchanged generated JSON line; confirm its review.digest separately.
   cairn workflow builder-get <draft-id> [--revision <n>] [scope flags] [--json]
   cairn workflow builder-schedule-preview <draft-id> --revision <n> --draft-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [scope flags] [--json]
   cairn workflow builder-schedule-simulate <draft-id> [same preview flags] --preview-digest <sha256:...> --observe-at <RFC3339> [scope flags] [--json]
