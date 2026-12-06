@@ -143,9 +143,8 @@ func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScop
 	if confirmed == "" || confirmed != review.Digest {
 		return WorkflowOutcome{}, workflow.ErrConflict
 	}
-	runKey := sha256.Sum256([]byte(hash + ":" + selection.LaunchID))
 	def, err := checkedWorkflowDraft(hash, WorkflowDefinitionDraft{
-		ID:   WorkflowDefinitionID(fmt.Sprintf("%s%x", builderAgentDefinitionPrefix, runKey[:16])),
+		ID:   builderAgentDefinitionID(hash, selection.LaunchID),
 		Name: "Builder Agent", Nodes: review.Nodes,
 	})
 	if err != nil {
@@ -177,6 +176,40 @@ func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScop
 		outcome.View = view
 	}
 	return outcome, err
+}
+
+// ReadBuilderAgentLaunch 通过原启动标识定位已持久化的工作流，不恢复执行或读取当前模型配置。
+func (service Service) ReadBuilderAgentLaunch(ctx context.Context, input WorkflowScope, launchID string) (WorkflowStatusView, error) {
+	if err := ctx.Err(); err != nil {
+		return WorkflowStatusView{}, err
+	}
+	if !workflow.DefinitionID(launchID).Valid() {
+		return WorkflowStatusView{}, workflow.ErrConflict
+	}
+	scope, hash, err := input.resolve()
+	if err != nil {
+		return WorkflowStatusView{}, err
+	}
+	if err := requireStateOutsideWorkspace(scope.Workspace, scope.StateDir, "builder Agent state must be outside the workspace"); err != nil {
+		return WorkflowStatusView{}, err
+	}
+	id := builderAgentWorkflowID(hash, launchID)
+	view, err := service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, id)
+	if err != nil {
+		return WorkflowStatusView{}, err
+	}
+	if view.WorkflowID != string(id) || view.WorkspaceHash != hash || view.TaskID != "" ||
+		view.Authorization != builderAgentAuthorization || view.Definition == nil ||
+		view.Definition.ID != builderAgentDefinitionID(hash, launchID) {
+		return WorkflowStatusView{}, ErrStateCorrupt
+	}
+	return view, nil
+}
+
+// builderAgentDefinitionID 复用既有启动标识对应的冻结定义身份。
+func builderAgentDefinitionID(hash, launchID string) WorkflowDefinitionID {
+	key := sha256.Sum256([]byte(hash + ":" + launchID))
+	return WorkflowDefinitionID(fmt.Sprintf("%s%x", builderAgentDefinitionPrefix, key[:16]))
 }
 
 // SettleBuilderAgent 收拢已终态且仍待回填的 Worker 回执，不推进依赖节点或人工门。
