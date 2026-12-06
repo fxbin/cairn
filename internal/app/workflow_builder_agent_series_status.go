@@ -181,7 +181,9 @@ func (service Service) readBuilderAgentSlot(ctx context.Context, scope WorkflowS
 	if err != nil {
 		return view, err
 	}
-	if wf.WorkflowID != string(expected) || wf.WorkspaceHash != spec.WorkspaceHash || wf.Authorization != builderAgentAuthorization ||
+	// 历史周期需要领取回执证明归属；新周期还必须由周期入口标记，不能把手动实例当作已派发。
+	if wf.WorkflowID != string(expected) || wf.WorkspaceHash != spec.WorkspaceHash ||
+		(wf.Authorization != builderAgentSeriesAuthorization && wf.Authorization != builderAgentLegacyAuthorization) ||
 		wf.ConfigFingerprint != spec.ConfigFingerprint || wf.CreatedAt.Before(claim.ConfirmedAt) {
 		return view, ErrStateCorrupt
 	}

@@ -49,7 +49,7 @@ func (service Service) PreviewWorkflowMemoryCapture(ctx context.Context, input W
 	if err != nil {
 		return WorkflowMemoryCaptureReview{}, err
 	}
-	if v.Authorization != builderAgentAuthorization || !v.Finished || v.FinishState != workflow.RunStateCompleted || v.Sequence == 0 || len(v.Steps) < 2 {
+	if !isBuilderAgentAuthorization(v.Authorization) || !v.Finished || v.FinishState != workflow.RunStateCompleted || v.Sequence == 0 || len(v.Steps) < 2 {
 		return WorkflowMemoryCaptureReview{}, fmt.Errorf("%w: human-accepted Agent workflow required", workflow.ErrConflict)
 	}
 	gate := v.Steps[len(v.Steps)-1]

@@ -149,5 +149,5 @@ func createReviewedTaskWorkflowInstance(ctx context.Context, scope TaskScope, cu
 	if err := validateReviewedTaskExecutionDefinition(current, definition); err != nil {
 		return WorkflowStatusView{}, err
 	}
-	return appendAuthorizedWorkflowInstance(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID))
+	return appendAuthorizedWorkflowInstance(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID), "")
 }
