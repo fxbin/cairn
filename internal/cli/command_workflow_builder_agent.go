@@ -1,5 +1,5 @@
 // [INPUT]: 明确选中的草案版本、预设和单次启动标识。
-// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤。
+// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤及单步续跑。
 // [POS]: 启动须提交独立的精确确认；不产生定时任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -109,4 +109,43 @@ func (command Command) workflowBuilderAgentSettle(ctx context.Context, args []st
 	}
 	outcome, err := command.Service.SettleBuilderAgent(ctx, scope, app.WorkflowID(flags.Arg(0)), *sequence, domain.RunID(*run))
 	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
+}
+
+// workflowBuilderAgentStep 审阅或确认单个未派发 Worker；摘要不允许用于其他步骤。
+func (command Command) workflowBuilderAgentStep(ctx context.Context, action string, args []string) int {
+	label := "workflow " + action
+	flags := command.appFlags(label, "<workflow-id> [--confirm-digest <sha256:...>]")
+	confirm := flags.String("confirm-digest", "", "exact single-step Agent review digest")
+	run := action == "builder-agent-step-run"
+	if !flags.parse(args, 1) {
+		return ExitUsage
+	}
+	if run != (*confirm != "") {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	id := app.WorkflowID(flags.Arg(0))
+	if run {
+		outcome, err := command.Service.RunBuilderAgentStep(ctx, scope, id, *confirm)
+		return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
+	}
+	review, err := command.Service.PreviewBuilderAgentStep(ctx, scope, id)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, review)
+	}
+	fmt.Fprintf(command.Stdout, "Workflow: %s (sequence %d)\nWorkspace: %s\nProvider: %s (%s)\n%s\n%s: %s\n",
+		review.WorkflowID, review.Sequence, review.Workspace, review.Model, review.Destination, review.DataScope, review.StepID, review.Goal)
+	for _, input := range review.Dependencies {
+		fmt.Fprintf(command.Stdout, "Input: %s (attempt %d) %s\n", input.StepID, input.Attempt, input.Output.Ref)
+	}
+	fmt.Fprintf(command.Stdout, "Confirmation digest: %s\n", review.Digest)
+	return ExitOK
 }
