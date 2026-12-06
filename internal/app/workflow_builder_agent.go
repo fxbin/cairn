@@ -198,12 +198,77 @@ func (service Service) ReadBuilderAgentLaunch(ctx context.Context, input Workflo
 	if err != nil {
 		return WorkflowStatusView{}, err
 	}
-	if view.WorkflowID != string(id) || view.WorkspaceHash != hash || view.TaskID != "" ||
-		view.Authorization != builderAgentAuthorization || view.Definition == nil ||
-		view.Definition.ID != builderAgentDefinitionID(hash, launchID) {
+	if !matchesBuilderAgentLaunch(view, hash, launchID) {
 		return WorkflowStatusView{}, ErrStateCorrupt
 	}
 	return view, nil
+}
+
+// matchesBuilderAgentLaunch 要求作用域、自然启动身份与冻结授权来源一致。
+func matchesBuilderAgentLaunch(view WorkflowStatusView, hash, launchID string) bool {
+	return view.WorkflowID == string(builderAgentWorkflowID(hash, launchID)) && view.WorkspaceHash == hash &&
+		view.TaskID == "" && view.Authorization == builderAgentAuthorization && view.Definition != nil &&
+		view.Definition.ID == builderAgentDefinitionID(hash, launchID)
+}
+
+// CancelPendingBuilderAgentLaunch 按已观察的链头终结未派发 Worker 的步骤，不装配当前配置或恢复 Run。
+func (service Service) CancelPendingBuilderAgentLaunch(ctx context.Context, input WorkflowScope, launchID string, sequence uint64, reason string) (WorkflowOutcome, error) {
+	if err := ctx.Err(); err != nil {
+		return WorkflowOutcome{}, err
+	}
+	if sequence == 0 || !workflow.DefinitionID(launchID).Valid() {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	reason, err := validWorkflowReason(reason)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	scope, hash, err := (WorkflowScope{Workspace: input.Workspace, StateDir: input.StateDir}).resolve()
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	if err := requireStateOutsideWorkspace(scope.Workspace, scope.StateDir, "builder Agent state must be outside the workspace"); err != nil {
+		return WorkflowOutcome{}, err
+	}
+	id := builderAgentWorkflowID(hash, launchID)
+	store, err := openWorkflowStoreExisting(scope.StateDir, hash)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	defer store.Close()
+	lease, err := lockWorkflowInstance(scope.StateDir, hash, id)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	defer lease.Release()
+	execution := workflowExecution{service: service, store: store, stateDir: scope.StateDir, workspaceHash: hash}
+	snapshot, err := execution.reload(ctx, id)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	if !matchesBuilderAgentLaunch(workflowViewFromSnapshot(snapshot), hash, launchID) {
+		return WorkflowOutcome{}, ErrStateCorrupt
+	}
+	index := snapshot.ResumeIndex
+	if snapshot.LastSeq != sequence || snapshot.Finished || index < 0 {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	step := snapshot.Steps[index]
+	if step.State != workflow.StepPending || snapshot.Specs[index].Kind != workflow.StepKindExecute || len(snapshot.Attempts[step.ID]) != 0 {
+		return WorkflowOutcome{}, workflow.ErrConflict
+	}
+	definition, err := verificationBoundDefinition(scope.StateDir, hash, snapshot)
+	if err != nil {
+		return WorkflowOutcome{}, err
+	}
+	execution.definition = &definition
+	if _, err := execution.workflowStatusView(ctx, snapshot); err != nil {
+		return WorkflowOutcome{}, err
+	}
+	_, err = execution.appendDraftAt(ctx, id, sequence, workflow.EventRunFinished, workflow.RunFinishedPayload{
+		State: workflow.RunStateCancelled, ResumeIndex: index, Reason: reason,
+	})
+	return execution.versionedWorkflowOutcome(ctx, id, "pending Agent dispatch cancelled; no new Run started", err)
 }
 
 // builderAgentDefinitionID 复用既有启动标识对应的冻结定义身份。

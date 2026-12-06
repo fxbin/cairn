@@ -1,5 +1,5 @@
 // [INPUT]: 明确选中的草案版本、预设和单次启动标识。
-// [OUTPUT]: 审阅有限数据范围，或启动现有 Worker 并等待人工验收。
+// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤。
 // [POS]: 启动须提交独立的精确确认；不产生定时任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -73,6 +73,21 @@ func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []st
 	}
 	command.printWorkflowView(view)
 	return ExitOK
+}
+
+// workflowBuilderAgentCancelPending 按原启动标识明确取消未派发步骤，不读当前配置。
+func (command Command) workflowBuilderAgentCancelPending(ctx context.Context, args []string) int {
+	const label = "workflow builder-agent-cancel-pending"
+	flags := command.appFlags(label, "<launch-id> --seq <n> --reason <text>")
+	sequence := flags.Uint64("seq", 0, "observed workflow sequence")
+	reason := flags.String("reason", "", "why pending dispatch is being cancelled")
+	if !flags.parse(args, 1) || flags.configPath != "" || *sequence == 0 || *reason == "" {
+		return ExitUsage
+	}
+	outcome, err := command.Service.CancelPendingBuilderAgentLaunch(ctx, app.WorkflowScope{
+		Workspace: flags.workspace, StateDir: flags.stateDir,
+	}, flags.Arg(0), *sequence, *reason)
+	return command.reportWorkflowOutcome(label, outcome, err, flags.jsonOutput)
 }
 
 // workflowBuilderAgentSettle 仅回填指定 Worker 的现成终态，不恢复执行。
