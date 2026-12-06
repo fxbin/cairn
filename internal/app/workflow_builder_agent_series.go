@@ -186,7 +186,7 @@ func (service Service) RunBuilderAgentSeries(ctx context.Context, loadScope func
 			return result, err
 		}
 		slotCtx, cancel := context.WithDeadline(ctx, slot.ExpiresAt)
-		out, runErr := service.StartBuilderAgent(slotCtx, current, sel, review.Digest, nil)
+		out, runErr := service.startBuilderAgent(slotCtx, current, sel, review.Digest, nil, builderAgentSeriesAuthorization)
 		cancel()
 		item := BuilderAgentSeriesItem{Index: slot.Index, ClaimKey: slot.ClaimKey, WorkflowID: out.View.WorkflowID}
 		last := len(out.View.Steps) - 1

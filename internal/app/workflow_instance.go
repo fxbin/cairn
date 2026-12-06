@@ -66,11 +66,18 @@ func createWorkflowInstanceAt(ctx context.Context, scope WorkflowScope, hash str
 		taskID != "" && ref.ID != taskWorkflowDefinitionID(TaskID(taskID)) {
 		return WorkflowStatusView{}, errors.New("task workflow definitions require their owning task")
 	}
-	return appendAuthorizedWorkflowInstance(ctx, scope, hash, definition, ref, id, taskID)
+	return appendAuthorizedWorkflowInstance(ctx, scope, hash, definition, ref, id, taskID, "")
 }
 
 // appendAuthorizedWorkflowInstance 写入调用方已核对的冻结归属，不能从通用草稿直接访问。
-func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID string) (WorkflowStatusView, error) {
+func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID, builderAuthorization string) (WorkflowStatusView, error) {
+	if isBuilderAgentDefinition(ref.ID) {
+		if taskID != "" || (builderAuthorization != builderAgentManualAuthorization && builderAuthorization != builderAgentSeriesAuthorization) {
+			return WorkflowStatusView{}, workflow.ErrConflict
+		}
+	} else if builderAuthorization != "" {
+		return WorkflowStatusView{}, workflow.ErrConflict
+	}
 	store, err := workflowsqlite.Open(workflowDBPath(scope.StateDir, hash))
 	if err != nil {
 		return WorkflowStatusView{}, err
@@ -79,8 +86,8 @@ func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, 
 	authorization := workflowDefinitionAuthorization
 	if taskID != "" {
 		authorization = workflow.TaskWorkflowAuthorization
-	} else if isBuilderAgentDefinition(ref.ID) {
-		authorization = builderAgentAuthorization
+	} else if builderAuthorization != "" {
+		authorization = builderAuthorization
 	}
 	fingerprint := scope.Config.Fingerprint()
 	specs := workflowStepSpecs(definition)

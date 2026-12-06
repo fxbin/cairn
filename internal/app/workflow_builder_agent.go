@@ -21,12 +21,24 @@ import (
 )
 
 const (
-	builderAgentDefinitionPrefix = "builder-agent-"
-	builderAgentAuthorization    = "user:builder-agent-start"
+	builderAgentDefinitionPrefix    = "builder-agent-"
+	builderAgentLegacyAuthorization = "user:builder-agent-start"
+	builderAgentManualAuthorization = "user:builder-agent-manual-start"
+	builderAgentSeriesAuthorization = "user:builder-agent-series-slot"
 )
 
 func isBuilderAgentDefinition(id WorkflowDefinitionID) bool {
 	return strings.HasPrefix(string(id), builderAgentDefinitionPrefix)
+}
+
+// isBuilderAgentAuthorization 兼容历史读取，但旧标记不能证明是单次还是周期启动。
+func isBuilderAgentAuthorization(source string) bool {
+	switch source {
+	case builderAgentLegacyAuthorization, builderAgentManualAuthorization, builderAgentSeriesAuthorization:
+		return true
+	default:
+		return false
+	}
 }
 
 // BuilderAgentSelection 绑定单次显式启动意图；同一工作区不得重复使用 LaunchID。
@@ -136,6 +148,11 @@ func builderAgentAttemptSession(snapshot *workflow.Snapshot, stepID, kind string
 
 // StartBuilderAgent 先核对精确确认，再用唯一工作流创建事件预占启动，不重试相同标识。
 func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScope, selection BuilderAgentSelection, confirmed string, sink EventSink) (WorkflowOutcome, error) {
+	return service.startBuilderAgent(ctx, scope, selection, confirmed, sink, builderAgentManualAuthorization)
+}
+
+// startBuilderAgent 将实际启动入口的来源与冻结实例一并写入，不从 LaunchID 推断。
+func (service Service) startBuilderAgent(ctx context.Context, scope WorkflowScope, selection BuilderAgentSelection, confirmed string, sink EventSink, authorization string) (WorkflowOutcome, error) {
 	review, scope, hash, err := service.prepareBuilderAgent(ctx, scope, selection)
 	if err != nil {
 		return WorkflowOutcome{}, err
@@ -165,7 +182,7 @@ func (service Service) StartBuilderAgent(ctx context.Context, scope WorkflowScop
 	ref.TruncatedPreview = ""
 	anchor := WorkflowDefinitionRef{ID: def.ID, Revision: def.Revision, Artifact: ref}
 	id := builderAgentWorkflowID(hash, selection.LaunchID)
-	view, err := appendAuthorizedWorkflowInstance(ctx, scope, hash, def, anchor, id, "")
+	view, err := appendAuthorizedWorkflowInstance(ctx, scope, hash, def, anchor, id, "", authorization)
 	if err != nil {
 		return WorkflowOutcome{}, fmt.Errorf("create builder Agent workflow %s: %w", id, err)
 	}
@@ -207,7 +224,7 @@ func (service Service) ReadBuilderAgentLaunch(ctx context.Context, input Workflo
 // matchesBuilderAgentLaunch 要求作用域、自然启动身份与冻结授权来源一致。
 func matchesBuilderAgentLaunch(view WorkflowStatusView, hash, launchID string) bool {
 	return view.WorkflowID == string(builderAgentWorkflowID(hash, launchID)) && view.WorkspaceHash == hash &&
-		view.TaskID == "" && view.Authorization == builderAgentAuthorization && view.Definition != nil &&
+		view.TaskID == "" && isBuilderAgentAuthorization(view.Authorization) && view.Definition != nil &&
 		view.Definition.ID == builderAgentDefinitionID(hash, launchID)
 }
 
@@ -287,7 +304,7 @@ func (service Service) SettleBuilderAgent(ctx context.Context, scope WorkflowSco
 		return WorkflowOutcome{}, err
 	}
 	defer release()
-	if snapshot.LastSeq != sequence || snapshot.AuthorizationSource != builderAgentAuthorization ||
+	if snapshot.LastSeq != sequence || !isBuilderAgentAuthorization(snapshot.AuthorizationSource) ||
 		!isBuilderAgentDefinition(execution.definition.ID) || snapshot.ResumeIndex < 0 {
 		return WorkflowOutcome{}, workflow.ErrConflict
 	}
@@ -331,7 +348,7 @@ func builderAgentConfig(base config.Config) (config.Config, error) {
 
 // bindBuilderAgentWorker 在恢复和启动共用的版本化入口再次锁定能力和出口。
 func (execution *workflowExecution) bindBuilderAgentWorker(snapshot *workflow.Snapshot, definition WorkflowDefinition) error {
-	if snapshot.AuthorizationSource != builderAgentAuthorization || snapshot.TaskID != "" || definition.Verification != nil || len(definition.Nodes) < 2 || len(definition.Nodes) > 8 {
+	if !isBuilderAgentAuthorization(snapshot.AuthorizationSource) || snapshot.TaskID != "" || definition.Verification != nil || len(definition.Nodes) < 2 || len(definition.Nodes) > 8 {
 		return ErrStateCorrupt
 	}
 	for i, node := range definition.Nodes {
