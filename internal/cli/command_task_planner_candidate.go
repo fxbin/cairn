@@ -55,9 +55,14 @@ func (command Command) taskPlannerCandidate(ctx context.Context, arguments []str
 
 // readTaskPlannerCandidate 只读有界普通文件，不输出传入的路径或正文作为错误。
 func readTaskPlannerCandidate(path string) ([]byte, error) {
-	invalid := fmt.Errorf("a readable bounded regular planner JSON file is required")
+	return readBoundedCandidate(path, app.TaskPlannerCandidateMaxBytes)
+}
+
+// readBoundedCandidate 限制候选文件的读取范围，且不在错误中回显路径或内容。
+func readBoundedCandidate(path string, maxBytes int64) ([]byte, error) {
+	invalid := fmt.Errorf("a readable bounded regular candidate JSON file is required")
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > app.TaskPlannerCandidateMaxBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
 		return nil, invalid
 	}
 	file, err := os.Open(path)
@@ -69,8 +74,8 @@ func readTaskPlannerCandidate(path string) ([]byte, error) {
 	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
 		return nil, invalid
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, app.TaskPlannerCandidateMaxBytes+1))
-	if err != nil || len(raw) > app.TaskPlannerCandidateMaxBytes {
+	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil || int64(len(raw)) > maxBytes {
 		return nil, invalid
 	}
 	return raw, nil

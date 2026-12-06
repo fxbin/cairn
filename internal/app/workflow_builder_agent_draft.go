@@ -28,6 +28,10 @@ type BuilderAgentDraftSourceReview struct {
 	Digest      string `json:"digest"`
 }
 
+// BuilderAgentCandidateMaxBytes 限制包含草案、审阅和依赖顺序的生成记录。
+const BuilderAgentCandidateMaxBytes = 3 * workflow.BuilderProposalLimit
+
+// BuilderAgentDraftCandidate 捆绑只读审阅与可另行确认保存的规范提案。
 type BuilderAgentDraftCandidate struct {
 	Review   workflow.ReviewedBuilderDraft `json:"review"`
 	Proposal json.RawMessage               `json:"proposal"`
