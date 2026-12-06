@@ -54,6 +54,27 @@ func (command Command) workflowBuilderAgent(ctx context.Context, action string, 
 	return ExitOK
 }
 
+// workflowBuilderAgentStatus 仅凭原启动标识定位持久状态，不重新启动或加载当前配置。
+func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []string) int {
+	const label = "workflow builder-agent-status"
+	flags := command.appFlags(label, "<launch-id>")
+	if !flags.parse(args, 1) || flags.configPath != "" {
+		return ExitUsage
+	}
+	view, err := command.Service.ReadBuilderAgentLaunch(ctx, app.WorkflowScope{
+		Workspace: flags.workspace, StateDir: flags.stateDir,
+	}, flags.Arg(0))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	command.printWorkflowView(view)
+	return ExitOK
+}
+
 // workflowBuilderAgentSettle 仅回填指定 Worker 的现成终态，不恢复执行。
 func (command Command) workflowBuilderAgentSettle(ctx context.Context, args []string) int {
 	const label = "workflow builder-agent-settle"
