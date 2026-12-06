@@ -21,7 +21,7 @@ command_workflow.go: 维护固定计划接口，分派版本化实例命令。
 command_workflow_recurring.go: 可选显式绑定冻结草案，预览或确认已有固定配方的有限周期；不启动任务。
 command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读退出回执；读取不装配 Provider。
 command_workflow_builder_agent_draft.go: 命名的受限 Agent 草案预览与生成，生成仅输出 JSON 候选。
-command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。
+command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。
 command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。

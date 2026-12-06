@@ -140,6 +140,7 @@ workflow_builder_model_attempt.go: 显式可选的唯一模型尝试与结果摘
 workflow_builder_agent_series.go: 独立审阅有限前台时隙，领取后复用 Worker，独立留存受控退出及明确略过时隙。
 workflow_builder_agent_series_status.go: 冷读周期确认、已记录退出、领取、工作流授权和已核验 Run，不执行或推定进程存活。
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；新实例记录手动启动或周期领取来源，旧来源保留但不追认归属；可冷取消尚未派发的 Worker 步骤或显式回填既有终态回执，不推进下游。
+workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发的手动只读 Worker，不自动派发下游或处理周期实例。
 workflow_builder_agent_draft.go: 命名准入模型仅生成适合受限 Agent 的候选，不执行、不发送上下文。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。
