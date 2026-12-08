@@ -284,7 +284,17 @@ func (journal *Journal) ContextMergeEvents(ctx context.Context, runID domain.Run
 
 // queryEvents 共用日志行解码及错误边界。
 func (journal *Journal) queryEvents(ctx context.Context, query string, arguments ...any) ([]domain.Event, error) {
-	rows, err := journal.db.QueryContext(ctx, query, arguments...)
+	return queryEventsFrom(ctx, journal.db, query, arguments...)
+}
+
+// eventDataReader 让普通查询和显式只读事务共享行查询。
+type eventDataReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// queryEventsFrom 在调用方拥有的读取范围内解码一条运行日志。
+func queryEventsFrom(ctx context.Context, reader eventDataReader, query string, arguments ...any) ([]domain.Event, error) {
+	rows, err := reader.QueryContext(ctx, query, arguments...)
 	if err != nil {
 		return nil, fmt.Errorf("load journal events: %w", err)
 	}
@@ -430,7 +440,12 @@ func (journal *Journal) Check(ctx context.Context) error {
 
 // RunIDs 返回日志内运行标识符的有序集合，供应用层跨事件 payload 与制品库进行只读完整性检查。
 func (journal *Journal) RunIDs(ctx context.Context) ([]domain.RunID, error) {
-	rows, err := journal.db.QueryContext(ctx, "SELECT DISTINCT run_id FROM events ORDER BY run_id")
+	return runIDsFrom(ctx, journal.db)
+}
+
+// runIDsFrom 在调用方拥有的读取范围内列出日志中的运行标识。
+func runIDsFrom(ctx context.Context, reader eventDataReader) ([]domain.RunID, error) {
+	rows, err := reader.QueryContext(ctx, "SELECT DISTINCT run_id FROM events ORDER BY run_id")
 	if err != nil {
 		return nil, fmt.Errorf("list journal runs: %w", err)
 	}

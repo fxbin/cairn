@@ -26,12 +26,22 @@ import (
 
 // checkArtifactReferences 验证日志 payload 引用的每一个制品文件及其摘要。
 func checkArtifactReferences(ctx context.Context, journal *sqlite.Journal, stateDir, workspaceHash string) error {
-	runIDs, err := journal.RunIDs(ctx)
+	return checkArtifactReferencesFrom(ctx, journal.RunIDs, journal.Load, stateDir, workspaceHash)
+}
+
+// checkArtifactReferencesFrom 对给定读取视图保留全部运行及队列引用检查。
+func checkArtifactReferencesFrom(
+	ctx context.Context,
+	list func(context.Context) ([]domain.RunID, error),
+	load func(context.Context, domain.RunID) ([]domain.Event, error),
+	stateDir, workspaceHash string,
+) error {
+	runIDs, err := list(ctx)
 	if err != nil {
 		return err
 	}
 	for _, runID := range runIDs {
-		events, err := journal.Load(ctx, runID)
+		events, err := load(ctx, runID)
 		if err != nil {
 			return err
 		}
