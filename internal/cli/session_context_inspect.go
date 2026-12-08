@@ -1,5 +1,5 @@
 // [INPUT]: 主 Run 标识、工作区和输出格式。
-// [OUTPUT]: 带事件来源的用量观察、检查点覆盖和 Pin 数量。
+// [OUTPUT]: 带事件来源的用量观察、检查点覆盖、Pin 数量和手动压缩回执。
 // [POS]: 只读入口，不装配模型或输出历史正文。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -66,6 +66,27 @@ func (command Command) sessionContextInspect(ctx context.Context, args []string)
 	}
 	if source := view.PendingCompaction; source != nil {
 		fmt.Fprintf(command.Stdout, "待压缩请求：%s · 事件 %d · %s（尚未执行）\n", source.Kind, source.Seq, source.Hash)
+	}
+	if last := view.LastManualCompaction; last != nil && last.Status != "queued" {
+		kind := "前缀"
+		if last.Kind == "range" {
+			kind = "区间"
+		}
+		status := "已生效"
+		switch last.Status {
+		case "skipped":
+			status = "未压缩：没有净收益，保留现有上下文"
+			if last.Reason == domain.ContextCompactionSkipIncompatibleRange {
+				status = "未压缩：所选区间无法安全重放，保留现有上下文"
+			}
+		case "run_closed":
+			status = "未执行：运行已经结束"
+		}
+		fmt.Fprintf(command.Stdout, "最近一次手动压缩（%s，事件 %d · %s）：%s", kind, last.Request.Seq, last.Request.Hash, status)
+		if result := last.Result; result != nil {
+			fmt.Fprintf(command.Stdout, " · 回执事件 %d · %s", result.Seq, result.Hash)
+		}
+		fmt.Fprintln(command.Stdout)
 	}
 	fmt.Fprintln(command.Stdout, "上述为已记录证据，不是下一次模型请求预测")
 	return ExitOK
