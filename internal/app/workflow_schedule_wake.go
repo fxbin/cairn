@@ -1,6 +1,6 @@
 // [INPUT]: 前台进程、唯一已确认登记摘要及可重载的工作区配置。
 // [OUTPUT]: 到授权时隙尝试一次专用派发，取消、撤销或过期时停止。
-// [POS]: App 只在显式命令生命周期等待；不注册宿主服务或重复任务。
+// [POS]: App 只在显式命令生命周期等待；有限周期按墙钟确认时刻，不注册宿主服务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 前台等待本身不写入领取、授权或 Run。
@@ -114,6 +114,22 @@ func (service Service) readForegroundScheduleConsent(ctx context.Context, scope 
 		return WorkflowScheduleConsentView{}, ErrConfigDrift
 	}
 	return view, nil
+}
+
+// waitScheduleUntil 按墙钟确认目标时刻；相对计时器提前唤醒时只等待剩余时间，不推进时隙。
+func waitScheduleUntil(ctx context.Context, at time.Time) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		delay := at.Sub(time.Now().UTC())
+		if delay <= 0 {
+			return nil
+		}
+		if err := waitScheduleWake(ctx, delay); err != nil {
+			return err
+		}
+	}
 }
 
 // waitScheduleWake 响应前台取消，不建立后台定时任务。
