@@ -1,5 +1,5 @@
 // [INPUT]: 同一工作区的主 Run 和已校验的 Journal。
-// [OUTPUT]: 有来源的用量、检查点与固定内容数量，不包含消息正文。
+// [OUTPUT]: 有来源的用量、检查点、固定内容数量与手动压缩回执，不包含消息正文。
 // [POS]: 只读证据投影；不承诺现在的请求大小或 Provider 未回报的数据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -43,18 +43,28 @@ type ContextPendingInspection struct {
 	Kind string `json:"kind"`
 }
 
+// ContextManualCompactionInspection 将最近一次手动请求与实际结果绑定。
+type ContextManualCompactionInspection struct {
+	Request ContextInspectionSource  `json:"request"`
+	Result  *ContextInspectionSource `json:"result,omitempty"`
+	Kind    string                   `json:"kind"`
+	Status  string                   `json:"status"`
+	Reason  string                   `json:"reason,omitempty"`
+}
+
 // ContextInspection 区分 Provider 回报、运行时估算和未观测的数据。
 type ContextInspection struct {
-	RunID                domain.RunID                 `json:"run_id"`
-	ObservedAt           ContextInspectionSource      `json:"observed_at"`
-	LastProvider         *ContextPromptMeasurement    `json:"last_provider,omitempty"`
-	LastEstimated        *ContextPromptMeasurement    `json:"last_estimated,omitempty"`
-	Prefix               *ContextCheckpointInspection `json:"prefix,omitempty"`
-	Range                *ContextCheckpointInspection `json:"range,omitempty"`
-	ActivePins           int                          `json:"active_pins"`
-	PinSources           []ContextInspectionSource    `json:"pin_sources,omitempty"`
-	PendingCompaction    *ContextPendingInspection    `json:"pending_compaction,omitempty"`
-	PendingCompactionSeq uint64                       `json:"pending_compaction_seq,omitempty"`
+	RunID                domain.RunID                       `json:"run_id"`
+	ObservedAt           ContextInspectionSource            `json:"observed_at"`
+	LastProvider         *ContextPromptMeasurement          `json:"last_provider,omitempty"`
+	LastEstimated        *ContextPromptMeasurement          `json:"last_estimated,omitempty"`
+	Prefix               *ContextCheckpointInspection       `json:"prefix,omitempty"`
+	Range                *ContextCheckpointInspection       `json:"range,omitempty"`
+	ActivePins           int                                `json:"active_pins"`
+	PinSources           []ContextInspectionSource          `json:"pin_sources,omitempty"`
+	PendingCompaction    *ContextPendingInspection          `json:"pending_compaction,omitempty"`
+	LastManualCompaction *ContextManualCompactionInspection `json:"last_manual_compaction,omitempty"`
+	PendingCompactionSeq uint64                             `json:"pending_compaction_seq,omitempty"`
 }
 
 // InspectContext 不装配 Provider，仅汇总工作区现有的可核验上下文事实。
@@ -94,6 +104,26 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 			return ContextInspection{}, err
 		}
 		switch event.Type {
+		case domain.EventContextCompactionRequested, domain.EventContextRangeCompactionRequested:
+			kind := "prefix"
+			if event.Type == domain.EventContextRangeCompactionRequested {
+				kind = "range"
+			}
+			view.LastManualCompaction = &ContextManualCompactionInspection{
+				Request: contextInspectionSource(event), Kind: kind, Status: "queued",
+			}
+		case domain.EventContextCompactionSkipped:
+			var skipped domain.ContextCompactionSkip
+			if err := json.Unmarshal(event.Payload, &skipped); err != nil {
+				return ContextInspection{}, fmt.Errorf("%w: invalid compaction skip at event %d", ErrStateCorrupt, event.Seq)
+			}
+			reason := skipped.Reason
+			if reason == "" {
+				reason = "no_benefit"
+			}
+			if err := view.recordManualCompactionResult(event, skipped.RequestSeq, "skipped", reason); err != nil {
+				return ContextInspection{}, err
+			}
 		case domain.EventModelResponseFinished:
 			var p struct {
 				Usage *struct {
@@ -118,6 +148,11 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 			if err := json.Unmarshal(event.Payload, &p); err != nil {
 				return ContextInspection{}, fmt.Errorf("%w: invalid prefix checkpoint at event %d", ErrStateCorrupt, event.Seq)
 			}
+			if p.RequestSeq != 0 {
+				if err := view.recordManualCompactionResult(event, p.RequestSeq, "applied", ""); err != nil {
+					return ContextInspection{}, err
+				}
+			}
 			view.Prefix = &ContextCheckpointInspection{ContextInspectionSource: contextInspectionSource(event), FirstSeq: 1, LastSeq: p.ThroughSeq,
 				EstimatedBefore: p.EstimatedTokensBefore, EstimatedAfter: p.EstimatedTokensAfter, UnitsSource: p.UnitsSource}
 		case domain.EventContextRangeCompacted:
@@ -125,11 +160,29 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 			if err != nil {
 				return ContextInspection{}, fmt.Errorf("%w: invalid range checkpoint at event %d", ErrStateCorrupt, event.Seq)
 			}
+			if err := view.recordManualCompactionResult(event, p.RequestSeq, "applied", ""); err != nil {
+				return ContextInspection{}, err
+			}
 			view.Range = &ContextCheckpointInspection{ContextInspectionSource: contextInspectionSource(event), FirstSeq: p.StartSeq, LastSeq: p.Range.Last.CloseSeq,
 				EstimatedBefore: p.Before, EstimatedAfter: p.After, UnitsSource: domain.ContextUnitsSourceEstimateBytesDiv2}
 		}
 	}
+	if last := view.LastManualCompaction; last != nil && last.Status == "queued" && projection.Terminal() {
+		// 终态可证明请求不会再执行；没有压缩结果事件，不伪造回执。
+		last.Status = "run_closed"
+	}
 	return view, nil
+}
+
+// recordManualCompactionResult 只连接回放已确认的、同一请求的结果。
+func (view *ContextInspection) recordManualCompactionResult(event domain.Event, seq uint64, status, reason string) error {
+	last := view.LastManualCompaction
+	if last == nil || last.Request.Seq != seq || last.Status != "queued" {
+		return fmt.Errorf("%w: compaction result at event %d has no matching request", ErrStateCorrupt, event.Seq)
+	}
+	source := contextInspectionSource(event)
+	last.Result, last.Status, last.Reason = &source, status, reason
+	return nil
 }
 
 // contextInspectionSource 投影统一的序号和事件哈希。
