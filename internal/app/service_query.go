@@ -20,37 +20,54 @@ import (
 	"github.com/fxbin/cairn/internal/domain"
 )
 
+// Inspect 从一致的只读快照检查目标运行和当前工作区全部制品引用。
 func (service Service) Inspect(ctx context.Context, workspacePath, stateDir string, config config.Config, runID domain.RunID, includeEvents bool) (InspectResult, error) {
 	_, hash, err := workspaceFor(workspacePath, config)
 	if err != nil {
 		return InspectResult{}, err
 	}
-	journal, err := openReadOnlyJournal(stateDir, hash)
+	journal, err := openReadOnlyJournalContext(ctx, stateDir, hash)
 	if err != nil {
 		return InspectResult{}, err
 	}
 	defer journal.Close()
-	events, err := journal.Load(ctx, runID)
+	var result InspectResult
+	err = journal.WithRunReadSnapshot(ctx, func(snapshot *sqlite.RunReadSnapshot) error {
+		events, err := snapshot.Load(ctx, runID)
+		if err != nil {
+			return err
+		}
+		if len(events) == 0 {
+			return fmt.Errorf("run %s not found", runID)
+		}
+		projection, err := domain.Replay(events)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+		}
+		load := func(ctx context.Context, id domain.RunID) ([]domain.Event, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if id == runID {
+				return events, nil
+			}
+			return snapshot.Load(ctx, id)
+		}
+		if err := checkArtifactReferencesFrom(ctx, snapshot.RunIDs, load, stateDir, hash); err != nil {
+			return fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+		}
+		contractResult, err := runResultFromEvents(events, projection, stateDir, hash)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+		}
+		result = InspectResult{Projection: projection, Summary: SummarizeRun(events, projection, contractResult.Evidence.Trusted), Manifest: &contractResult.Manifest}
+		if includeEvents {
+			result.Events = events
+		}
+		return nil
+	})
 	if err != nil {
 		return InspectResult{}, err
-	}
-	if len(events) == 0 {
-		return InspectResult{}, fmt.Errorf("run %s not found", runID)
-	}
-	projection, err := domain.Replay(events)
-	if err != nil {
-		return InspectResult{}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
-	}
-	if err := checkArtifactReferences(ctx, journal, stateDir, hash); err != nil {
-		return InspectResult{}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
-	}
-	contractResult, contractErr := runResultFromEvents(events, projection, stateDir, hash)
-	if contractErr != nil {
-		return InspectResult{}, fmt.Errorf("%w: %v", ErrStateCorrupt, contractErr)
-	}
-	result := InspectResult{Projection: projection, Summary: SummarizeRun(events, projection, contractResult.Evidence.Trusted), Manifest: &contractResult.Manifest}
-	if includeEvents {
-		result.Events = events
 	}
 	return result, nil
 }
