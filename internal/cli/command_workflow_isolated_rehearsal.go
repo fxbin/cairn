@@ -80,28 +80,32 @@ func readIsolatedRehearsalApproval(ctx context.Context) (string, error) {
 	}
 }
 
-// workflowIsolatedReceipt 只提供合成包冷查和精确人工验收，不接受工作区选项。
+// workflowIsolatedReceipt 只提供合成包冷查、精确人审与有界收尾，不接受工作区选项。
 func (command Command) workflowIsolatedReceipt(ctx context.Context, action string, args []string) int {
 	flags := flag.NewFlagSet("workflow isolated-"+action, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	var sequence uint64
 	var digest string
-	if action == "accept" {
+	mutation := action == "accept" || action == "settle"
+	if mutation {
 		flags.Uint64Var(&sequence, "expect-seq", 0, "the sequence displayed by isolated-status")
 		flags.StringVar(&digest, "evidence", "", "the verification digest displayed by isolated-status")
 	}
 	if err := flags.Parse(args); err != nil {
 		return ExitUsage
 	}
-	if flags.NArg() != 1 || (action == "accept" && (sequence == 0 || digest == "")) {
-		fmt.Fprintln(command.Stderr, "one launch ID is required; acceptance also requires --expect-seq and --evidence before the launch ID")
+	if flags.NArg() != 1 || (mutation && (sequence == 0 || digest == "")) {
+		fmt.Fprintln(command.Stderr, "one launch ID is required; accept and settle also require --expect-seq and --evidence before the launch ID")
 		return ExitUsage
 	}
 	var status app.IsolatedRehearsalStatus
 	var err error
-	if action == "accept" {
+	switch action {
+	case "accept":
 		status, err = app.AcceptIsolatedWorkflowRehearsal(ctx, flags.Arg(0), sequence, digest)
-	} else {
+	case "settle":
+		status, err = app.SettleIsolatedWorkflowRehearsal(ctx, flags.Arg(0), sequence, digest)
+	default:
 		status, err = app.ReadIsolatedWorkflowRehearsal(ctx, flags.Arg(0))
 	}
 	if err != nil {
