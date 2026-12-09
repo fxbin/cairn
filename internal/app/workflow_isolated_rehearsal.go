@@ -47,6 +47,7 @@ type IsolatedRehearsalApproval struct {
 
 // IsolatedWorkflowRehearsal 记录清理前读回的合成证据，不表示真实工作区可写。
 type IsolatedWorkflowRehearsal struct {
+	LaunchID         string `json:"launch_id,omitempty"`
 	ApprovalDigest   string `json:"approval_digest"`
 	BaseCommit       string `json:"base_commit"`
 	Phase            string `json:"phase"`
@@ -61,16 +62,34 @@ type IsolatedWorkflowRehearsal struct {
 // RehearseIsolatedWorkflow 在 Runtime 新建的合成工作树内执行单次冻结流程，
 // 用离线脚本化模型，不接受真实项目、外部 Provider、任意 argv 或验收指令。
 func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
+	return rehearseIsolatedWorkflow(ctx, false, confirm)
+}
+
+// RetainIsolatedWorkflowRehearsal 显式保存已到人工门的合成排练。
+func RetainIsolatedWorkflowRehearsal(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (IsolatedWorkflowRehearsal, error) {
+	return rehearseIsolatedWorkflow(ctx, true, confirm)
+}
+
+// rehearseIsolatedWorkflow 复用相同冻结路径，只有通过内建校核的显式选项可保留。
+func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
 	if confirm == nil {
 		return result, errors.New("explicit isolated rehearsal approval is required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	fixture, err := sandboxeval.NewWorkflowFixture(ctx)
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return result, err
+	}
+	launch := fmt.Sprintf("%x", nonce)
+	fixture, err := newIsolatedRehearsalFixture(ctx, retain, launch)
 	if err != nil {
 		return result, err
 	}
 	defer func() {
+		if retain && err == nil {
+			return
+		}
 		cleanErr := fixture.Close()
 		if cleanErr != nil {
 			err = errors.Join(err, fmt.Errorf("retain isolated fixture: %w", cleanErr))
@@ -83,7 +102,7 @@ func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context,
 	if err != nil {
 		return result, err
 	}
-	permit, err := newIsolatedRehearsalApproval(fixture, workspaceHash, scope.Config.Verification.Commands[0])
+	permit, err := newIsolatedRehearsalApproval(fixture, workspaceHash, scope.Config.Verification.Commands[0], launch)
 	if err != nil {
 		return result, err
 	}
@@ -140,13 +159,18 @@ func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context,
 	if err := fixture.VerifyResult(ctx); err != nil {
 		return result, err
 	}
-	if worker.calls != 2 || reviewer.calls != 2 {
-		return result, errors.New("unexpected isolated rehearsal model count")
-	}
 	cold := Service{}
 	view, err := cold.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, workflow.ID(out.View.WorkflowID))
 	if err != nil {
 		return result, err
+	}
+	if worker.calls != 2 || reviewer.calls != 2 {
+		for _, step := range view.Steps {
+			if step.ErrorClass != "" {
+				return result, fmt.Errorf("isolated rehearsal step %s failed: %s", step.ID, step.ErrorClass)
+			}
+		}
+		return result, fmt.Errorf("unexpected isolated rehearsal model count (worker %d, reviewer %d, phase %s)", worker.calls, reviewer.calls, view.Phase)
 	}
 	report := view.Verification
 	if view.Phase != "waiting_human" || view.Finished || report == nil || report.Evaluation.Verdict != contract.VerdictPassed ||
@@ -154,18 +178,21 @@ func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context,
 		report.WorkerRunID == report.ProgramRunID || report.WorkerRunID == report.ReviewRunID || report.ProgramRunID == report.ReviewRunID {
 		return result, errors.New("isolated rehearsal failed the read-back boundary")
 	}
-	return IsolatedWorkflowRehearsal{ApprovalDigest: permit.Digest, BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
+	var retainedLaunch string
+	if retain {
+		retainedLaunch = launch
+		if err := writeIsolatedRehearsalReceipt(fixture.Root(), permit, view.WorkflowID); err != nil {
+			return result, err
+		}
+	}
+	return IsolatedWorkflowRehearsal{LaunchID: retainedLaunch, ApprovalDigest: permit.Digest, BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
 		WorkerRunID: string(report.WorkerRunID), ProgramRunID: string(report.ProgramRunID), ReviewRunID: string(report.ReviewRunID)}, nil
 }
 
 // newIsolatedRehearsalApproval 固定检查、工作树和变更内容，再生成不可复用的摘要。
-func newIsolatedRehearsalApproval(fixture *sandboxeval.WorkflowFixture, workspaceHash string, check config.VerificationCommand) (IsolatedRehearsalApproval, error) {
-	var nonce [16]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return IsolatedRehearsalApproval{}, err
-	}
+func newIsolatedRehearsalApproval(fixture *sandboxeval.WorkflowFixture, workspaceHash string, check config.VerificationCommand, launch string) (IsolatedRehearsalApproval, error) {
 	permit := IsolatedRehearsalApproval{
-		Kind: "isolated_rehearsal_approval_v1", LaunchID: fmt.Sprintf("%x", nonce), WorkspaceHash: workspaceHash,
+		Kind: "isolated_rehearsal_approval_v1", LaunchID: launch, WorkspaceHash: workspaceHash,
 		BaseCommit: fixture.BaseCommit(), DefinitionID: isolatedRehearsalDefinition, Revision: isolatedRehearsalRevision,
 		Path:      sandboxeval.WorkflowFixtureFile,
 		BeforeSHA: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(sandboxeval.WorkflowFixtureBaseline))),

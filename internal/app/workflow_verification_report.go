@@ -8,6 +8,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -252,4 +254,16 @@ func markWorkflowInconclusive(evaluation *contract.AcceptanceEvaluation, finding
 	if strings.TrimSpace(evaluation.Rationale) == "" {
 		evaluation.Rationale = reason
 	}
+}
+
+// workflowVerificationDigest 将人工决定固定在完整的核验证据及候选版本上。
+func workflowVerificationDigest(report *WorkflowVerificationReport) (string, error) {
+	if report == nil {
+		return "", errors.New("no workflow verification report")
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data)), nil
 }

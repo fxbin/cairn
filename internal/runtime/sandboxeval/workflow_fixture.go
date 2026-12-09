@@ -37,16 +37,51 @@ func NewWorkflowFixture(ctx context.Context) (*WorkflowFixture, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newWorkflowFixture(ctx, root)
+}
+
+// NewPrivateWorkflowFixture 只在调用方验证的私有父目录中创建独立排练。
+func NewPrivateWorkflowFixture(ctx context.Context, parent, launch string) (*WorkflowFixture, error) {
+	if !filepath.IsAbs(parent) {
+		return nil, errors.New("isolated fixture parent must be absolute")
+	}
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0700 {
+		return nil, errors.New("isolated fixture parent is not a private directory")
+	}
+	if len(launch) != 32 || strings.Trim(launch, "0123456789abcdef") != "" {
+		return nil, errors.New("invalid isolated fixture launch ID")
+	}
+	root := filepath.Join(parent, launch)
+	if err := os.Mkdir(root, 0700); err != nil {
+		return nil, err
+	}
+	return newWorkflowFixture(ctx, root)
+}
+
+// newWorkflowFixture 共享一次性和保留排练的合成基线创建。
+func newWorkflowFixture(ctx context.Context, root string) (*WorkflowFixture, error) {
 	canonical, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(root))
 	}
-	f := &WorkflowFixture{root: canonical, source: filepath.Join(canonical, "base"), workspace: filepath.Join(canonical, "worktree"), state: filepath.Join(canonical, "state"), home: filepath.Join(canonical, "home")}
+	f := workflowFixturePaths(canonical)
 	if err := f.prepare(ctx); err != nil {
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
 	return f, nil
 }
+
+// workflowFixturePaths 只从私有包的规范路径派生固定子目录。
+func workflowFixturePaths(root string) *WorkflowFixture {
+	return &WorkflowFixture{root: root, source: filepath.Join(root, "base"), workspace: filepath.Join(root, "worktree"), state: filepath.Join(root, "state"), home: filepath.Join(root, "home")}
+}
+
+// Root 返回排练所属私有包的规范路径，不改变文件或目录。
+func (f *WorkflowFixture) Root() string { return f.root }
 
 // prepare 只初始化拥有的目录，基线从实际 Git 提交读取。
 func (f *WorkflowFixture) prepare(ctx context.Context) error {
