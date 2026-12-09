@@ -41,6 +41,8 @@ type EventSink func(domain.Event)
 type Service struct {
 	NewProvider func(config.Config) (ports.Provider, error)
 	liveness    *operationLiveness
+	// isolatedRehearsal 禁止合成排练读取宿主规约，仅由固定入口设置。
+	isolatedRehearsal bool
 }
 
 // RunOptions 描述启动一次全新 Agent 运行所需的输入与依赖。
