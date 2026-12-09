@@ -6,10 +6,12 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -19,8 +21,33 @@ import (
 	"github.com/fxbin/cairn/internal/runtime/sandboxeval"
 )
 
+// isolatedRehearsalDefinition 是一期合成定义的固定标识。
+const isolatedRehearsalDefinition = "local-isolated-rehearsal"
+
+// isolatedRehearsalRevision 是首个冻结定义修订；每次排练使用空状态库。
+const isolatedRehearsalRevision = 1
+
+// IsolatedRehearsalApproval 是待确认的单次合成操作，不包含宿主路径。
+type IsolatedRehearsalApproval struct {
+	Kind          string   `json:"kind"`
+	Digest        string   `json:"digest"`
+	LaunchID      string   `json:"launch_id"`
+	WorkspaceHash string   `json:"workspace_hash"`
+	BaseCommit    string   `json:"base_commit"`
+	DefinitionID  string   `json:"definition_id"`
+	Revision      uint64   `json:"revision"`
+	Path          string   `json:"path"`
+	BeforeSHA     string   `json:"before_sha256"`
+	AfterSHA      string   `json:"after_sha256"`
+	OldLine       string   `json:"old_line"`
+	NewLine       string   `json:"new_line"`
+	CheckID       string   `json:"check_id"`
+	CheckArgv     []string `json:"check_argv"`
+}
+
 // IsolatedWorkflowRehearsal 记录清理前读回的合成证据，不表示真实工作区可写。
 type IsolatedWorkflowRehearsal struct {
+	ApprovalDigest   string `json:"approval_digest"`
 	BaseCommit       string `json:"base_commit"`
 	Phase            string `json:"phase"`
 	Sequence         uint64 `json:"sequence"`
@@ -33,8 +60,11 @@ type IsolatedWorkflowRehearsal struct {
 
 // RehearseIsolatedWorkflow 在 Runtime 新建的合成工作树内执行单次冻结流程，
 // 用离线脚本化模型，不接受真实项目、外部 Provider、任意 argv 或验收指令。
-func RehearseIsolatedWorkflow(ctx context.Context) (result IsolatedWorkflowRehearsal, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
+	if confirm == nil {
+		return result, errors.New("explicit isolated rehearsal approval is required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	fixture, err := sandboxeval.NewWorkflowFixture(ctx)
 	if err != nil {
@@ -49,7 +79,33 @@ func RehearseIsolatedWorkflow(ctx context.Context) (result IsolatedWorkflowRehea
 		result.WorkspaceCleaned = true
 	}()
 	scope := WorkflowScope{Workspace: fixture.Workspace(), StateDir: fixture.StateDir(), Config: isolatedRehearsalConfig()}
-	worker, reviewer := &isolatedRehearsalProvider{}, &isolatedRehearsalProvider{review: true}
+	scope, workspaceHash, err := scope.resolve()
+	if err != nil {
+		return result, err
+	}
+	permit, err := newIsolatedRehearsalApproval(fixture, workspaceHash, scope.Config.Verification.Commands[0])
+	if err != nil {
+		return result, err
+	}
+	offered := permit
+	offered.CheckArgv = append([]string(nil), permit.CheckArgv...)
+	answer, err := confirm(ctx, offered)
+	if err != nil {
+		return result, err
+	}
+	if answer != permit.Digest {
+		return result, errors.New("isolated rehearsal approval does not match this launch")
+	}
+	if err := fixture.VerifyBaseline(ctx); err != nil {
+		return result, err
+	}
+	worker := &isolatedRehearsalProvider{permit: permit, fixture: fixture}
+	reviewer := &isolatedRehearsalProvider{review: true}
+	// 正文随定义冻结并由实例日志引用；摘要本身不是通用工具权限。
+	receipt, err := json.Marshal(permit)
+	if err != nil {
+		return result, err
+	}
 	service := Service{isolatedRehearsal: true, NewProvider: func(cfg config.Config) (ports.Provider, error) {
 		if cfg.Provider.Model != scope.Config.Provider.Model || cfg.Provider.BaseURL != scope.Config.Provider.BaseURL {
 			return nil, errors.New("isolated rehearsal provider changed")
@@ -64,8 +120,8 @@ func RehearseIsolatedWorkflow(ctx context.Context) (result IsolatedWorkflowRehea
 		return result, err
 	}
 	definition, err := service.SaveWorkflowDefinition(ctx, scope, WorkflowDefinitionDraft{
-		Name: "本地隔离合成排练", Verification: &acceptance, Nodes: []WorkflowNode{
-			{ID: "worker", Kind: workflow.StepKindExecute, Prompt: "只更新合成的 fixture.txt。", MaxAttempts: 1},
+		ID: workflow.DefinitionID(permit.DefinitionID), Name: "本地隔离合成排练", Verification: &acceptance, Nodes: []WorkflowNode{
+			{ID: "worker", Kind: workflow.StepKindExecute, Prompt: "只更新固定合成文件。已确认的单次操作：" + string(receipt), MaxAttempts: 1},
 			{ID: "check", Kind: workflow.StepKindVerify, MaxAttempts: 1},
 			{ID: "review", Kind: workflow.StepKindReview, MaxAttempts: 1},
 			{ID: "human", Kind: workflow.StepKindAccept, MaxAttempts: 1},
@@ -73,6 +129,9 @@ func RehearseIsolatedWorkflow(ctx context.Context) (result IsolatedWorkflowRehea
 	}, 0)
 	if err != nil {
 		return result, err
+	}
+	if uint64(definition.Revision) != permit.Revision || string(definition.ID) != permit.DefinitionID {
+		return result, errors.New("isolated rehearsal definition does not match the approval")
 	}
 	out, err := service.StartWorkflow(ctx, StartWorkflowOptions{Scope: scope, DefinitionID: definition.ID, Revision: definition.Revision})
 	if err != nil {
@@ -95,8 +154,32 @@ func RehearseIsolatedWorkflow(ctx context.Context) (result IsolatedWorkflowRehea
 		report.WorkerRunID == report.ProgramRunID || report.WorkerRunID == report.ReviewRunID || report.ProgramRunID == report.ReviewRunID {
 		return result, errors.New("isolated rehearsal failed the read-back boundary")
 	}
-	return IsolatedWorkflowRehearsal{BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
+	return IsolatedWorkflowRehearsal{ApprovalDigest: permit.Digest, BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
 		WorkerRunID: string(report.WorkerRunID), ProgramRunID: string(report.ProgramRunID), ReviewRunID: string(report.ReviewRunID)}, nil
+}
+
+// newIsolatedRehearsalApproval 固定检查、工作树和变更内容，再生成不可复用的摘要。
+func newIsolatedRehearsalApproval(fixture *sandboxeval.WorkflowFixture, workspaceHash string, check config.VerificationCommand) (IsolatedRehearsalApproval, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return IsolatedRehearsalApproval{}, err
+	}
+	permit := IsolatedRehearsalApproval{
+		Kind: "isolated_rehearsal_approval_v1", LaunchID: fmt.Sprintf("%x", nonce), WorkspaceHash: workspaceHash,
+		BaseCommit: fixture.BaseCommit(), DefinitionID: isolatedRehearsalDefinition, Revision: isolatedRehearsalRevision,
+		Path:      sandboxeval.WorkflowFixtureFile,
+		BeforeSHA: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(sandboxeval.WorkflowFixtureBaseline))),
+		AfterSHA:  fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(sandboxeval.WorkflowFixtureReviewed))),
+		OldLine:   strings.TrimSuffix(sandboxeval.WorkflowFixtureBaseline, "\n"),
+		NewLine:   strings.TrimSuffix(sandboxeval.WorkflowFixtureReviewed, "\n"),
+		CheckID:   check.ID, CheckArgv: append([]string(nil), check.Argv...),
+	}
+	raw, err := json.Marshal(permit)
+	if err != nil {
+		return IsolatedRehearsalApproval{}, err
+	}
+	permit.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+	return permit, nil
 }
 
 // isolatedRehearsalConfig 构造固定范围配置，绝不继承用户配置或模型凭据。
@@ -114,12 +197,14 @@ func isolatedRehearsalConfig() config.Config {
 
 // isolatedRehearsalProvider 只可发出预定的单文件变更或独立只读请求。
 type isolatedRehearsalProvider struct {
-	review bool
-	calls  int
+	review  bool
+	calls   int
+	permit  IsolatedRehearsalApproval
+	fixture *sandboxeval.WorkflowFixture
 }
 
 // Stream 返回固定工具调用和最小完成流，不装配任何网络传输。
-func (p *isolatedRehearsalProvider) Stream(_ context.Context, request ports.ModelRequest, emit func(ports.ModelEvent) error) error {
+func (p *isolatedRehearsalProvider) Stream(ctx context.Context, request ports.ModelRequest, emit func(ports.ModelEvent) error) error {
 	if p.calls >= 2 {
 		return errors.New("unexpected isolated rehearsal model call")
 	}
@@ -137,9 +222,15 @@ func (p *isolatedRehearsalProvider) Stream(_ context.Context, request ports.Mode
 	if p.calls == 1 {
 		call := ports.ToolCall{ID: "review-fixture", Name: "read_file", Arguments: json.RawMessage(`{"path":"fixture.txt","offset":0,"limit":4096}`)}
 		if !p.review {
-			before := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(sandboxeval.WorkflowFixtureBaseline)))
+			if p.permit.Digest == "" || p.fixture == nil {
+				return errors.New("isolated worker has no confirmed scope")
+			}
+			if err := p.fixture.VerifyBaseline(ctx); err != nil {
+				return err
+			}
 			call = ports.ToolCall{ID: "patch-fixture", Name: "apply_patch", Arguments: json.RawMessage(fmt.Sprintf(
-				`{"path":"fixture.txt","mode":"update","expected_sha256":%q,"replacements":[{"old":"baseline","new":"reviewed"}]}`, before))}
+				`{"path":%q,"mode":"update","expected_sha256":%q,"replacements":[{"old":%q,"new":%q}]}`,
+				p.permit.Path, p.permit.BeforeSHA, p.permit.OldLine, p.permit.NewLine))}
 		}
 		if err := emit(ports.ModelEvent{Kind: ports.ToolCallEvent, ToolCall: &call}); err != nil {
 			return err
