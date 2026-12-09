@@ -194,7 +194,8 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 		Task: workflowAgentPrompt(node.Prompt, dependencies, outputs), Workspace: execution.workspacePath,
 		StateDir: execution.stateDir, Config: configuration, SessionID: snapshot.SessionID, PrevRunID: previous,
 		PreassignedRunID: runID, OnEvent: execution.onEvent,
-		workflowLink: &workflowRunLink{WorkflowID: string(snapshot.WorkflowID), StepID: node.ID},
+		DisableUserInstructions: execution.service.isolatedRehearsal,
+		workflowLink:            &workflowRunLink{WorkflowID: string(snapshot.WorkflowID), StepID: node.ID},
 	}
 	if isBuilderAgentDefinition(execution.definition.ID) {
 		input.DisableUserInstructions = true
