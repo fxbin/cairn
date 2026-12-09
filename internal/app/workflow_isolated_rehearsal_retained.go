@@ -1,6 +1,6 @@
 // [INPUT]: 仅接受内部生成的排练标识与冻结合成审批。
-// [OUTPUT]: 私有留存和只读工作流状态。
-// [POS]: 合成排练 App 入口，不执行恢复、模型或命令。
+// [OUTPUT]: 私有留存、只读状态和显式人审或终态。
+// [POS]: 合成排练 App 入口；只恢复末尾记录，不重跑步骤、模型或命令。
 // Author: fxbin
 package app
 
@@ -13,15 +13,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/ports"
 	"github.com/fxbin/cairn/internal/runtime/sandboxeval"
 	"github.com/fxbin/cairn/internal/runtime/userdir"
-	"runtime"
-	"unicode"
 )
 
 // isolatedRehearsalReceiptName 是成功到达人工门后最后写入的索引。
@@ -92,7 +92,7 @@ func writeIsolatedRehearsalReceipt(root string, permit IsolatedRehearsalApproval
 	return os.Rename(temp, filepath.Join(root, isolatedRehearsalReceiptName))
 }
 
-// IsolatedRehearsalStatus 包含只读事实和等待人工决定时的证据摘要。
+// IsolatedRehearsalStatus 包含只读事实和等待决定或收尾时的证据摘要。
 type IsolatedRehearsalStatus struct {
 	LaunchID       string             `json:"launch_id"`
 	EvidenceDigest string             `json:"evidence_digest,omitempty"`
@@ -119,7 +119,7 @@ func readIsolatedRehearsal(ctx context.Context, scope WorkflowScope, receipt iso
 		return IsolatedRehearsalStatus{}, errors.New("retained rehearsal workflow identity differs from its receipt")
 	}
 	status := IsolatedRehearsalStatus{LaunchID: receipt.Permit.LaunchID, Workflow: view}
-	if view.Phase == "waiting_human" {
+	if view.Phase == "waiting_human" || view.Phase == "settling" {
 		status.EvidenceDigest, err = workflowVerificationDigest(view.Verification)
 	}
 	return status, err
@@ -146,11 +146,96 @@ func AcceptIsolatedWorkflowRehearsal(ctx context.Context, launch string, sequenc
 	}
 	service := Service{isolatedRehearsal: true, NewProvider: blockedProvider}
 	out, err := service.ApproveStep(ctx, WorkflowDecisionOptions{Scope: scope, WorkflowID: workflow.ID(view.WorkflowID),
-		StepID: "human", Sequence: sequence, EvidenceDigest: digest, Reason: "explicit local synthetic rehearsal acceptance"})
+		StepID: "human", Sequence: sequence, EvidenceDigest: digest, Reason: isolatedRehearsalAcceptanceReason})
 	if err != nil {
 		return IsolatedRehearsalStatus{}, err
 	}
 	return IsolatedRehearsalStatus{LaunchID: launch, Workflow: out.View}, nil
+}
+
+// isolatedRehearsalAcceptanceReason 区分显式的合成专用人审入口。
+const isolatedRehearsalAcceptanceReason = "explicit local synthetic rehearsal acceptance"
+
+// SettleIsolatedWorkflowRehearsal 仅补写已批准的合成排练的终态，不调用通用恢复。
+func SettleIsolatedWorkflowRehearsal(ctx context.Context, launch string, sequence uint64, digest string) (IsolatedRehearsalStatus, error) {
+	var result IsolatedRehearsalStatus
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	if sequence == 0 || digest == "" {
+		return result, errors.New("explicit sequence and verification evidence are required")
+	}
+	scope, receipt, err := loadIsolatedRehearsal(launch)
+	if err != nil {
+		return result, err
+	}
+	id := workflow.ID(receipt.WorkflowID)
+	// 复用实例锁和定义/配置检查；本路径不创建 Provider 或执行器。
+	execution, snapshot, release, err := (Service{}).openWorkflowMutation(ctx, scope, id, nil)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	if snapshot.LastSeq != sequence {
+		return result, workflow.ErrConflict
+	}
+	if snapshot.WorkspaceHash != receipt.Permit.WorkspaceHash || snapshot.Definition.ID != isolatedRehearsalDefinition ||
+		snapshot.Definition.Revision != isolatedRehearsalRevision || !isolatedRehearsalReadyToSettle(snapshot) {
+		return result, errors.New("no settled steps and explicit rehearsal approval to finalize")
+	}
+	lease, err := acquireWorkspaceLock(execution.stateDir, execution.workspaceHash)
+	if err != nil {
+		return result, err
+	}
+	defer lease.Release()
+	view, err := execution.workflowStatusView(ctx, snapshot)
+	if err != nil {
+		return result, err
+	}
+	actual, err := workflowVerificationDigest(view.Verification)
+	if err != nil || view.Phase != "settling" || view.PendingReconcile != nil || actual != digest {
+		return result, errors.New("retained rehearsal evidence does not match the settling workflow")
+	}
+	if err := requireCurrentWorkflowVerification(execution.workspacePath, execution.configuration, view.Verification); err != nil {
+		return result, err
+	}
+	_, err = execution.appendDraftAt(ctx, id, sequence, workflow.EventRunFinished, workflow.RunFinishedPayload{State: workflow.RunStateCompleted, ResumeIndex: -1})
+	if err != nil {
+		return result, err
+	}
+	out, err := execution.versionedWorkflowOutcome(ctx, id, "", nil)
+	if err != nil {
+		return result, err
+	}
+	return IsolatedRehearsalStatus{LaunchID: launch, Workflow: out.View}, nil
+}
+
+// isolatedRehearsalReadyToSettle 只接受固定四步全部成功、直接停在单次人审批之处。
+func isolatedRehearsalReadyToSettle(snapshot *workflow.Snapshot) bool {
+	shape := [...]struct{ id, kind string }{
+		{"worker", workflow.StepKindExecute}, {"check", workflow.StepKindVerify}, {"review", workflow.StepKindReview}, {"human", workflow.StepKindAccept},
+	}
+	if snapshot.Finished || snapshot.Paused || snapshot.TaskID != "" || snapshot.ResumeIndex != -1 ||
+		len(snapshot.RequiresReconcile) != 0 || len(snapshot.Steps) != len(shape) {
+		return false
+	}
+	for i, want := range shape {
+		step := snapshot.Steps[i]
+		attempts := snapshot.Attempts[want.id]
+		if step.ID != want.id || snapshot.Kinds[want.id] != want.kind || step.State != workflow.StepSucceeded ||
+			len(attempts) != 1 || attempts[0].State != workflow.StepSucceeded || attempts[0].FinishedAt.IsZero() {
+			return false
+		}
+		last := attempts[0]
+		if want.kind == workflow.StepKindAccept {
+			return last.Decision == workflow.GateApproved && last.Reason == isolatedRehearsalAcceptanceReason &&
+				last.RunID == "" && last.StartedSeq == snapshot.LastSeq
+		}
+		if last.RunID == "" || last.Terminal == nil || last.Decision != "" {
+			return false
+		}
+	}
+	return false
 }
 
 // loadIsolatedRehearsal 只读取有界私有索引，拒绝未完成包、前缀逃逸与符号链接。
