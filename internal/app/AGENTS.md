@@ -8,6 +8,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 AGENTS.md: 模块职责地图与文件成员入口。
 workflow_isolated_rehearsal.go: 显式离线排练绑定单次审批、合成工作树与冻结定义，不装配网络模型。
+workflow_isolated_rehearsal_series.go: 复用有限时隙合同和一次性登记，逐次确认离线合成排练。
 workflow_isolated_rehearsal_retained.go: 私有合成排练冷查、精确人审和仅补终态的显式收尾，不重放副作用。
 boot.go: Boot 统一 Journal、工作区锁与命令主目录的所有权。钩子先校验。Studio 装配注入同进程命令观测。
 boot_test.go: 回归 Boot 唯一装配模型、工具、授权和存储。资源所有权覆盖运行与恢复。
