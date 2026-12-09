@@ -1,0 +1,148 @@
+// [INPUT]: 显式的本机合成排练时刻和每个时隙各自确认的摘要。
+// [OUTPUT]: 有界前台时隙中的独立合成排练；每次停在人工验收门。
+// [POS]: 复用既有时隙合同、一次性登记与离线排练，不改变真实调度。
+// Author: fxbin
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
+	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
+)
+
+// IsolatedRehearsalSeriesOptions 只选择前台周期，不接受路径或执行配置。
+type IsolatedRehearsalSeriesOptions struct {
+	ID       string
+	FirstAt  time.Time
+	Interval time.Duration
+	Window   time.Duration
+	Count    int
+}
+
+// IsolatedRehearsalWindow 是前台时隙的输出边界，不授予启动权限。
+type IsolatedRehearsalWindow struct {
+	Index     int       `json:"index"`
+	At        time.Time `json:"at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	ClaimKey  string    `json:"claim_key"`
+}
+
+// IsolatedRehearsalSeriesSlot 记录实际的窗口、跳过或独立排练结果。
+type IsolatedRehearsalSeriesSlot struct {
+	SeriesID  string                     `json:"series_id"`
+	Slot      IsolatedRehearsalWindow    `json:"slot"`
+	Rehearsal *IsolatedWorkflowRehearsal `json:"rehearsal,omitempty"`
+	Skipped   bool                       `json:"skipped,omitempty"`
+}
+
+// RunIsolatedRehearsalSeries 在一个前台调用中等待明确时间，登记后同 ID 不会重跑。
+func RunIsolatedRehearsalSeries(ctx context.Context, opts IsolatedRehearsalSeriesOptions,
+	confirm func(context.Context, IsolatedRehearsalWindow, IsolatedRehearsalApproval) (string, error),
+	observe func(IsolatedRehearsalSeriesSlot) error) error {
+	if confirm == nil || observe == nil || opts.Count < 2 || opts.Count > 3 {
+		return errors.New("isolated rehearsal needs two or three explicit foreground slots and separate confirmations")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	parent, err := retainedIsolatedRehearsalParent()
+	if err != nil {
+		return err
+	}
+	spec := workflow.RecurringScheduleSpec{ID: opts.ID, Revision: isolatedRehearsalRevision,
+		WorkspaceHash:     fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(parent))),
+		RecipeDigest:      fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-isolated-rehearsal-v1"))),
+		ConfigFingerprint: isolatedRehearsalConfig().Fingerprint(), FirstAt: opts.FirstAt.UTC(), Interval: opts.Interval, Window: opts.Window, Count: opts.Count}
+	slots, err := spec.Slots()
+	if err != nil {
+		return err
+	}
+	if now := time.Now().UTC(); !now.Before(slots[0].At) || slots[len(slots)-1].ExpiresAt.After(now.Add(recurringConsentHorizon)) {
+		return errors.New("isolated rehearsal slots must be in the next 24 hours")
+	}
+	if err := reserveIsolatedRehearsalSeries(ctx, parent, spec); err != nil {
+		return err
+	}
+	for _, slot := range slots {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		item := IsolatedRehearsalSeriesSlot{SeriesID: opts.ID, Slot: IsolatedRehearsalWindow(slot)}
+		// 已错过开始的窗口不补跑；唤醒后再次核对仍在冻结窗口内。
+		if !time.Now().Before(slot.At) {
+			item.Skipped = true
+		} else {
+			if err := waitScheduleUntil(ctx, slot.At); err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			if now.Before(slot.At) || !now.Before(slot.ExpiresAt) {
+				item.Skipped = true
+			} else {
+				out, err := runIsolatedRehearsalSeriesSlot(ctx, slot, confirm)
+				if err != nil {
+					return fmt.Errorf("isolated rehearsal slot %d: %w", slot.Index, err)
+				}
+				item.Rehearsal = &out
+			}
+		}
+		if err := observe(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runIsolatedRehearsalSeriesSlot 为时隙保留原有单次摘要和最终人工门。
+func runIsolatedRehearsalSeriesSlot(ctx context.Context, slot workflow.RecurringScheduleSlot,
+	confirm func(context.Context, IsolatedRehearsalWindow, IsolatedRehearsalApproval) (string, error)) (IsolatedWorkflowRehearsal, error) {
+	slotCtx, cancel := context.WithDeadline(ctx, slot.ExpiresAt)
+	defer cancel()
+	return RetainIsolatedWorkflowRehearsal(slotCtx, func(ctx context.Context, p IsolatedRehearsalApproval) (string, error) {
+		value, err := confirm(ctx, IsolatedRehearsalWindow(slot), p)
+		if err != nil {
+			return "", err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		now := time.Now().UTC()
+		if now.Before(slot.At) || !now.Before(slot.ExpiresAt) {
+			return "", context.DeadlineExceeded
+		}
+		return value, nil
+	})
+}
+
+// reserveIsolatedRehearsalSeries 保存一次性前台登记；数据库不存工具权限或真实项目信息。
+func reserveIsolatedRehearsalSeries(ctx context.Context, parent string, spec workflow.RecurringScheduleSpec) (err error) {
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	if err := checkIsolatedRehearsalDir(parent, true); err != nil {
+		return err
+	}
+	store, err := workflowsqlite.OpenScheduleContinuationStore(ctx, filepath.Join(parent, "offline-series.db"), false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	body, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if !now.Before(spec.FirstAt) {
+		return errors.New("first rehearsal slot expired before reservation")
+	}
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
+	return store.InsertOnce(ctx, "isolated-series:"+spec.ID, workflowsqlite.ScheduleContinuationRecord{Body: body, Digest: digest, ConfirmedAt: now})
+}
