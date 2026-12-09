@@ -90,6 +90,11 @@ func (f *WorkflowFixture) StateDir() string { return f.state }
 // BaseCommit 是实际冻结的 Git 提交标识，不能替代内容核对。
 func (f *WorkflowFixture) BaseCommit() string { return f.commit }
 
+// VerifyBaseline 在接受审批后和发送工具调用前校验基线与干净工作树。
+func (f *WorkflowFixture) VerifyBaseline(ctx context.Context) error {
+	return f.check(ctx, "", WorkflowFixtureBaseline)
+}
+
 // VerifyResult 校验基线未动，且隔离检出只发生预期的单文件改动。
 func (f *WorkflowFixture) VerifyResult(ctx context.Context) error {
 	return f.check(ctx, " M "+WorkflowFixtureFile+"\x00", WorkflowFixtureReviewed)
