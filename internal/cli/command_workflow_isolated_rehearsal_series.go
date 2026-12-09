@@ -57,3 +57,25 @@ func (command Command) workflowIsolatedSeries(ctx context.Context, args []string
 	}
 	return 0
 }
+
+// workflowIsolatedSeriesStatus 按精确批次 ID 输出一条 NDJSON，只读取持久结果。
+func (command Command) workflowIsolatedSeriesStatus(ctx context.Context, args []string) int {
+	flags := flag.NewFlagSet("workflow isolated-series-status", flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	if err := flags.Parse(args); err != nil {
+		return ExitUsage
+	}
+	if flags.NArg() != 1 || flags.Arg(0) == "" {
+		fmt.Fprintln(command.Stderr, "isolated-series-status requires one series ID")
+		return ExitUsage
+	}
+	out, err := app.ReadIsolatedRehearsalSeries(ctx, flags.Arg(0))
+	if err == nil {
+		err = json.NewEncoder(command.Stdout).Encode(out)
+	}
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "isolated rehearsal series status:", err)
+		return ExitFailed
+	}
+	return 0
+}
