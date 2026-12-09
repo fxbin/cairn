@@ -60,9 +60,14 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 
 // readIsolatedRehearsalApproval 只读取一行有界的确认；取消或输入结束不会运行工作流。
 func readIsolatedRehearsalApproval(ctx context.Context) (string, error) {
+	return readIsolatedApprovalLine(ctx, bufio.NewReaderSize(os.Stdin, 128))
+}
+
+// readIsolatedApprovalLine 读取一个有界确认行；调用取消后不得继续本次排练。
+func readIsolatedApprovalLine(ctx context.Context, input *bufio.Reader) (string, error) {
 	line := make(chan string, 1)
 	go func() {
-		data, err := bufio.NewReaderSize(os.Stdin, 128).ReadSlice('\n')
+		data, err := input.ReadSlice('\n')
 		if err != nil {
 			line <- ""
 			return

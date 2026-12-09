@@ -112,6 +112,9 @@ func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(con
 	if err != nil {
 		return result, err
 	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	if answer != permit.Digest {
 		return result, errors.New("isolated rehearsal approval does not match this launch")
 	}
