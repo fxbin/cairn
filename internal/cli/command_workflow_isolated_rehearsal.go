@@ -22,6 +22,7 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 	flags := flag.NewFlagSet("workflow isolated-rehearse", flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	output := flags.Bool("json", false, "write the synthetic rehearsal result as NDJSON")
+	retain := flags.Bool("retain", false, "retain the local synthetic bundle for separate status and acceptance")
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
@@ -29,7 +30,11 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 		fmt.Fprintln(command.Stderr, "workflow isolated-rehearse does not take a workspace or arguments")
 		return ExitUsage
 	}
-	result, err := app.RehearseIsolatedWorkflow(ctx, func(ctx context.Context, permit app.IsolatedRehearsalApproval) (string, error) {
+	rehearse := app.RehearseIsolatedWorkflow
+	if *retain {
+		rehearse = app.RetainIsolatedWorkflowRehearsal
+	}
+	result, err := rehearse(ctx, func(ctx context.Context, permit app.IsolatedRehearsalApproval) (string, error) {
 		if err := json.NewEncoder(command.Stdout).Encode(permit); err != nil {
 			return "", err
 		}
@@ -45,6 +50,8 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 			fmt.Fprintln(command.Stderr, err)
 			return ExitFailed
 		}
+	} else if *retain {
+		fmt.Fprintf(command.Stdout, "Offline rehearsal %s reached %s. To inspect it, run: cairn workflow isolated-status %s\n", result.LaunchID, result.Phase, result.LaunchID)
 	} else {
 		fmt.Fprintf(command.Stdout, "Offline synthetic workflow %s reached %s; no human acceptance was recorded. Temporary workspace removed.\n", result.WorkflowID, result.Phase)
 	}
@@ -71,4 +78,39 @@ func readIsolatedRehearsalApproval(ctx context.Context) (string, error) {
 		}
 		return answer, nil
 	}
+}
+
+// workflowIsolatedReceipt 只提供合成包冷查和精确人工验收，不接受工作区选项。
+func (command Command) workflowIsolatedReceipt(ctx context.Context, action string, args []string) int {
+	flags := flag.NewFlagSet("workflow isolated-"+action, flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	var sequence uint64
+	var digest string
+	if action == "accept" {
+		flags.Uint64Var(&sequence, "expect-seq", 0, "the sequence displayed by isolated-status")
+		flags.StringVar(&digest, "evidence", "", "the verification digest displayed by isolated-status")
+	}
+	if err := flags.Parse(args); err != nil {
+		return ExitUsage
+	}
+	if flags.NArg() != 1 || (action == "accept" && (sequence == 0 || digest == "")) {
+		fmt.Fprintln(command.Stderr, "one launch ID is required; acceptance also requires --expect-seq and --evidence before the launch ID")
+		return ExitUsage
+	}
+	var status app.IsolatedRehearsalStatus
+	var err error
+	if action == "accept" {
+		status, err = app.AcceptIsolatedWorkflowRehearsal(ctx, flags.Arg(0), sequence, digest)
+	} else {
+		status, err = app.ReadIsolatedWorkflowRehearsal(ctx, flags.Arg(0))
+	}
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "isolated rehearsal:", err)
+		return ExitFailed
+	}
+	if err := json.NewEncoder(command.Stdout).Encode(status); err != nil {
+		fmt.Fprintln(command.Stderr, err)
+		return ExitFailed
+	}
+	return 0
 }

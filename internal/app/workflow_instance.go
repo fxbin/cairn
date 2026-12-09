@@ -40,15 +40,16 @@ type StartWorkflowOptions struct {
 
 // WorkflowDecisionOptions 将人工决定绑定到调用者实际看到的实例链头和步骤。
 type WorkflowDecisionOptions struct {
-	Scope       WorkflowScope
-	WorkflowID  workflow.ID
-	StepID      string
-	Sequence    uint64
-	Reason      string
-	OnEvent     EventSink
-	RunID       domain.RunID
-	OperationID domain.OperationID
-	Fingerprint string
+	Scope          WorkflowScope
+	WorkflowID     workflow.ID
+	StepID         string
+	Sequence       uint64
+	Reason         string
+	OnEvent        EventSink
+	RunID          domain.RunID
+	OperationID    domain.OperationID
+	Fingerprint    string
+	EvidenceDigest string
 }
 
 // CreateWorkflowInstance 保存不可变的实例快照，返回实例 ID 后才允许驱动。
@@ -262,6 +263,9 @@ func (service Service) decideWorkflowGate(ctx context.Context, options WorkflowD
 		return WorkflowOutcome{}, errors.New("workflow decision requires the current step")
 	}
 	if snapshot.Specs[index].Kind != workflow.StepKindAccept {
+		if options.EvidenceDigest != "" {
+			return WorkflowOutcome{}, errors.New("verification digest is only valid at a human acceptance step")
+		}
 		return execution.decideWorkflowRunApproval(ctx, snapshot, options, decision == workflow.GateApproved, reason)
 	}
 	if toolApproval {
@@ -280,14 +284,17 @@ func (service Service) decideWorkflowGate(ctx context.Context, options WorkflowD
 	if err := execution.recordWorkflowHumanDecision(ctx, snapshot, workflow.GateDecidedPayload{
 		StepID: options.StepID, Attempt: len(snapshot.Attempts[options.StepID]) + 1,
 		Decision: decision, Reason: reason, Dependencies: dependencies,
-	}); err != nil {
+	}, options.EvidenceDigest); err != nil {
 		return WorkflowOutcome{}, err
 	}
 	return execution.advance(ctx, options.WorkflowID)
 }
 
 // recordWorkflowHumanDecision 将验证工作流的批准绑定到当前工作区及报告版本。
-func (execution workflowExecution) recordWorkflowHumanDecision(ctx context.Context, snapshot *workflow.Snapshot, payload workflow.GateDecidedPayload) error {
+func (execution workflowExecution) recordWorkflowHumanDecision(ctx context.Context, snapshot *workflow.Snapshot, payload workflow.GateDecidedPayload, digest string) error {
+	if digest != "" && (execution.definition.Verification == nil || payload.Decision != workflow.GateApproved) {
+		return errors.New("verification digest needs a verified human approval")
+	}
 	if execution.definition.Verification != nil && payload.Decision == workflow.GateApproved {
 		lease, err := acquireWorkspaceLock(execution.stateDir, execution.workspaceHash)
 		if err != nil {
@@ -297,6 +304,12 @@ func (execution workflowExecution) recordWorkflowHumanDecision(ctx context.Conte
 		view, err := execution.workflowStatusView(ctx, snapshot)
 		if err != nil {
 			return err
+		}
+		if digest != "" {
+			actual, err := workflowVerificationDigest(view.Verification)
+			if err != nil || actual != digest {
+				return errors.New("workflow verification digest changed")
+			}
 		}
 		if err := requireCurrentWorkflowVerification(execution.workspacePath, execution.configuration, view.Verification); err != nil {
 			return err
