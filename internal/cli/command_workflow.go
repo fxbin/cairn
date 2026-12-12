@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-preview, builder-data-run, builder-data-receipt, builder-data-series-preview, builder-data-series-run, builder-data-series-status, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-preview, builder-data-run, builder-data-receipt, builder-data-series-preview, builder-data-series-run, builder-data-series-status, evidence, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -66,121 +66,14 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowBuilderPreview(ctx, arguments[1:])
 	case "memory-preview", "memory-capture":
 		return command.workflowMemory(ctx, arguments[0], arguments[1:])
+	case "evidence":
+		return command.workflowEvidence(ctx, arguments[1:])
 	case "status":
 		return command.workflowStatus(ctx, arguments[1:])
 	case "run":
 		return command.workflowRun(ctx, arguments[1:])
 	case "resume":
-		return command.workflowResume(ctx, arguments[1:])
-	case "accept":
-		return command.workflowAccept(ctx, arguments[1:])
-	case "definitions":
-		return command.workflowDefinitions(ctx, arguments[1:])
-	case "save-definition":
-		return command.workflowSaveDefinition(ctx, arguments[1:])
-	case "start":
-		return command.workflowStart(ctx, arguments[1:])
-	case "schedule-register":
-		return command.workflowScheduleRegister(ctx, arguments[1:])
-	case "schedule-authorize", "schedule-authorization", "schedule-revoke":
-		return command.workflowScheduleConsent(ctx, arguments[0], arguments[1:])
-	case "schedule-continuation-preview", "schedule-continuation-confirm", "schedule-continuation-status", "schedule-continuation-revoke", "schedule-continuation-run":
-		return command.workflowScheduleContinuation(ctx, arguments[0], arguments[1:])
-	case "recurring-run":
-		return command.workflowRecurringForegroundRun(ctx, arguments[1:])
-	case "recurring-slot-prepare", "recurring-slot-status":
-		return command.workflowRecurringSlot(ctx, arguments[0], arguments[1:])
-	case "recurring-preview", "recurring-confirm", "recurring-status", "recurring-revoke":
-		return command.workflowRecurringSchedule(ctx, arguments[0], arguments[1:])
-	case "schedule-host-preview", "schedule-host-run":
-		return command.workflowScheduleForegroundHost(ctx, arguments[0], arguments[1:])
-	case "schedule-await-with-tail":
-		return command.workflowScheduleAwaitWithTail(ctx, arguments[1:])
-	case "schedule-await":
-		return command.workflowScheduleAwait(ctx, arguments[1:])
-	case "schedule-wake-status":
-		return command.workflowScheduleWakeStatus(ctx, arguments[1:])
-	case "schedule-watch":
-		return command.workflowScheduleWatch(ctx, arguments[1:])
-	case "schedule-dispatch-status":
-		return command.workflowScheduleDispatchStatus(ctx, arguments[1:])
-	case "schedule-tail-opt-in-preview", "schedule-tail-opt-in-confirm", "schedule-tail-opt-in-status", "schedule-tail-opt-in-revoke":
-		return command.workflowScheduleTailOptIn(ctx, arguments[0], arguments[1:])
-	case "schedule-authorization-preview":
-		return command.workflowScheduleAuthorizationPreview(ctx, arguments[1:])
-	case "schedule-check":
-		return command.workflowScheduleCheck(ctx, arguments[1:])
-	case "schedule-registration":
-		return command.workflowScheduleRegistration(ctx, arguments[1:])
-	case "schedule-preview":
-		return command.workflowSchedulePreview(arguments[1:])
-	case "history":
-		return command.workflowHistory(ctx, arguments[1:])
-	case "pause", "continue", "cancel", "retry":
-		return command.workflowControl(ctx, arguments[0], arguments[1:])
-	case "approve", "reject":
-		return command.workflowDecide(ctx, arguments[0], arguments[1:])
-	case "reconcile":
-		return command.workflowReconcile(ctx, arguments[1:])
-	default:
-		fmt.Fprintf(command.Stderr, "unknown workflow subcommand %q\n", arguments[0])
-		return ExitUsage
-	}
-}
-
-// workflowStatus 输出指定工作流的重放状态投影；只读，不触碰执行路径。
-func (command Command) workflowStatus(ctx context.Context, arguments []string) int {
-	flags := flag.NewFlagSet("workflow status", flag.ContinueOnError)
-	flags.SetOutput(command.Stderr)
-	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
-	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
-	jsonOutput := flags.Bool("json", false, "write the workflow status as NDJSON to stdout")
-	normalized := normalizeFlagsThenPositionals(arguments, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {},
-	})
-	if err := flags.Parse(normalized); err != nil {
-		return ExitUsage
-	}
-	if flags.NArg() != 1 {
-		fmt.Fprintln(command.Stderr, "workflow status requires a workflow ID")
-		return ExitUsage
-	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
-	}
-	view, err := command.Service.WorkflowStatus(ctx, *workspace, *stateDir, configuration, app.WorkflowID(flags.Arg(0)))
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "workflow status failed:", err)
-		return exitFor(err)
-	}
-	if *jsonOutput {
-		return command.writeJSONOutput("workflow status", view)
-	}
-	command.printWorkflowView(view)
-	return ExitOK
-}
-
-// workflowRun 创建固定计划工作流并顺序推进；需要人工介入时按稳定退出码
-// 退出并在错误信息中给出恢复指引。
-func (command Command) workflowRun(ctx context.Context, arguments []string) int {
-	flags := flag.NewFlagSet("workflow run", flag.ContinueOnError)
-	flags.SetOutput(command.Stderr)
-	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
-	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
-	jsonOutput := flags.Bool("json", false, "write the workflow outcome as NDJSON to stdout")
-	normalized := normalizeFlagsThenPositionals(arguments, map[string]struct{}{
-		"--workspace": {}, "--state-dir": {}, "--config": {},
-	})
-	if err := flags.Parse(normalized); err != nil {
-		return ExitUsage
-	}
-	if flags.NArg() != 1 {
-		fmt.Fprintln(command.Stderr, "workflow run requires a task text")
-		return ExitUsage
+		return comma…1864 tokens truncated…itUsage
 	}
 	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
 	if err != nil {
