@@ -90,6 +90,11 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 		if errors.Is(runErr, ErrReconcileBusy) {
 			return WorkflowOutcome{}, runErr
 		}
+		// 缺少证据时，保留原对账状态和具体原因；不推进步骤或追加结算事件。
+		if errors.Is(runErr, ErrReconcileEvidenceRequired) {
+			return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "provide external process evidence before reconciliation",
+				fmt.Errorf("%w: %w", ErrWaitingReconcile, runErr))
+		}
 		if err := execution.observeVersionedStepRun(ctx, snapshot.WorkflowID, node, attempt, builderAgentAttemptSession(snapshot, node.ID, node.Kind), runErr); err != nil {
 			return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", err)
 		}

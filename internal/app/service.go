@@ -26,6 +26,8 @@ var (
 	ErrActiveRun = errors.New("workspace already has an active run")
 	// ErrWaitingReconcile 表示悬而未决的副作用必须由人工先对账。
 	ErrWaitingReconcile = ports.ErrWaitingReconcile
+	// ErrReconcileEvidenceRequired 表示尚未提供进程操作对账需要的外部证据。
+	ErrReconcileEvidenceRequired = errors.New("process reconciliation requires evidence")
 	// ErrConfigDrift 表示当前配置与运行创建时冻结的配置不一致。
 	ErrConfigDrift = errors.New("frozen config fingerprint does not match current configuration")
 	// ErrStateCorrupt 表示事件日志或制品引用无法通过完整性校验。
