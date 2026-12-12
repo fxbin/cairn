@@ -607,6 +607,7 @@ Usage:
   cairn workflow resume <workflow-id> [--seq <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow accept <workflow-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn workflow definitions|history [scope flags] [--json]
+  cairn workflow evidence <instance|data-receipt|model-attempt> <id> [scope flags] [--json]
   cairn workflow save-definition <draft.json> [--expected-revision <n>] [scope flags] [--json]
   cairn workflow schedule-register <schedule-id> <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --first-at <RFC3339> --interval <duration> [--miss skip|run_once|fail] [scope flags] [--json]
   cairn workflow schedule-registration <schedule-id> [scope flags] [--json]
