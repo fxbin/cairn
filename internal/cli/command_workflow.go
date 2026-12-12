@@ -135,8 +135,9 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 // workflowArtifactReference 依据已有节点证据读回一个引用，不提供正文或操作入口。
 func (command Command) workflowArtifactReference(ctx context.Context, arguments []string) int {
 	const label = "workflow artifact-ref"
-	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id> <node-id> [--expected-ref <sha256>]")
+	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id> <node-id> [--attempt <n>] [--expected-ref <sha256>]")
 	expected := flags.String("expected-ref", "", "require this previously observed artifact reference ID")
+	attempt := flags.Int("attempt", 0, "select an exact historical instance attempt")
 	if !flags.parse(arguments, 3) {
 		return ExitUsage
 	}
@@ -150,7 +151,16 @@ func (command Command) workflowArtifactReference(ctx context.Context, arguments 
 	if err != nil {
 		return ExitUsage
 	}
-	ref, err := command.Service.ReadWorkflowArtifactReference(ctx, scope, flags.Arg(0), flags.Arg(1), flags.Arg(2), *expected)
+	var ref app.WorkflowArtifactReference
+	if *attempt < 0 || (*attempt > 0 && flags.Arg(0) != app.WorkflowEvidenceInstance) {
+		fmt.Fprintln(command.Stderr, "an explicit artifact attempt requires a positive instance attempt")
+		return ExitUsage
+	}
+	if *attempt > 0 {
+		ref, err = command.Service.ReadWorkflowAttemptArtifactReference(ctx, scope, flags.Arg(1), flags.Arg(2), *attempt, *expected)
+	} else {
+		ref, err = command.Service.ReadWorkflowArtifactReference(ctx, scope, flags.Arg(0), flags.Arg(1), flags.Arg(2), *expected)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -165,7 +175,8 @@ func (command Command) workflowArtifactReference(ctx context.Context, arguments 
 // workflowEvidence 只读输出选定来源的统一节点证据。
 func (command Command) workflowEvidence(ctx context.Context, arguments []string) int {
 	const label = "workflow evidence"
-	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id>")
+	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id> [--expected-seq <n>]")
+	expectedSeq := flags.Uint64("expected-seq", 0, "require this previously observed instance sequence")
 	if !flags.parse(arguments, 2) {
 		return ExitUsage
 	}
@@ -180,8 +191,16 @@ func (command Command) workflowEvidence(ctx context.Context, arguments []string)
 	if err != nil {
 		return ExitUsage
 	}
+	if *expectedSeq != 0 && source != app.WorkflowEvidenceInstance {
+		fmt.Fprintln(command.Stderr, "an expected sequence requires instance evidence")
+		return ExitUsage
+	}
 	result, err := command.Service.ReadWorkflowNodeEvidence(ctx, scope, source, flags.Arg(1))
 	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if err := result.RequireSequence(*expectedSeq); err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}

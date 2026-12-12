@@ -30,15 +30,24 @@ type WorkflowNodeEvidence struct {
 	Nodes            []WorkflowNodeEvidenceRow `json:"nodes"`
 }
 
+// RequireSequence 拒绝将变化后的实例证据当作调用方刚观察到的同一快照。
+func (view WorkflowNodeEvidence) RequireSequence(expected uint64) error {
+	if expected != 0 && (view.Source != WorkflowEvidenceInstance || view.Sequence != expected) {
+		return fmt.Errorf("%w: observed workflow sequence does not match", workflow.ErrConflict)
+	}
+	return nil
+}
+
 // WorkflowNodeEvidenceRow 只有实例来源可列 Run；只见到绑定时不称 Run 已核验。
 type WorkflowNodeEvidenceRow struct {
-	NodeID         string                     `json:"node_id"`
-	State          string                     `json:"state"`
-	Detail         string                     `json:"detail,omitempty"`
-	Attempt        int                        `json:"attempt,omitempty"`
-	RunID          domain.RunID               `json:"run_id,omitempty"`
-	OutputDigest   string                     `json:"output_digest,omitempty"`
-	OutputRef      *WorkflowArtifactReference `json:"output_ref,omitempty"`
+	NodeID         string                      `json:"node_id"`
+	State          string                      `json:"state"`
+	Detail         string                      `json:"detail,omitempty"`
+	Attempt        int                         `json:"attempt,omitempty"`
+	RunID          domain.RunID                `json:"run_id,omitempty"`
+	OutputDigest   string                      `json:"output_digest,omitempty"`
+	OutputRef      *WorkflowArtifactReference  `json:"output_ref,omitempty"`
+	InputRefs      []WorkflowArtifactReference `json:"input_refs,omitempty"`
 	verifiedOutput bool
 	BlockedBy      []string `json:"blocked_by,omitempty"`
 }
@@ -97,13 +106,105 @@ func attachWorkflowArtifactReferences(view *WorkflowNodeEvidence) error {
 			}
 			storage = "verified_artifact"
 		}
-		ref := WorkflowArtifactReference{Version: 1, Storage: storage, Source: view.Source, SourceID: view.SourceID, WorkspaceHash: view.WorkspaceHash, DefinitionID: view.DefinitionID, Revision: view.Revision, DefinitionDigest: view.DefinitionDigest, NodeID: row.NodeID, Attempt: row.Attempt, RunID: row.RunID, OutputDigest: row.OutputDigest}
-		id, err := canonicaljson.Fingerprint("cairn-workflow-artifact-reference-v1", ref)
+		ref, err := newWorkflowArtifactReference(*view, storage, row.NodeID, row.Attempt, row.RunID, row.OutputDigest)
 		if err != nil {
 			return err
 		}
-		ref.ID = id
 		row.OutputRef = &ref
+	}
+	return nil
+}
+
+// newWorkflowArtifactReference 保持原引用域，同一上游尝试在输出、下游依赖和历史查询中得到相同 ID。
+func newWorkflowArtifactReference(view WorkflowNodeEvidence, storage, node string, attempt int, run domain.RunID, digest string) (WorkflowArtifactReference, error) {
+	ref := WorkflowArtifactReference{Version: 1, Storage: storage, Source: view.Source, SourceID: view.SourceID, WorkspaceHash: view.WorkspaceHash, DefinitionID: view.DefinitionID, Revision: view.Revision, DefinitionDigest: view.DefinitionDigest, NodeID: node, Attempt: attempt, RunID: run, OutputDigest: digest}
+	id, err := canonicaljson.Fingerprint("cairn-workflow-artifact-reference-v1", ref)
+	if err != nil {
+		return WorkflowArtifactReference{}, err
+	}
+	ref.ID = id
+	return ref, nil
+}
+
+// workflowInstanceEvidenceHeader 绑定实例的已校验模板与工作区，不接受历史未版本化流程。
+func workflowInstanceEvidenceHeader(view WorkflowStatusView) (WorkflowNodeEvidence, error) {
+	if view.Definition == nil {
+		return WorkflowNodeEvidence{}, errors.New("node evidence for an instance requires a versioned workflow definition")
+	}
+	return WorkflowNodeEvidence{Version: 1, Source: WorkflowEvidenceInstance, SourceID: view.WorkflowID, WorkspaceHash: view.WorkspaceHash, DefinitionID: string(view.Definition.ID), Revision: view.Definition.Revision, DefinitionDigest: view.Definition.Artifact.SHA256, Sequence: view.Sequence, Nodes: []WorkflowNodeEvidenceRow{}}, nil
+}
+
+// verifiedWorkflowAttemptArtifact 仅接收 WorkflowStatus 已重放并核对过的成功终态尝试。
+func verifiedWorkflowAttemptArtifact(view WorkflowNodeEvidence, node string, attempt workflow.Attempt) (WorkflowArtifactReference, error) {
+	if attempt.Number < 1 || attempt.State != workflow.StepSucceeded || attempt.RunID == "" || attempt.Terminal == nil ||
+		!validBuilderReceiptDigest(attempt.Output.SHA) || attempt.Output.Ref != attempt.Output.SHA {
+		return WorkflowArtifactReference{}, fmt.Errorf("%w: no verified artifact for this workflow attempt", workflow.ErrConflict)
+	}
+	return newWorkflowArtifactReference(view, "verified_artifact", node, attempt.Number, attempt.RunID, attempt.Output.SHA)
+}
+
+// ReadWorkflowAttemptArtifactReference 冷查一个明确的历史实例尝试，不把新尝试的产物冒充旧依赖。
+func (service Service) ReadWorkflowAttemptArtifactReference(ctx context.Context, scope WorkflowScope, id, nodeID string, attemptNumber int, expected string) (WorkflowArtifactReference, error) {
+	if attemptNumber < 1 || (expected != "" && !validBuilderReceiptDigest(expected)) {
+		return WorkflowArtifactReference{}, fmt.Errorf("%w: invalid artifact attempt or expected reference", workflow.ErrConflict)
+	}
+	view, err := service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, workflow.ID(id))
+	if err != nil {
+		return WorkflowArtifactReference{}, err
+	}
+	header, err := workflowInstanceEvidenceHeader(view)
+	if err != nil {
+		return WorkflowArtifactReference{}, err
+	}
+	for _, step := range view.Steps {
+		if step.ID != nodeID {
+			continue
+		}
+		for _, attempt := range step.Attempts {
+			if attempt.Number != attemptNumber {
+				continue
+			}
+			ref, err := verifiedWorkflowAttemptArtifact(header, nodeID, attempt)
+			if err != nil {
+				return WorkflowArtifactReference{}, err
+			}
+			if expected != "" && ref.ID != expected {
+				return WorkflowArtifactReference{}, fmt.Errorf("%w: artifact reference does not match the selected workflow attempt", workflow.ErrConflict)
+			}
+			return ref, nil
+		}
+	}
+	return WorkflowArtifactReference{}, fmt.Errorf("%w: no verified artifact for this workflow attempt", workflow.ErrConflict)
+}
+
+// attachWorkflowInputReferences 只用已经冻结的依赖记录；没有尝试的节点不获得推断输入。
+func attachWorkflowInputReferences(evidence *WorkflowNodeEvidence, view WorkflowStatusView) error {
+	preceding := make(map[string][]workflow.Attempt, len(view.Steps))
+	for i, step := range view.Steps {
+		if n := len(step.Attempts); n > 0 {
+			for _, dep := range step.Attempts[n-1].Dependencies {
+				var found bool
+				for _, prior := range preceding[dep.StepID] {
+					if prior.Number != dep.Attempt {
+						continue
+					}
+					if prior.Output.Ref != dep.Output.Ref || prior.Output.SHA != dep.Output.SHA {
+						return fmt.Errorf("%w: workflow input digest does not match its frozen attempt", ErrStateCorrupt)
+					}
+					ref, err := verifiedWorkflowAttemptArtifact(*evidence, dep.StepID, prior)
+					if err != nil {
+						return fmt.Errorf("%w: workflow input has no verified artifact: %v", ErrStateCorrupt, err)
+					}
+					evidence.Nodes[i].InputRefs = append(evidence.Nodes[i].InputRefs, ref)
+					found = true
+					break
+				}
+				if !found {
+					return fmt.Errorf("%w: workflow input has no bound upstream attempt", ErrStateCorrupt)
+				}
+			}
+		}
+		preceding[step.ID] = step.Attempts
 	}
 	return nil
 }
@@ -117,13 +218,15 @@ func (service Service) ReadWorkflowNodeEvidence(ctx context.Context, scope Workf
 		if err != nil {
 			return WorkflowNodeEvidence{}, err
 		}
-		if view.Definition == nil {
-			return WorkflowNodeEvidence{}, errors.New("node evidence for an instance requires a versioned workflow definition")
+		result, err = workflowInstanceEvidenceHeader(view)
+		if err != nil {
+			return WorkflowNodeEvidence{}, err
 		}
-		result.WorkspaceHash, result.DefinitionID = view.WorkspaceHash, string(view.Definition.ID)
-		result.Revision, result.DefinitionDigest, result.Sequence = view.Definition.Revision, view.Definition.Artifact.SHA256, view.Sequence
 		for i, step := range view.Steps {
 			result.Nodes = append(result.Nodes, instanceNodeEvidence(view, i, step))
+		}
+		if err := attachWorkflowInputReferences(&result, view); err != nil {
+			return WorkflowNodeEvidence{}, err
 		}
 	case WorkflowEvidenceDataReceipt:
 		v, err := service.ReadBuilderDataReceipt(ctx, scope, id)
