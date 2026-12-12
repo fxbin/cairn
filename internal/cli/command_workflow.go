@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-preview, builder-data-run, builder-data-receipt, builder-data-series-preview, builder-data-series-run, builder-data-series-status, evidence, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-preview, builder-data-run, builder-data-receipt, builder-data-series-preview, builder-data-series-run, builder-data-series-status, evidence, artifact-ref, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -66,6 +66,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowBuilderPreview(ctx, arguments[1:])
 	case "memory-preview", "memory-capture":
 		return command.workflowMemory(ctx, arguments[0], arguments[1:])
+	case "artifact-ref":
+		return command.workflowArtifactReference(ctx, arguments[1:])
 	case "evidence":
 		return command.workflowEvidence(ctx, arguments[1:])
 	case "status":
@@ -128,6 +130,36 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		fmt.Fprintf(command.Stderr, "unknown workflow subcommand %q\n", arguments[0])
 		return ExitUsage
 	}
+}
+
+// workflowArtifactReference 依据已有节点证据读回一个引用，不提供正文或操作入口。
+func (command Command) workflowArtifactReference(ctx context.Context, arguments []string) int {
+	const label = "workflow artifact-ref"
+	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id> <node-id> [--expected-ref <sha256>]")
+	expected := flags.String("expected-ref", "", "require this previously observed artifact reference ID")
+	if !flags.parse(arguments, 3) {
+		return ExitUsage
+	}
+	switch flags.Arg(0) {
+	case app.WorkflowEvidenceInstance, app.WorkflowEvidenceDataReceipt, app.WorkflowEvidenceModelAttempt:
+	default:
+		fmt.Fprintln(command.Stderr, "artifact reference source must be instance, data-receipt, or model-attempt")
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	ref, err := command.Service.ReadWorkflowArtifactReference(ctx, scope, flags.Arg(0), flags.Arg(1), flags.Arg(2), *expected)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, ref)
+	}
+	fmt.Fprintf(command.Stdout, "%s · %s · %s\n", ref.ID, ref.Storage, ref.OutputDigest)
+	return ExitOK
 }
 
 // workflowEvidence 只读输出选定来源的统一节点证据。
