@@ -123,6 +123,10 @@ func validateWorkflowDraftFields(body []byte) error {
 	for name := range fields {
 		switch name {
 		case "id", "name", "nodes":
+		case "verification":
+			if err := validateWorkflowDraftVerificationFields(fields[name]); err != nil {
+				return err
+			}
 		default:
 			return errors.New("unknown or incorrectly cased workflow definition field")
 		}
@@ -154,6 +158,41 @@ func validateWorkflowDraftFields(body []byte) error {
 				}
 			default:
 				return errors.New("unknown or incorrectly cased workflow node field")
+			}
+		}
+	}
+	return nil
+}
+
+// validateWorkflowDraftVerificationFields 保持验收合同及条款字段的大小写严格校验。
+// 合同的版本、摘要和执行约束仍由原有工作流验证层负责。
+func validateWorkflowDraftVerificationFields(body json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return errors.New("workflow verification must be a JSON object")
+	}
+	for key := range fields {
+		switch key {
+		case "version", "criteria", "digest":
+		default:
+			return errors.New("unknown or incorrectly cased workflow verification field")
+		}
+	}
+	var criteria []map[string]json.RawMessage
+	if raw, ok := fields["criteria"]; ok {
+		if err := json.Unmarshal(raw, &criteria); err != nil || criteria == nil {
+			return errors.New("workflow verification criteria must be an array of JSON objects")
+		}
+	}
+	for _, criterion := range criteria {
+		if criterion == nil {
+			return errors.New("workflow verification criterion must be a JSON object")
+		}
+		for key := range criterion {
+			switch key {
+			case "id", "statement", "required", "checks":
+			default:
+				return errors.New("unknown or incorrectly cased workflow verification criterion field")
 			}
 		}
 	}
