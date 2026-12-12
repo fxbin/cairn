@@ -201,7 +201,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 		return RunResult{}, errors.New("reconciliation note is required")
 	}
 	if projection.PendingOperation.SideEffectClass == "process" && strings.TrimSpace(options.Evidence) == "" {
-		return RunResult{}, errors.New("process reconciliation requires evidence")
+		return RunResult{}, ErrReconcileEvidenceRequired
 	}
 	var rewindPlan rewindPlanArtifact
 	var isRewind, isWorkflowScript bool
