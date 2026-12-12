@@ -73,7 +73,156 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 	case "run":
 		return command.workflowRun(ctx, arguments[1:])
 	case "resume":
-		return comma…1864 tokens truncated…itUsage
+		return command.workflowResume(ctx, arguments[1:])
+	case "accept":
+		return command.workflowAccept(ctx, arguments[1:])
+	case "definitions":
+		return command.workflowDefinitions(ctx, arguments[1:])
+	case "save-definition":
+		return command.workflowSaveDefinition(ctx, arguments[1:])
+	case "start":
+		return command.workflowStart(ctx, arguments[1:])
+	case "schedule-register":
+		return command.workflowScheduleRegister(ctx, arguments[1:])
+	case "schedule-authorize", "schedule-authorization", "schedule-revoke":
+		return command.workflowScheduleConsent(ctx, arguments[0], arguments[1:])
+	case "schedule-continuation-preview", "schedule-continuation-confirm", "schedule-continuation-status", "schedule-continuation-revoke", "schedule-continuation-run":
+		return command.workflowScheduleContinuation(ctx, arguments[0], arguments[1:])
+	case "recurring-run":
+		return command.workflowRecurringForegroundRun(ctx, arguments[1:])
+	case "recurring-slot-prepare", "recurring-slot-status":
+		return command.workflowRecurringSlot(ctx, arguments[0], arguments[1:])
+	case "recurring-preview", "recurring-confirm", "recurring-status", "recurring-revoke":
+		return command.workflowRecurringSchedule(ctx, arguments[0], arguments[1:])
+	case "schedule-host-preview", "schedule-host-run":
+		return command.workflowScheduleForegroundHost(ctx, arguments[0], arguments[1:])
+	case "schedule-await-with-tail":
+		return command.workflowScheduleAwaitWithTail(ctx, arguments[1:])
+	case "schedule-await":
+		return command.workflowScheduleAwait(ctx, arguments[1:])
+	case "schedule-wake-status":
+		return command.workflowScheduleWakeStatus(ctx, arguments[1:])
+	case "schedule-watch":
+		return command.workflowScheduleWatch(ctx, arguments[1:])
+	case "schedule-dispatch-status":
+		return command.workflowScheduleDispatchStatus(ctx, arguments[1:])
+	case "schedule-tail-opt-in-preview", "schedule-tail-opt-in-confirm", "schedule-tail-opt-in-status", "schedule-tail-opt-in-revoke":
+		return command.workflowScheduleTailOptIn(ctx, arguments[0], arguments[1:])
+	case "schedule-authorization-preview":
+		return command.workflowScheduleAuthorizationPreview(ctx, arguments[1:])
+	case "schedule-check":
+		return command.workflowScheduleCheck(ctx, arguments[1:])
+	case "schedule-registration":
+		return command.workflowScheduleRegistration(ctx, arguments[1:])
+	case "schedule-preview":
+		return command.workflowSchedulePreview(arguments[1:])
+	case "history":
+		return command.workflowHistory(ctx, arguments[1:])
+	case "pause", "continue", "cancel", "retry":
+		return command.workflowControl(ctx, arguments[0], arguments[1:])
+	case "approve", "reject":
+		return command.workflowDecide(ctx, arguments[0], arguments[1:])
+	case "reconcile":
+		return command.workflowReconcile(ctx, arguments[1:])
+	default:
+		fmt.Fprintf(command.Stderr, "unknown workflow subcommand %q\n", arguments[0])
+		return ExitUsage
+	}
+}
+
+// workflowEvidence 只读输出选定来源的统一节点证据。
+func (command Command) workflowEvidence(ctx context.Context, arguments []string) int {
+	const label = "workflow evidence"
+	flags := command.appFlags(label, "<instance|data-receipt|model-attempt> <id>")
+	if !flags.parse(arguments, 2) {
+		return ExitUsage
+	}
+	source := flags.Arg(0)
+	switch source {
+	case app.WorkflowEvidenceInstance, app.WorkflowEvidenceDataReceipt, app.WorkflowEvidenceModelAttempt:
+	default:
+		fmt.Fprintln(command.Stderr, "evidence source must be instance, data-receipt, or model-attempt")
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	result, err := command.Service.ReadWorkflowNodeEvidence(ctx, scope, source, flags.Arg(1))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, result)
+	}
+	fmt.Fprintf(command.Stdout, "%s %s · definition %s revision %d\n", result.Source, result.SourceID, result.DefinitionID, result.Revision)
+	for _, node := range result.Nodes {
+		fmt.Fprintf(command.Stdout, "%s: %s", node.NodeID, node.State)
+		if node.Detail != "" {
+			fmt.Fprintf(command.Stdout, " (%s)", node.Detail)
+		}
+		if node.OutputDigest != "" {
+			fmt.Fprint(command.Stdout, " · ", node.OutputDigest)
+		}
+		fmt.Fprintln(command.Stdout)
+	}
+	return ExitOK
+}
+
+// workflowStatus 输出指定工作流的重放状态投影；只读，不触碰执行路径。
+func (command Command) workflowStatus(ctx context.Context, arguments []string) int {
+	flags := flag.NewFlagSet("workflow status", flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
+	stateDir := flags.String("state-dir", "", "state directory")
+	configPath := flags.String("config", "", "configuration path")
+	jsonOutput := flags.Bool("json", false, "write the workflow status as NDJSON to stdout")
+	normalized := normalizeFlagsThenPositionals(arguments, map[string]struct{}{
+		"--workspace": {}, "--state-dir": {}, "--config": {},
+	})
+	if err := flags.Parse(normalized); err != nil {
+		return ExitUsage
+	}
+	if flags.NArg() != 1 {
+		fmt.Fprintln(command.Stderr, "workflow status requires a workflow ID")
+		return ExitUsage
+	}
+	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.WorkflowStatus(ctx, *workspace, *stateDir, configuration, app.WorkflowID(flags.Arg(0)))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "workflow status failed:", err)
+		return exitFor(err)
+	}
+	if *jsonOutput {
+		return command.writeJSONOutput("workflow status", view)
+	}
+	command.printWorkflowView(view)
+	return ExitOK
+}
+
+// workflowRun 创建固定计划工作流并顺序推进；需要人工介入时按稳定退出码
+// 退出并在错误信息中给出恢复指引。
+func (command Command) workflowRun(ctx context.Context, arguments []string) int {
+	flags := flag.NewFlagSet("workflow run", flag.ContinueOnError)
+	flags.SetOutput(command.Stderr)
+	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
+	stateDir := flags.String("state-dir", "", "state directory")
+	configPath := flags.String("config", "", "configuration path")
+	jsonOutput := flags.Bool("json", false, "write the workflow outcome as NDJSON to stdout")
+	normalized := normalizeFlagsThenPositionals(arguments, map[string]struct{}{
+		"--workspace": {}, "--state-dir": {}, "--config": {},
+	})
+	if err := flags.Parse(normalized); err != nil {
+		return ExitUsage
+	}
+	if flags.NArg() != 1 {
+		fmt.Fprintln(command.Stderr, "workflow run requires a task text")
+		return ExitUsage
 	}
 	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
 	if err != nil {
