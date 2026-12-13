@@ -252,7 +252,7 @@ func taskContextLatestReport(ctx context.Context, execution workflowExecution, s
 		return
 	}
 	defer journal.Close()
-	report, err := execution.checkWorkflowAttemptOutput(ctx, journal, snapshot, definition, kind, *latest)
+	report, err := execution.checkWorkflowAttemptOutput(ctx, newWorkflowAttemptEvidenceReader(journal, execution.workspaceHash), snapshot, definition, kind, *latest)
 	if err != nil {
 		input.ReferenceFailure = taskContextBlocked(contract.TaskReasonReferenceViewInvalid)
 		return
