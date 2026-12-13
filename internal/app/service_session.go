@@ -19,14 +19,10 @@ import (
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
-	"github.com/fxbin/cairn/internal/ports"
 )
 
 // 生命周期。日志内容或跨工作区身份不一致时失败关闭。
-func listRunHistory(ctx context.Context, journal interface {
-	ports.Journal
-	ports.RunLister
-}, workspaceHash string, observe func(domain.RunProjection) OperationLivenessState) ([]RunHistoryItem, error) {
+func listRunHistory(ctx context.Context, journal sessionHistoryReader, workspaceHash string, observe func(domain.RunProjection) OperationLivenessState) ([]RunHistoryItem, error) {
 	runIDs, err := journal.RunIDs(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -85,10 +81,7 @@ func listRunHistory(ctx context.Context, journal interface {
 // 已终结且会话标识一致；同一会话不得创建第二个根。显式回退仍可从合法的
 // 历史中间节点分叉，不受唯一链尾门禁约束。跨会话分支只能通过 fork_source
 // 指向已终结来源 run，且只允许出现在新会话根上。
-func validateSessionLink(ctx context.Context, journal interface {
-	ports.Journal
-	ports.RunLister
-}, stateDir, workspaceHash string, options RunOptions) error {
+func validateSessionLink(ctx context.Context, journal sessionHistoryReader, stateDir, workspaceHash string, options RunOptions) error {
 	if options.ForkSource != nil && options.PrevRunID != "" {
 		return fmt.Errorf("%w: fork_source is mutually exclusive with prev_run_id", ErrSessionContinuation)
 	}
@@ -148,7 +141,7 @@ func validateSessionLink(ctx context.Context, journal interface {
 // validateSessionAncestors 沿直接前驱的 PrevRunID 回溯完整祖先链；每个祖先
 // 都必须属于同一工作区和会话、处于终态，并通过当前 v2 冻结合同校验。该校验
 // 与唯一链尾约束分离，使显式回退仍可分叉，但不能从含旧合同的历史继续运行。
-func validateSessionAncestors(ctx context.Context, journal ports.Journal, stateDir, workspaceHash string, direct domain.RunProjection) error {
+func validateSessionAncestors(ctx context.Context, journal sessionHistoryReader, stateDir, workspaceHash string, direct domain.RunProjection) error {
 	visited := map[domain.RunID]struct{}{direct.ID: {}}
 	for ancestorID := direct.PrevRunID; ancestorID != ""; {
 		if _, duplicate := visited[ancestorID]; duplicate {
@@ -189,10 +182,7 @@ func validateSessionAncestors(ctx context.Context, journal ports.Journal, stateD
 // validateSessionForkSource 校验跨会话分支根的来源锚点：来源必须存在于当前
 // 工作区、已终结、制品与冻结合同完整、事件边界与锚点一致，且其祖先链无环、
 // 无跨会话冒充边。SessionID 若显式给出则必须尚未占用。
-func validateSessionForkSource(ctx context.Context, journal interface {
-	ports.Journal
-	ports.RunLister
-}, stateDir, workspaceHash string, options RunOptions) error {
+func validateSessionForkSource(ctx context.Context, journal sessionHistoryReader, stateDir, workspaceHash string, options RunOptions) error {
 	source := options.ForkSource
 	if source == nil {
 		return fmt.Errorf("%w: fork source is required", ErrSessionContinuation)
@@ -252,7 +242,7 @@ func validateSessionForkSource(ctx context.Context, journal interface {
 
 // validateSessionAncestryAcyclic 沿 prev_run_id 与会话根的 fork_source 回溯
 // 完整祖先图，拒绝环、缺失节点和同时携带两种边的冒充记录。
-func validateSessionAncestryAcyclic(ctx context.Context, journal ports.Journal, stateDir, workspaceHash string, start domain.RunID) error {
+func validateSessionAncestryAcyclic(ctx context.Context, journal sessionHistoryReader, stateDir, workspaceHash string, start domain.RunID) error {
 	visited := map[domain.RunID]struct{}{}
 	current := start
 	for current != "" {
@@ -329,10 +319,7 @@ func (service Service) ResolveSessionContinuation(ctx context.Context, workspace
 // resolveSessionContinuation 在已打开日志上重建并验证会话链；整条会话必须
 // 使用当前 v2 冻结合同、连通、无环、无分叉且均已终结，所选运行必须是
 // 唯一链尾。
-func resolveSessionContinuation(ctx context.Context, journal interface {
-	ports.Journal
-	ports.RunLister
-}, stateDir, workspaceHash string, runID domain.RunID) (SessionContinuation, error) {
+func resolveSessionContinuation(ctx context.Context, journal sessionHistoryReader, stateDir, workspaceHash string, runID domain.RunID) (SessionContinuation, error) {
 	items, err := listRunHistory(ctx, journal, workspaceHash, nil)
 	if err != nil {
 		return SessionContinuation{}, err
@@ -534,10 +521,7 @@ func (service Service) ListSessionTree(ctx context.Context, workspacePath, state
 }
 
 // buildSessionTree 从已打开日志回放全部运行并组装会话树投影。
-func buildSessionTree(ctx context.Context, journal interface {
-	ports.Journal
-	ports.RunLister
-}, workspaceHash string) (SessionTree, error) {
+func buildSessionTree(ctx context.Context, journal sessionHistoryReader, workspaceHash string) (SessionTree, error) {
 	items, err := listRunHistory(ctx, journal, workspaceHash, nil)
 	if err != nil {
 		return SessionTree{}, err
