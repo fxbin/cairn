@@ -1,5 +1,5 @@
 // [INPUT]: 依赖实例尝试、冻结模板、Run Journal 与制品库。
-// [OUTPUT]: 在工作区锁下绑定 Run，并按持久事实结算步骤或等待对账。
+// [OUTPUT]: 在工作区锁下绑定 Run 与请求限额，并按持久事实结算步骤或等待对账。
 // [POS]: 复用 App 已有 Run 入口。工作流链只存运行动作的引用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -195,7 +195,7 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 		StateDir: execution.stateDir, Config: configuration, SessionID: snapshot.SessionID, PrevRunID: previous,
 		PreassignedRunID: runID, OnEvent: execution.onEvent,
 		DisableUserInstructions: execution.service.isolatedRehearsal,
-		workflowLink:            &workflowRunLink{WorkflowID: string(snapshot.WorkflowID), StepID: node.ID},
+		workflowLink:            &workflowRunLink{WorkflowID: string(snapshot.WorkflowID), StepID: node.ID, MaxModelRequests: execution.definition.MaxModelRequests},
 	}
 	if isBuilderAgentDefinition(execution.definition.ID) {
 		input.DisableUserInstructions = true
@@ -243,6 +243,11 @@ func (execution workflowExecution) startVersionedStepRun(ctx context.Context, sn
 		}
 		if err := execution.requireActiveTaskWorkflow(ctx, snapshot); err != nil {
 			return err
+		}
+		if execution.definition.MaxModelRequests != 0 && node.Kind != workflow.StepKindVerify {
+			if err := bindWorkflowRequestLimit(ctx, boot, snapshot, *input.workflowLink, nil); err != nil {
+				return err
+			}
 		}
 		if reworkVersion != "" {
 			if err := requireWorkflowVerificationVersion(boot, reworkVersion); err != nil {

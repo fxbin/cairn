@@ -1,6 +1,6 @@
 // [INPUT]: 模型端口、冻结消息与工具规格。
 // [OUTPUT]: 收集响应并校验协议、用量和调用结构。
-// [POS]: Loop 模型边界。请求前冻结授权作用域。
+// [POS]: Loop 模型边界。请求前冻结授权作用域，受限工作流不发布委派工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package agent
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/contract"
@@ -73,6 +74,9 @@ func (loop *Loop) callModel(ctx context.Context, messages []ports.Message) (coll
 	toolCallIDs := make(map[string]struct{})
 	done := false
 	specs := loop.Tools.Specs()
+	if loop.WorkflowModelRequestAllowance != nil {
+		specs = slices.DeleteFunc(slices.Clone(specs), func(spec ports.ToolSpec) bool { return spec.Name == contract.DelegateTaskName })
+	}
 	if err := loop.captureRequestScope(specs); err != nil {
 		return response, err
 	}

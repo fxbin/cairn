@@ -1,5 +1,5 @@
 // [INPUT]: 依赖任务版本和冻结定义的制品引用。
-// [OUTPUT]: 持久绑定一个待创建或已核验的工作流实例。
+// [OUTPUT]: 持久绑定一个待创建或已核验的工作流实例及其可选总请求限额。
 // [POS]: 任务先固定实例身份。应用层核验工作流创建事实后完成绑定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -18,6 +18,7 @@ type WorkflowBinding struct {
 	ConfigFingerprint  string       `json:"config_fingerprint"`
 	AuthorizedRevision uint64       `json:"authorized_revision"`
 	ReworkAttempts     int          `json:"rework_attempts"`
+	MaxModelRequests   uint64       `json:"max_model_requests,omitempty"`
 	ReviewedPlanDigest string       `json:"reviewed_plan_digest,omitempty"`
 	Attached           bool         `json:"attached"`
 }
