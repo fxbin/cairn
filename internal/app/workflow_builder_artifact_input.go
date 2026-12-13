@@ -24,21 +24,31 @@ type BuilderArtifactInputOptions struct {
 	ArtifactDigest string
 	TargetNodeID   string
 	SourceField    string
+	WorkflowSource *WorkflowScriptArtifactSource
+}
+
+// WorkflowScriptArtifactSource 固定同一实例中的一次脚本尝试及预先查得的制品身份。
+type WorkflowScriptArtifactSource struct {
+	InstanceID  string
+	NodeID      string
+	Attempt     int
+	ReferenceID string
 }
 
 // BuilderArtifactInputReview 记清来源和目标的精确范围，不回显额外正文。
 type BuilderArtifactInputReview struct {
-	Data           BuilderDataReview `json:"data"`
-	ArtifactDigest string            `json:"artifact_digest"`
-	SourceAttempt  string            `json:"source_attempt_id"`
-	SourceDraft    string            `json:"source_draft_id"`
-	SourceRevision uint64            `json:"source_draft_revision"`
-	SourceNode     string            `json:"source_node_id"`
-	SourceOutput   string            `json:"source_output_digest"`
-	SourceField    string            `json:"source_field,omitempty"`
-	ProjectedInput string            `json:"projected_input_digest,omitempty"`
-	TargetNode     string            `json:"target_node_id"`
-	Digest         string            `json:"digest"`
+	Data             BuilderDataReview          `json:"data"`
+	ArtifactDigest   string                     `json:"artifact_digest"`
+	SourceAttempt    string                     `json:"source_attempt_id,omitempty"`
+	SourceDraft      string                     `json:"source_draft_id,omitempty"`
+	SourceRevision   uint64                     `json:"source_draft_revision,omitempty"`
+	SourceNode       string                     `json:"source_node_id,omitempty"`
+	SourceOutput     string                     `json:"source_output_digest,omitempty"`
+	SourceField      string                     `json:"source_field,omitempty"`
+	ProjectedInput   string                     `json:"projected_input_digest,omitempty"`
+	TargetNode       string                     `json:"target_node_id"`
+	Digest           string                     `json:"digest"`
+	WorkflowArtifact *WorkflowArtifactReference `json:"workflow_artifact,omitempty"`
 }
 
 // BuilderArtifactInputExecution 仅返回这次本地计算，不保存新制品。
@@ -120,11 +130,7 @@ func (service Service) compileBuilderArtifactInput(ctx context.Context, scope Wo
 	if !workflow.DefinitionID(options.TargetNodeID).Valid() {
 		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
 	}
-	source, err := service.ReadBuilderModelArtifact(ctx, scope, options.ArtifactDigest)
-	if err != nil {
-		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
-	}
-	input, err := projectBuilderArtifactInput(source, options.SourceField)
+	v, input, err := service.builderLocalArtifactSource(ctx, scope, options)
 	if err != nil {
 		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
 	}
@@ -137,11 +143,7 @@ func (service Service) compileBuilderArtifactInput(ctx context.Context, scope Wo
 	if err != nil {
 		return BuilderArtifactInputReview{}, workflow.BuilderDataPlan{}, err
 	}
-	v := BuilderArtifactInputReview{
-		Data: review, ArtifactDigest: options.ArtifactDigest, SourceAttempt: source.AttemptID,
-		SourceDraft: source.DraftID, SourceRevision: source.DraftVersion, SourceNode: source.NodeID,
-		SourceOutput: source.OutputDigest, TargetNode: options.TargetNodeID,
-	}
+	v.Data, v.TargetNode = review, options.TargetNodeID
 	if options.SourceField != "" {
 		sum := sha256.Sum256([]byte(input))
 		v.SourceField, v.ProjectedInput = options.SourceField, fmt.Sprintf("sha256:%x", sum)
@@ -156,6 +158,80 @@ func (service Service) compileBuilderArtifactInput(ctx context.Context, scope Wo
 	sum := sha256.Sum256(append([]byte("cairn-builder-artifact-local-input-v1\x00"), body...))
 	v.Digest = fmt.Sprintf("sha256:%x", sum)
 	return v, plan, nil
+}
+
+// builderLocalArtifactSource 按显式来源读取数据；历史脚本制品不能进入模型调用或字段投影。
+func (service Service) builderLocalArtifactSource(ctx context.Context, scope WorkflowScope, options BuilderArtifactInputOptions) (BuilderArtifactInputReview, string, error) {
+	if source := options.WorkflowSource; source != nil {
+		if options.ArtifactDigest != "" || options.SourceField != "" {
+			return BuilderArtifactInputReview{}, "", workflow.ErrConflict
+		}
+		ref, text, err := service.readWorkflowScriptArtifact(ctx, scope, *source)
+		if err != nil {
+			return BuilderArtifactInputReview{}, "", err
+		}
+		return BuilderArtifactInputReview{ArtifactDigest: ref.OutputDigest, WorkflowArtifact: &ref}, text, nil
+	}
+	source, err := service.ReadBuilderModelArtifact(ctx, scope, options.ArtifactDigest)
+	if err != nil {
+		return BuilderArtifactInputReview{}, "", err
+	}
+	input, err := projectBuilderArtifactInput(source, options.SourceField)
+	if err != nil {
+		return BuilderArtifactInputReview{}, "", err
+	}
+	return BuilderArtifactInputReview{
+		ArtifactDigest: options.ArtifactDigest, SourceAttempt: source.AttemptID,
+		SourceDraft: source.DraftID, SourceRevision: source.DraftVersion,
+		SourceNode: source.NodeID, SourceOutput: source.OutputDigest,
+	}, input, nil
+}
+
+// readWorkflowScriptArtifact 仅交接原工作区已成功的固定脚本制品，不重新运行或回退到最新尝试。
+func (service Service) readWorkflowScriptArtifact(ctx context.Context, scope WorkflowScope, source WorkflowScriptArtifactSource) (WorkflowArtifactReference, string, error) {
+	if source.Attempt < 1 || !workflow.DefinitionID(source.NodeID).Valid() || !validBuilderReceiptDigest(source.ReferenceID) {
+		return WorkflowArtifactReference{}, "", workflow.ErrConflict
+	}
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return WorkflowArtifactReference{}, "", err
+	}
+	view, err := service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, workflow.ID(source.InstanceID))
+	if err != nil {
+		return WorkflowArtifactReference{}, "", err
+	}
+	header, err := workflowInstanceEvidenceHeader(view)
+	if err != nil {
+		return WorkflowArtifactReference{}, "", err
+	}
+	for _, step := range view.Steps {
+		if step.ID != source.NodeID || step.Kind != workflow.StepKindScript {
+			continue
+		}
+		for _, attempt := range step.Attempts {
+			if attempt.Number != source.Attempt {
+				continue
+			}
+			ref, err := verifiedWorkflowAttemptArtifact(header, step.ID, attempt)
+			if err != nil || ref.ID != source.ReferenceID {
+				return WorkflowArtifactReference{}, "", fmt.Errorf("%w: selected script artifact does not match", workflow.ErrConflict)
+			}
+			execution := workflowExecution{stateDir: scope.StateDir, workspaceHash: hash}
+			outputs, err := execution.readWorkflowDependencies([]workflow.Dependency{{StepID: step.ID, Output: attempt.Output}})
+			if err != nil {
+				return WorkflowArtifactReference{}, "", err
+			}
+			output := outputs[0]
+			if output.RunID != ref.RunID || output.Verification != nil {
+				return WorkflowArtifactReference{}, "", fmt.Errorf("%w: script artifact does not match its run", ErrStateCorrupt)
+			}
+			if output.Truncated || output.Response == "" {
+				return WorkflowArtifactReference{}, "", fmt.Errorf("%w: script artifact has no complete text", workflow.ErrConflict)
+			}
+			return ref, output.Response, nil
+		}
+	}
+	return WorkflowArtifactReference{}, "", fmt.Errorf("%w: verified script attempt not found", workflow.ErrConflict)
 }
 
 // PreviewBuilderArtifactInput 只核对明确来源与计划，不运行或写入。
