@@ -1,4 +1,4 @@
-// [INPUT]: 同工作区已审阅且未启动的任务配方、有限 UTC 周期及明确确认。
+// [INPUT]: 同工作区已审阅且未启动的任务配方、有限 UTC 周期、可选顺序策略及明确确认。
 // [OUTPUT]: 可审阅、可撤销的周期约定，不创建 Task、领取或 Run。
 // [POS]: 与一次性回执分离；同工作区锁内检查锚点后记录。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -27,14 +27,15 @@ const recurringConsentHorizon = 24 * time.Hour
 
 // RecurringScheduleOptions 锚定用户已经审阅的配方，而不是从会话复制指令。
 type RecurringScheduleOptions struct {
-	ID       string
-	TaskID   TaskID
-	Anchor   TaskPlanReviewAnchor
-	Draft    RecurringDraftAnchor
-	FirstAt  time.Time
-	Interval time.Duration
-	Window   time.Duration
-	Count    int
+	ID         string
+	TaskID     TaskID
+	Anchor     TaskPlanReviewAnchor
+	Draft      RecurringDraftAnchor
+	FirstAt    time.Time
+	Interval   time.Duration
+	Window     time.Duration
+	Count      int
+	Sequential bool
 }
 
 // RecurringScheduleTerms 冻结模板引用和可重算的有限时隙规则。
@@ -46,6 +47,7 @@ type RecurringScheduleTerms struct {
 	DraftID       string                         `json:"draft_id,omitempty"`
 	DraftRevision uint64                         `json:"draft_revision,omitempty"`
 	DraftDigest   string                         `json:"draft_digest,omitempty"`
+	Sequential    bool                           `json:"sequential,omitempty"`
 }
 
 // RecurringScheduleView 区分只读提议和持久确认，不表示安装或启用。
@@ -74,7 +76,7 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	terms := RecurringScheduleTerms{
 		Schedule: workflow.RecurringScheduleSpec{ID: opt.ID, Revision: 1, WorkspaceHash: hash, RecipeDigest: ready.Anchor.Digest, ConfigFingerprint: ready.ConfigFingerprint, FirstAt: opt.FirstAt.UTC(), Interval: opt.Interval, Window: opt.Window, Count: opt.Count},
 		TaskID:   ready.TaskID, Anchor: ready.Anchor, Definition: ready.Definition,
-		DraftID: opt.Draft.DraftID, DraftRevision: opt.Draft.Revision, DraftDigest: opt.Draft.Digest,
+		DraftID: opt.Draft.DraftID, DraftRevision: opt.Draft.Revision, DraftDigest: opt.Draft.Digest, Sequential: opt.Sequential,
 	}
 	view, _, err := buildRecurringScheduleView(terms, time.Now())
 	return view, err

@@ -1,6 +1,6 @@
 // [INPUT]: 当前有效的独立周期确认、显式槽位与仍未运行的原配方。
 // [OUTPUT]: 唯一持久领取及独立 Task 和计划，以及整个系列时隙的只读结果。
-// [POS]: 在同工作区锁下复核并先领取，再写 Task；中断后仅冷读，不重领。
+// [POS]: 同工作区锁内复核顺序策略并先领取，再写 Task；中断后仅冷读，不重领。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -67,6 +67,9 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 	}
 	if now := time.Now(); now.Before(slot.At) || !now.Before(slot.ExpiresAt) {
 		return RecurringSlotPreparation{}, workflow.ErrConflict
+	}
+	if err := service.requireRecurringPredecessors(ctx, scope, consent, slot.Index, ""); err != nil {
+		return RecurringSlotPreparation{}, err
 	}
 	if err := service.checkRecurringDraft(ctx, scope, consent.Terms.recurringDraftAnchor()); err != nil {
 		return RecurringSlotPreparation{}, err
@@ -155,59 +158,107 @@ func (service Service) ReadRecurringSlotPreparation(ctx context.Context, scope T
 
 // readRecurringSlotPreparation 只在指定工作区已核验的计划和时隙内解释领取记录。
 func (service Service) readRecurringSlotPreparation(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, slot workflow.RecurringScheduleSlot, store *workflowsqlite.ScheduleContinuationStore) (RecurringSlotPreparation, error) {
+	result, _, err := service.readRecurringSlotEvidence(ctx, scope, hash, consent, slot, store)
+	return result, err
+}
+
+// readRecurringSlotEvidence 复用领取核验和 Task 冷读，将真正关联的工作流证据传给顺序门。
+func (service Service) readRecurringSlotEvidence(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, slot workflow.RecurringScheduleSlot, store *workflowsqlite.ScheduleContinuationStore) (RecurringSlotPreparation, TaskView, error) {
 	record, err := store.Read(ctx, slot.ClaimKey)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RecurringSlotPreparation{}, ErrWorkflowNotFound
+		return RecurringSlotPreparation{}, TaskView{}, ErrWorkflowNotFound
 	}
 	if err != nil {
-		return RecurringSlotPreparation{}, err
+		return RecurringSlotPreparation{}, TaskView{}, err
 	}
 	var claim RecurringSlotClaim
 	if err := json.Unmarshal(record.Body, &claim); err != nil {
-		return RecurringSlotPreparation{}, ErrStateCorrupt
+		return RecurringSlotPreparation{}, TaskView{}, ErrStateCorrupt
 	}
 	body, digest, err := encodeRecurringClaim(claim)
 	if err != nil || !bytes.Equal(record.Body, body) || record.Digest != digest || record.RevokedAt != nil ||
 		claim.SeriesID != consent.Terms.Schedule.ID || claim.ConsentDigest != consent.Digest || claim.Slot != slot || !claim.ClaimedAt.Equal(record.ConfirmedAt) ||
 		claim.ClaimedAt.Before(slot.At) || !claim.ClaimedAt.Before(slot.ExpiresAt) || claim.TaskID == consent.Terms.TaskID ||
 		!workflow.DefinitionID(claim.TaskID).Valid() {
-		return RecurringSlotPreparation{}, ErrStateCorrupt
+		return RecurringSlotPreparation{}, TaskView{}, ErrStateCorrupt
 	}
 	result := RecurringSlotPreparation{Claim: claim, State: "claimed_needs_reconciliation"}
 	child, err := service.GetTask(ctx, scope, claim.TaskID)
 	if err != nil {
-		return result, nil
+		return result, TaskView{}, nil
 	}
 	if binding := child.WorkflowBinding; binding != nil {
 		if !binding.Attached || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 ||
 			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint ||
 			child.Workflow == nil || child.Workflow.WorkflowID != binding.WorkflowID || child.Workflow.TaskID != string(child.ID) {
-			return result, nil
+			return result, TaskView{}, nil
 		}
 		ref := taskWorkflowDefinitionRef(*binding)
 		if child.Workflow.Definition == nil || *child.Workflow.Definition != ref {
-			return result, nil
+			return result, TaskView{}, nil
 		}
 		definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ref)
 		if err != nil || verifyRecurringChildRecipe(scope, hash, consent.Terms.Definition, TaskPlan{Definition: definition}) != nil {
-			return result, nil
+			return result, TaskView{}, nil
 		}
 		result.State, result.WorkflowID, result.WorkflowPhase = "workflow_linked", child.Workflow.WorkflowID, child.Workflow.Phase
-		return result, nil
+		return result, child, nil
 	}
 	ready, err := service.CheckTaskPlanReadiness(ctx, scope, claim.TaskID, TaskPlanReviewAnchor{TaskRevision: 1, DefinitionRevision: 1, Digest: claim.PlanDigest})
 	if err != nil {
-		return result, nil
+		return result, TaskView{}, nil
 	}
 	plan, err := service.ReadWorkflowDefinition(ctx, WorkflowScope(scope), ready.Definition.ID, ready.Definition.Revision)
 	if err != nil {
-		return result, nil
+		return result, TaskView{}, nil
 	}
 	if err := verifyRecurringChildRecipe(scope, hash, consent.Terms.Definition, TaskPlan{Definition: plan}); err != nil {
-		return result, nil
+		return result, TaskView{}, nil
 	}
 	result.State = "prepared"
-	return result, nil
+	return result, TaskView{}, nil
+}
+
+// requireRecurringPredecessors 在现有工作区锁内检查已选时隙的全部前序（最多七个）。
+// 缺失、过期未领取、领取未成形、尚未完成以及无完整验收锚点均不能推进。
+func (service Service) requireRecurringPredecessors(ctx context.Context, scope TaskScope, consent RecurringScheduleView, index int, currentTask TaskID) error {
+	if !consent.Terms.Sequential || index == 1 {
+		return nil
+	}
+	if _, err := recurringClaimSlot(consent, index); err != nil {
+		return err
+	}
+	hash := consent.Terms.Schedule.WorkspaceHash
+	store, err := workflowsqlite.OpenScheduleContinuationStore(ctx, recurringClaimsDBPath(scope.StateDir, hash), true)
+	if os.IsNotExist(err) {
+		return fmt.Errorf("%w: sequential slot %d requires an accepted predecessor; no earlier claim exists", workflow.ErrConflict, index)
+	}
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	seen := map[TaskID]struct{}{currentTask: {}}
+	for i := index - 2; i >= 0; i-- {
+		prior := consent.Slots[i]
+		result, owner, err := service.readRecurringSlotEvidence(ctx, scope, hash, consent, prior, store)
+		if errors.Is(err, ErrWorkflowNotFound) {
+			return fmt.Errorf("%w: sequential slot %d cannot skip missing slot %d", workflow.ErrConflict, index, prior.Index)
+		}
+		if err != nil {
+			return err
+		}
+		// GetTask 已按实际 Run、通过报告和验收制品重验 Completion，不能用裸 Workflow 终态代替。
+		if result.State != "workflow_linked" || owner.State != task.Completed || owner.Completion == nil ||
+			owner.Workflow == nil || !owner.Workflow.Finished || owner.Workflow.FinishState != workflow.RunStateCompleted ||
+			owner.Workflow.Paused || owner.Workflow.PendingReconcile != nil || len(owner.Workflow.RequiresReconcile) != 0 {
+			return fmt.Errorf("%w: sequential slot %d requires completed workflow and accepted task for slot %d", workflow.ErrConflict, index, prior.Index)
+		}
+		if _, duplicate := seen[owner.ID]; duplicate {
+			return fmt.Errorf("%w: sequential slots share a task identity", ErrStateCorrupt)
+		}
+		seen[owner.ID] = struct{}{}
+	}
+	return nil
 }
 
 // recurringClaimSlot 只选择审核时精确编号的槽位。
