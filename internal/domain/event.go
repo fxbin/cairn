@@ -1,5 +1,5 @@
 // [INPUT]: 领域事件草稿与冻结的载荷字段约束。
-// [OUTPUT]: 事件哈希、信封校验与操作启动、合并投递字段校验。
+// [OUTPUT]: 事件哈希、信封校验与操作启动、合并投递、预算维度字段校验。
 // [POS]: 校验 Journal 事实形状，不观测进程。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -35,6 +35,9 @@ const ContextCompactionTriggerPromptEstimate = "prompt_estimate_over_threshold"
 // ContextUnitsSourceEstimateBytesDiv2 标注 estimated_units_* 字段的估算器
 // 身份：字节总数除以二的悲观近似。
 const ContextUnitsSourceEstimateBytesDiv2 = "estimate_bytes_div2"
+
+// BudgetWorkflowModelRequests 标识跨尝试的逻辑模型请求准入耗尽，不代表底层传输或计费。
+const BudgetWorkflowModelRequests = "workflow_model_requests"
 
 // EventType 标识事件日志中可回放的事件种类。
 type EventType string
@@ -120,6 +123,7 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	EventRunCreated: {
 		"payload_version": {}, "task": {}, "task_ref": {}, "workspace": {}, "workspace_hash": {}, "config_ref": {}, "config_fingerprint": {}, "build": {}, "budget": {},
 		"session_id": {}, "prev_run_id": {}, "prior_context_ref": {}, "project_instructions_ref": {}, "fork_source": {}, "parent_run_id": {},
+		"workflow_max_model_requests": {},
 	},
 	EventRunStarted: {"payload_version": {}, "invocation": {}, "invocation_id": {}},
 	EventRunResumed: {"payload_version": {}, "invocation": {}, "invocation_id": {}, "from_seq": {}, "workspace_observation": {}},
@@ -392,6 +396,16 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		}
 		for _, field := range []string{"task_ref", "config_ref", "budget", "prior_context_ref", "project_instructions_ref"} {
 			if err := validateOptionalPayloadObject(eventType, object, field); err != nil {
+				return err
+			}
+		}
+		// 受限 Agent 必须带有可核对的工作流归属。缺省保持旧事件；显式零或 null 不得解除限制。
+		if rawLimit, present := object["workflow_max_model_requests"]; present {
+			var limit uint64
+			if json.Unmarshal(rawLimit, &limit) != nil || limit == 0 {
+				return fmt.Errorf("%s requires a positive workflow model request limit", eventType)
+			}
+			if err := validateRequiredPayloadObject(eventType, object, "task_ref"); err != nil {
 				return err
 			}
 		}
@@ -1276,7 +1290,7 @@ func validateOptionalBudgetDimension(eventType EventType, object map[string]json
 	if err != nil || value == nil {
 		return err
 	}
-	if !oneOf(*value, "turns", "input_tokens", "output_tokens", "cost_usd", "tool_calls", "wall_time") {
+	if !oneOf(*value, "turns", "input_tokens", "output_tokens", "cost_usd", "tool_calls", "wall_time", BudgetWorkflowModelRequests) {
 		return fmt.Errorf("%s has invalid budget_dimension %q", eventType, *value)
 	}
 	return nil

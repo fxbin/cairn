@@ -27,7 +27,7 @@ hook_contract_test.go: 回归 HookRule 表达受限钩子动作。权限收紧�
 loop.go: Loop 串行推进模型、工具和 Journal。终态与可信验证证据分别记录。
 loop_async_delegate.go: AsyncChildSet 跟踪进程内子运行信号。父 Loop 在安全点吸收持久化终态。
 loop_async_delegate_test.go: 回归 AsyncChildSet 跟踪进程内子运行信号。父 Loop 在安全点吸收持久化终态。
-loop_budget.go: BudgetUsage 从持久化事件重建用量。预算检查覆盖恢复路径。
+loop_budget.go: 从持久化事件重建准入次数和用量。受限 Run 在下一次模型调用前检查，已准入响应仍可结算。
 loop_budget_recovery_test.go: 验证恢复入口重建用量并拒绝超预算执行。
 loop_context_merge.go: 在安全点唯一消费持久化合并，严格核对正文制品。恢复使用同一输入前缀。
 loop_checkpoint.go: DecisionCheckpoint 在只读探索后补充说明提示。检查点不强制写入。

@@ -1,5 +1,5 @@
 // [INPUT]: 冻结预算与成功持久化事件。
-// [OUTPUT]: 重建模型用量和业务工具计数。
+// [OUTPUT]: 重建模型准入次数、用量和业务工具计数。
 // [POS]: 资源释放依显式分类排除，不占用业务预算。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -15,10 +15,11 @@ import (
 
 const fallbackMaxTurns = 40
 
-// budgetUsage 保存从持久化响应中累计的输入与输出 token。
+// budgetUsage 保存持久化准入次数与响应 token。未返回响应的请求也已消耗一次准入。
 type budgetUsage struct {
-	InputTokens  int
-	OutputTokens int
+	ModelRequests uint64
+	InputTokens   int
+	OutputTokens  int
 }
 
 // add 将单次模型 token 用量累加到运行总量。
@@ -30,10 +31,13 @@ func (usage *budgetUsage) add(value *ports.Usage) {
 	usage.OutputTokens += value.CompletionTokens
 }
 
-// budgetUsageFromEvents 从已持久化模型响应事件重建累计 token 消耗。
+// budgetUsageFromEvents 从已持久化请求与响应重建用量，冷恢复不退回已准入次数。
 func budgetUsageFromEvents(events []domain.Event) budgetUsage {
 	var usage budgetUsage
 	for _, event := range events {
+		if event.Type == domain.EventModelRequestStarted {
+			usage.ModelRequests++
+		}
 		if event.Type != domain.EventModelResponseFinished {
 			continue
 		}

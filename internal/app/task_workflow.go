@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 任务先记录绑定。工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 任务先记录绑定与可选模型请求上限。工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -35,11 +35,12 @@ const (
 	taskReviewStepID              = "review"
 )
 
-// TaskWorkflowOptions 绑定用户看到的任务版本及明确的返工额度。零表示不返工。
+// TaskWorkflowOptions 绑定任务版本、返工额度及可选逻辑请求上限。默认不返工、不限制跨 Run 请求次数。
 type TaskWorkflowOptions struct {
-	Revision       uint64
-	ReworkAttempts int
-	OnEvent        EventSink
+	Revision         uint64
+	ReworkAttempts   int
+	MaxModelRequests uint64
+	OnEvent          EventSink
 }
 
 // StartTaskWorkflow 在同一任务上持久绑定唯一实例，再使用原工作流入口推进。
@@ -94,7 +95,8 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	}
 	if view.WorkflowBinding != nil {
 		if options != nil && (view.WorkflowBinding.ReviewedPlanDigest != "" || view.WorkflowBinding.AuthorizedRevision != options.Revision ||
-			view.WorkflowBinding.ReworkAttempts != options.ReworkAttempts) {
+			view.WorkflowBinding.ReworkAttempts != options.ReworkAttempts ||
+			view.WorkflowBinding.MaxModelRequests != options.MaxModelRequests) {
 			return view, false, ErrTaskConflict
 		}
 		if view.WorkflowBinding.ConfigFingerprint != scope.Config.Fingerprint() {
@@ -120,7 +122,7 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		if err := validateHookConfiguration(scope.Config); err != nil {
 			return view, false, err
 		}
-		binding, err := freezeTaskWorkflow(scope, view.Task, options.ReworkAttempts)
+		binding, err := freezeTaskWorkflowWithLimit(scope, view.Task, options.ReworkAttempts, options.MaxModelRequests)
 		if err != nil {
 			return view, false, err
 		}
@@ -162,6 +164,14 @@ func commitTaskWorkflowBinding(ctx context.Context, store *tasksqlite.Store, cur
 
 // freezeTaskWorkflow 冻结用户任务、只有三个阶段的验证定义与明确授权的返工额度。
 func freezeTaskWorkflow(scope TaskScope, current task.Task, rework int) (task.WorkflowBinding, error) {
+	return freezeTaskWorkflowWithLimit(scope, current, rework, 0)
+}
+
+// freezeTaskWorkflowWithLimit 同时冻结 Worker 与独立审查共享的逻辑请求上限。零值沿用原行为。
+func freezeTaskWorkflowWithLimit(scope TaskScope, current task.Task, rework int, maxRequests uint64) (task.WorkflowBinding, error) {
+	if maxRequests != 0 && scope.Config.Tools.DelegateAsync {
+		return task.WorkflowBinding{}, errors.New("task model request limit does not support asynchronous delegation")
+	}
 	acceptance, found, err := current.Definition.Contract()
 	if err != nil {
 		return task.WorkflowBinding{}, err
@@ -188,6 +198,7 @@ func freezeTaskWorkflow(scope TaskScope, current task.Task, rework int) (task.Wo
 	if err != nil {
 		return task.WorkflowBinding{}, err
 	}
+	definition.MaxModelRequests = maxRequests
 	if err := validateWorkflowRuntime(definition, scope.Config); err != nil {
 		return task.WorkflowBinding{}, err
 	}
@@ -207,7 +218,7 @@ func freezeTaskWorkflow(scope TaskScope, current task.Task, rework int) (task.Wo
 	binding := task.WorkflowBinding{
 		WorkflowID: string(workflow.NewID()), DefinitionID: string(definition.ID), DefinitionRevision: definition.Revision,
 		DefinitionArtifact: ref, ConfigFingerprint: scope.Config.Fingerprint(), AuthorizedRevision: current.Revision,
-		ReworkAttempts: rework,
+		ReworkAttempts: rework, MaxModelRequests: maxRequests,
 	}
 	if _, err := readWorkflowDefinitionArtifact(scope.StateDir, current.WorkspaceHash, taskWorkflowDefinitionRef(binding)); err != nil {
 		return task.WorkflowBinding{}, err
@@ -308,7 +319,7 @@ func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding
 	}
 	encoded, ok := strings.CutPrefix(binding.ReviewedPlanDigest, "sha256:")
 	decoded, err := hex.DecodeString(encoded)
-	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 &&
+	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 && binding.MaxModelRequests == 0 &&
 		definitionID == taskPlanDefinitionID(id)
 }
 
@@ -327,10 +338,10 @@ func validateTaskWorkflowSnapshot(current task.Task, snapshot *workflow.Snapshot
 
 // validateTaskWorkflowDefinition 将工作流的验收合同和有界返工与任务授权比较。
 func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefinition) error {
-	if current.WorkflowBinding != nil && current.WorkflowBinding.ReviewedPlanDigest != "" {
-		if definition == nil {
-			return fmt.Errorf("%w: missing reviewed plan definition", ErrStateCorrupt)
-		}
+	if current.WorkflowBinding == nil || definition == nil || definition.MaxModelRequests != current.WorkflowBinding.MaxModelRequests {
+		return fmt.Errorf("%w: task workflow model request limit mismatch", ErrStateCorrupt)
+	}
+	if current.WorkflowBinding.ReviewedPlanDigest != "" {
 		if err := validateReviewedTaskExecutionDefinition(current, *definition); err != nil {
 			return fmt.Errorf("%w: reviewed plan definition mismatch: %v", ErrStateCorrupt, err)
 		}
@@ -340,7 +351,7 @@ func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefin
 	if err != nil {
 		return fmt.Errorf("%w: task workflow acceptance contract: %v", ErrStateCorrupt, err)
 	}
-	if !found || definition == nil || definition.Verification == nil || definition.Verification.Digest != acceptance.Digest ||
+	if !found || definition.Verification == nil || definition.Verification.Digest != acceptance.Digest ||
 		len(definition.Nodes) != 3 {
 		return fmt.Errorf("%w: task workflow acceptance contract mismatch", ErrStateCorrupt)
 	}

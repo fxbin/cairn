@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖工作流步骤种类、验收合同与制品引用。
  * [OUTPUT]: 提供定义草案、不可变修订、节点和制品锚点。
- * [POS]: 能力层冻结线性依赖、验证节点和返工边界。应用层核对执行权限。
+ * [POS]: 能力层冻结线性依赖、验证节点、返工与可选请求上限。应用层核对执行权限。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 // 本文件定义可经宿主保存的工作流模板。
@@ -55,13 +55,14 @@ type DefinitionDraft struct {
 
 // Definition 是不可变模板修订。工作区哈希与版本随正文进入内容摘要。
 type Definition struct {
-	SchemaVersion int                          `json:"schema_version"`
-	WorkspaceHash string                       `json:"workspace_hash"`
-	ID            DefinitionID                 `json:"id"`
-	Revision      uint64                       `json:"revision"`
-	Name          string                       `json:"name"`
-	Nodes         []Node                       `json:"nodes"`
-	Verification  *contract.AcceptanceContract `json:"verification,omitempty"`
+	SchemaVersion    int                          `json:"schema_version"`
+	WorkspaceHash    string                       `json:"workspace_hash"`
+	ID               DefinitionID                 `json:"id"`
+	Revision         uint64                       `json:"revision"`
+	MaxModelRequests uint64                       `json:"max_model_requests,omitempty"`
+	Name             string                       `json:"name"`
+	Nodes            []Node                       `json:"nodes"`
+	Verification     *contract.AcceptanceContract `json:"verification,omitempty"`
 }
 
 // DefinitionRef 锚定工作流运行采用的模板修订及其正文制品。
@@ -168,6 +169,9 @@ func (definition Definition) validateVerification() error {
 		kinds = append(kinds, node.Kind)
 	}
 	if definition.Verification == nil {
+		if definition.MaxModelRequests != 0 {
+			return errors.New("model request limit requires a task verification workflow")
+		}
 		if slices.Contains(kinds, StepKindReview) {
 			return errors.New("independent review requires a frozen acceptance contract")
 		}

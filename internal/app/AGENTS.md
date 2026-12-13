@@ -180,6 +180,7 @@ workflow_instance.go: 装配不可变定义实例。实例锁内核对人工决�
 workflow_instance_run.go: 阻断普通入口首启调度实例；在既有 Run 锁内绑定 Agent、Script 和 Verify 尝试并复核 Journal。
 workflow_control.go: 按实例链头追加暂停、继续、取消及有界返工授权。
 workflow_operation.go: 复用绑定 Run 的指纹审批和对账。身份过期直接拒绝。验证目标漂移保留待决审批。
+workflow_request_budget.go: 持锁核验任务、工作流与历史尝试；限定前台自主任务 Worker 和审查的逻辑请求准入次数。
 workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
 workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告。

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖运行输入、冻结配置与Boot。
 // [OUTPUT]: 提供新运行、前情与Journal驱动结果。
-// [POS]: 普通运行与脚本步骤共用创建锁。在创建事件绑定分配和验收制品。
+// [POS]: 普通运行与脚本步骤共用创建锁。在创建事件绑定分配、验收制品和可选工作流请求上限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package app 装配面向 CLI 的 Cairn 运行、恢复与诊断用例。
@@ -376,6 +376,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		}
 	}
 	var taskRef *contract.Ref
+	var workflowLimit uint64
 	if options.workflowScript != nil {
 		reference, err := storeWorkflowScriptPlan(boot, *options.workflowScript)
 		if err != nil {
@@ -383,6 +384,8 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		}
 		taskRef = &reference
 	} else if options.workflowLink != nil {
+		// 封闭的 run_created 载荷让不理解额度的旧读者拒绝直接恢复，不能只依赖制品内部字段。
+		workflowLimit = options.workflowLink.MaxModelRequests
 		reference, err := storeWorkflowRunLink(boot, *options.workflowLink)
 		if err != nil {
 			return RunResult{}, err
@@ -397,11 +400,12 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	}
 	created := domain.EventDraft{RunID: runID, WorkspaceHash: boot.WorkspaceHash, Type: domain.EventRunCreated, Payload: contract.MustEncodeRedactedJSON(struct {
 		domain.RunCreatedPayload
-		ConfigRef              contract.Ref  `json:"config_ref"`
-		TaskRef                *contract.Ref `json:"task_ref,omitempty"`
-		PriorContextRef        *contract.Ref `json:"prior_context_ref,omitempty"`
-		ProjectInstructionsRef *contract.Ref `json:"project_instructions_ref,omitempty"`
-	}{RunCreatedPayload: domain.RunCreatedPayload{Task: options.Task, Workspace: boot.Workspace.Root, ConfigFingerprint: configFingerprint, Build: build, SessionID: sessionID, PrevRunID: options.PrevRunID, ForkSource: options.ForkSource, ParentRunID: options.ParentRunID}, ConfigRef: configRef, TaskRef: taskRef, PriorContextRef: priorContextRef, ProjectInstructionsRef: projectInstructionsRef})}
+		ConfigRef                contract.Ref  `json:"config_ref"`
+		TaskRef                  *contract.Ref `json:"task_ref,omitempty"`
+		WorkflowMaxModelRequests uint64        `json:"workflow_max_model_requests,omitempty"`
+		PriorContextRef          *contract.Ref `json:"prior_context_ref,omitempty"`
+		ProjectInstructionsRef   *contract.Ref `json:"project_instructions_ref,omitempty"`
+	}{RunCreatedPayload: domain.RunCreatedPayload{Task: options.Task, Workspace: boot.Workspace.Root, ConfigFingerprint: configFingerprint, Build: build, SessionID: sessionID, PrevRunID: options.PrevRunID, ForkSource: options.ForkSource, ParentRunID: options.ParentRunID}, ConfigRef: configRef, TaskRef: taskRef, WorkflowMaxModelRequests: workflowLimit, PriorContextRef: priorContextRef, ProjectInstructionsRef: projectInstructionsRef})}
 	if bind != nil {
 		if err := bind(boot, &created); err != nil {
 			return RunResult{}, err
