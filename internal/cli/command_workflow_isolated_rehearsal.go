@@ -17,12 +17,13 @@ import (
 	"github.com/fxbin/cairn/internal/app"
 )
 
-// workflowIsolatedRehearsal 只接收输出选项，拒绝任何工作区或 Provider 参数。
+// workflowIsolatedRehearsal 只接收离线排练选项，拒绝任何工作区或 Provider 参数。
 func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments []string) int {
 	flags := flag.NewFlagSet("workflow isolated-rehearse", flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	output := flags.Bool("json", false, "write the synthetic rehearsal result as NDJSON")
 	retain := flags.Bool("retain", false, "retain the local synthetic bundle for separate status and acceptance")
+	candidate := flags.Bool("candidate", false, "create an independent synthetic Git candidate in this new retained rehearsal (requires --retain)")
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
@@ -31,12 +32,21 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 		return ExitUsage
 	}
 	rehearse := app.RehearseIsolatedWorkflow
-	if *retain {
+	if *candidate {
+		if !*retain {
+			fmt.Fprintln(command.Stderr, "workflow isolated-rehearse --candidate requires --retain")
+			return ExitUsage
+		}
+		rehearse = app.RetainIsolatedWorkflowCandidate
+	} else if *retain {
 		rehearse = app.RetainIsolatedWorkflowRehearsal
 	}
 	result, err := rehearse(ctx, func(ctx context.Context, permit app.IsolatedRehearsalApproval) (string, error) {
 		if err := json.NewEncoder(command.Stdout).Encode(permit); err != nil {
 			return "", err
+		}
+		if permit.CreateCandidate {
+			fmt.Fprintln(command.Stderr, "This will retain an independent synthetic Git commit for inspection, not accept or publish it.")
 		}
 		fmt.Fprintln(command.Stderr, "To run this one synthetic change, enter the exact approval digest:")
 		return readIsolatedRehearsalApproval(ctx)
@@ -51,6 +61,9 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 			return ExitFailed
 		}
 	} else if *retain {
+		if result.Candidate != nil {
+			fmt.Fprintf(command.Stdout, "Synthetic candidate %s (tree %s, parent %s); no human acceptance or publication.\n", result.Candidate.Commit, result.Candidate.Tree, result.Candidate.ParentCommit)
+		}
 		fmt.Fprintf(command.Stdout, "Offline rehearsal %s reached %s. To inspect it, run: cairn workflow isolated-status %s\n", result.LaunchID, result.Phase, result.LaunchID)
 	} else {
 		fmt.Fprintf(command.Stdout, "Offline synthetic workflow %s reached %s; no human acceptance was recorded. Temporary workspace removed.\n", result.WorkflowID, result.Phase)
