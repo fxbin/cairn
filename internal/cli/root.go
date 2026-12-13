@@ -492,7 +492,7 @@ AGENTS.md 规约:
   文件修改从下一次新运行生效；恢复运行沿用开始时的规约。
 
 Usage:
-  cairn run <task> [--workspace <path>] [--state-dir <path>] [--config <path>] [--base-url <url>] [--model <name>] [--api-key-env <name>] [--max-turns <n>] [--max-tool-calls <n>] [--max-input-tokens <n>] [--max-output-tokens <n>] [--max-wall-time <duration>] [--max-cost-usd <n>] [--trial-activation] [--json]
+  cairn run <task> [--workspace <path>] [--state-dir <path>] [--config <path>] [--base-url <url>] [--model <name>] [--api-key-env <name>] [--max-turns <n>] [--max-tool-calls <n>] [--max-input-tokens <n>] [--max-output-tokens <n>] [--max-wall-time <duration>] [--max-cost-usd <n>] [--trial-activation] [--new-session] [--json]
   cairn resume <run-id> [--approve <fingerprint> | --deny <fingerprint> | --resolve <op-id>=<verdict> --note <text> --evidence <ref> | --abort-run --reason <text>] [--trial-activation] [--json]
   cairn inspect [--workspace <path>] [--state-dir <path>] [--config <path>] [--trial-activation] [--events] [--json] <run-id>
   cairn evidence [--workspace <path>] [--state-dir <path>] [--config <path>] [--json] <run-id>
@@ -557,6 +557,7 @@ Usage:
   cairn session snapshot <run-id> [--at <sequence> --event-hash <hash>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session fork --from <run-id> <task> [run flags] [--json]
   cairn session continue [--from <run-id>] <task> [run flags] [--json]
+    用 cairn run <task> --new-session 明确启动可续跑的会话。
   cairn session side start <source-run> <question> [--at <sequence> --event-hash <hash>] [scope flags] [--json]
   cairn session side ask <side-id> <prior-run> <question> [scope flags] [--json]
   cairn session side resume|show <side-id> <run> [scope flags] [--json]
