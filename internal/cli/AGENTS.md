@@ -17,7 +17,7 @@ command_app_scope.go: 集中持久任务和工作流的作用域参数。
 command_task.go: 持久任务分页、分配与自主推进。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 预览任务计划，或按任务版本和审阅摘要显式保存定义。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
-command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留、冷查、证据绑定的人审与终态收尾；不接收外部工作区。
+command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、冷查、证据绑定的人审及终态收尾；不接收外部工作区。
 command_workflow_isolated_rehearsal_series.go: 有限前台合成时隙，逐个确认，输出独立排练身份。 支持按批次标识只读查询。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
 command_workflow_recurring.go: 有限周期审阅、确认、撤销及全部时隙的只读结果；不启动任务。
