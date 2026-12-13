@@ -118,14 +118,14 @@ func (execution workflowExecution) workflowStatusViewForTask(ctx context.Context
 
 // projectWorkflowAttempts 核验已绑定的 Run、终态锚点和产物引用。
 func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, snapshot *workflow.Snapshot, definition *WorkflowDefinition, view *WorkflowStatusView) error {
-	var journal ports.Journal
+	var readAttempt workflowAttemptEvidenceReader
 	for index, step := range view.Steps {
 		for _, attempt := range step.Attempts {
 			if attempt.RunID == "" {
 				continue
 			}
 			current := index == view.ResumeIndex && step.RunID == attempt.RunID && step.State == string(workflow.StepRunning)
-			if journal == nil {
+			if readAttempt == nil {
 				opened, err := openReadOnlyJournalContext(ctx, execution.stateDir, execution.workspaceHash)
 				if err != nil {
 					if current && errors.Is(err, os.ErrNotExist) && errors.Is(missingWorkflowAttempt(attempt), ErrWorkflowAttemptUnconfirmed) {
@@ -135,9 +135,9 @@ func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, 
 					return fmt.Errorf("%w: open workflow run history: %w", ErrStateCorrupt, err)
 				}
 				defer opened.Close()
-				journal = opened
+				readAttempt = newWorkflowAttemptEvidenceReader(opened, execution.workspaceHash)
 			}
-			run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, builderAgentAttemptSession(snapshot, step.ID, step.Kind), attempt)
+			run, events, err := readAttempt(ctx, builderAgentAttemptSession(snapshot, step.ID, step.Kind), attempt)
 			if err != nil {
 				if current && errors.Is(err, ErrWorkflowAttemptUnconfirmed) {
 					view.Steps[index].RunPhase = "binding_unconfirmed"
@@ -157,7 +157,7 @@ func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, 
 					return fmt.Errorf("%w: successful workflow verification has no trusted run evidence", ErrStateCorrupt)
 				}
 			}
-			report, err := execution.checkWorkflowAttemptOutput(ctx, journal, snapshot, definition, step.Kind, attempt)
+			report, err := execution.checkWorkflowAttemptOutput(ctx, readAttempt, snapshot, definition, step.Kind, attempt)
 			if err != nil {
 				return err
 			}
@@ -189,8 +189,67 @@ func (execution workflowExecution) projectWorkflowAttempts(ctx context.Context, 
 	return nil
 }
 
+// workflowAttemptEvidenceReader 在固定工作区读取并验证一次尝试的事件、归属和终态锚点。
+type workflowAttemptEvidenceReader func(context.Context, string, workflow.Attempt) (domain.RunProjection, []domain.Event, error)
+
+// workflowAttemptEvidenceKey 只复用已经核验过且会话、创建事件、配置及终态全部相同的历史。
+type workflowAttemptEvidenceKey struct {
+	runID             domain.RunID
+	session           string
+	creationEvent     string
+	configFingerprint string
+	terminal          workflow.RunAnchor
+	state             workflow.StepState
+}
+
+// workflowAttemptEvidenceValue 是同一次查询已经完成核验的不可变运行投影。
+type workflowAttemptEvidenceValue struct {
+	run    domain.RunProjection
+	events []domain.Event
+}
+
+const (
+	workflowEvidenceCacheEntries      = 3
+	workflowEvidenceCacheEvents       = 2048
+	workflowEvidenceCachePayloadBytes = 4 << 20
+)
+
+// newWorkflowAttemptEvidenceReader 在单次状态查询中复用有界的已终态账本；活跃尝试和过大的账本保持冷查。
+func newWorkflowAttemptEvidenceReader(journal ports.Journal, workspaceHash string) workflowAttemptEvidenceReader {
+	verified := make(map[workflowAttemptEvidenceKey]workflowAttemptEvidenceValue, workflowEvidenceCacheEntries)
+	return func(ctx context.Context, session string, attempt workflow.Attempt) (domain.RunProjection, []domain.Event, error) {
+		if err := ctx.Err(); err != nil {
+			return domain.RunProjection{}, nil, err
+		}
+		if attempt.Terminal == nil {
+			return readWorkflowAttempt(ctx, journal, workspaceHash, session, attempt)
+		}
+		key := workflowAttemptEvidenceKey{
+			runID: attempt.RunID, session: session, creationEvent: string(attempt.CreationEventID),
+			configFingerprint: attempt.ConfigFingerprint, terminal: *attempt.Terminal, state: attempt.State,
+		}
+		if fact, ok := verified[key]; ok {
+			return fact.run, fact.events, nil
+		}
+		run, events, err := readWorkflowAttempt(ctx, journal, workspaceHash, session, attempt)
+		if err == nil && len(verified) < workflowEvidenceCacheEntries && len(events) <= workflowEvidenceCacheEvents {
+			bytes := 0
+			for _, event := range events {
+				bytes += len(event.Payload)
+				if bytes > workflowEvidenceCachePayloadBytes {
+					break
+				}
+			}
+			if bytes <= workflowEvidenceCachePayloadBytes {
+				verified[key] = workflowAttemptEvidenceValue{run: run, events: events}
+			}
+		}
+		return run, events, err
+	}
+}
+
 // checkWorkflowAttemptOutput 核对输出引用与报告内覆盖证据。
-func (execution workflowExecution) checkWorkflowAttemptOutput(ctx context.Context, journal ports.Journal, snapshot *workflow.Snapshot, definition *WorkflowDefinition, kind string, attempt workflow.Attempt) (*WorkflowVerificationReport, error) {
+func (execution workflowExecution) checkWorkflowAttemptOutput(ctx context.Context, readAttempt workflowAttemptEvidenceReader, snapshot *workflow.Snapshot, definition *WorkflowDefinition, kind string, attempt workflow.Attempt) (*WorkflowVerificationReport, error) {
 	if attempt.Output.Ref == "" {
 		return nil, nil
 	}
@@ -221,7 +280,7 @@ func (execution workflowExecution) checkWorkflowAttemptOutput(ctx context.Contex
 		kind == workflow.StepKindVerify && report.ReviewRunID != "" {
 		return nil, fmt.Errorf("%w: verification report refers to the wrong attempts", ErrStateCorrupt)
 	}
-	workerRun, workerEvents, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, snapshot.SessionID, worker)
+	workerRun, workerEvents, err := readAttempt(ctx, snapshot.SessionID, worker)
 	if err != nil {
 		return nil, err
 	}
@@ -229,11 +288,11 @@ func (execution workflowExecution) checkWorkflowAttemptOutput(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	if err := execution.checkWorkflowReportCoverage(ctx, journal, snapshot.SessionID, program, attempt, report, version); err != nil {
+	if err := execution.checkWorkflowReportCoverage(ctx, readAttempt, snapshot.SessionID, program, attempt, report, version); err != nil {
 		return nil, err
 	}
 	if len(report.Findings.Confirmed) > 0 {
-		run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, snapshot.SessionID, program)
+		run, events, err := readAttempt(ctx, snapshot.SessionID, program)
 		if err != nil {
 			return nil, err
 		}
@@ -262,7 +321,7 @@ func precedingWorkflowAttempt(snapshot *workflow.Snapshot, stepID string, before
 }
 
 // checkWorkflowReportCoverage 校验证据制品与来源 Run 的终态或验证事件。
-func (execution workflowExecution) checkWorkflowReportCoverage(ctx context.Context, journal ports.Journal, sessionID string, program, current workflow.Attempt, report *WorkflowVerificationReport, version string) error {
+func (execution workflowExecution) checkWorkflowReportCoverage(ctx context.Context, readAttempt workflowAttemptEvidenceReader, sessionID string, program, current workflow.Attempt, report *WorkflowVerificationReport, version string) error {
 	root := manifestArtifactRoot(execution.stateDir, execution.workspaceHash)
 	for _, object := range report.Scope.Objects {
 		if object.Version != version {
@@ -279,7 +338,7 @@ func (execution workflowExecution) checkWorkflowReportCoverage(ctx context.Conte
 		}
 		switch entry.ObjectID {
 		case workflowProgramCoverageID:
-			run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, sessionID, program)
+			run, events, err := readAttempt(ctx, sessionID, program)
 			if err != nil {
 				return err
 			}
