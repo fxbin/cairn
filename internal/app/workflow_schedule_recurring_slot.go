@@ -1,5 +1,5 @@
 // [INPUT]: 当前有效的独立周期确认、显式槽位与仍未运行的原配方。
-// [OUTPUT]: 唯一持久领取及独立 Task 和计划，不能解释为已启动执行。
+// [OUTPUT]: 唯一持久领取及独立 Task 和计划，以及整个系列时隙的只读结果。
 // [POS]: 在同工作区锁下复核并先领取，再写 Task；中断后仅冷读，不重领。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -150,6 +150,11 @@ func (service Service) ReadRecurringSlotPreparation(ctx context.Context, scope T
 		return RecurringSlotPreparation{}, err
 	}
 	defer store.Close()
+	return service.readRecurringSlotPreparation(ctx, scope, hash, consent, slot, store)
+}
+
+// readRecurringSlotPreparation 只在指定工作区已核验的计划和时隙内解释领取记录。
+func (service Service) readRecurringSlotPreparation(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, slot workflow.RecurringScheduleSlot, store *workflowsqlite.ScheduleContinuationStore) (RecurringSlotPreparation, error) {
 	record, err := store.Read(ctx, slot.ClaimKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RecurringSlotPreparation{}, ErrWorkflowNotFound
@@ -163,7 +168,7 @@ func (service Service) ReadRecurringSlotPreparation(ctx context.Context, scope T
 	}
 	body, digest, err := encodeRecurringClaim(claim)
 	if err != nil || !bytes.Equal(record.Body, body) || record.Digest != digest || record.RevokedAt != nil ||
-		claim.SeriesID != id || claim.ConsentDigest != consent.Digest || claim.Slot != slot || !claim.ClaimedAt.Equal(record.ConfirmedAt) ||
+		claim.SeriesID != consent.Terms.Schedule.ID || claim.ConsentDigest != consent.Digest || claim.Slot != slot || !claim.ClaimedAt.Equal(record.ConfirmedAt) ||
 		claim.ClaimedAt.Before(slot.At) || !claim.ClaimedAt.Before(slot.ExpiresAt) || claim.TaskID == consent.Terms.TaskID ||
 		!workflow.DefinitionID(claim.TaskID).Valid() {
 		return RecurringSlotPreparation{}, ErrStateCorrupt
