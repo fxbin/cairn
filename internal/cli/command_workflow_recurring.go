@@ -1,4 +1,4 @@
-// [INPUT]: 操作者选择的周期 ID、精确配方与有限时窗。
+// [INPUT]: 操作者选择的周期 ID、精确配方、有限时窗与显式顺序约束。
 // [OUTPUT]: 单独的周期提议及可撤销确认，或全部时隙的冷读结果。
 // [POS]: 复用 App 审阅与持久状态，不运行或安装调度宿主。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -23,7 +23,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	usage := "<series-id>"
 	if reviewing {
 		positional = 2
-		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--draft-id <id> --draft-revision <n> --draft-digest <sha256:...>]"
+		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--draft-id <id> --draft-revision <n> --draft-digest <sha256:...>]"
 	}
 	if signing {
 		usage += " --confirm-digest <sha256:...>"
@@ -49,6 +49,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		flags.DurationVar(&opt.Interval, "interval", 0, "duration between slots")
 		flags.DurationVar(&opt.Window, "window", 0, "exclusive start window per slot")
 		flags.IntVar(&opt.Count, "count", 0, "maximum number of slots")
+		flags.BoolVar(&opt.Sequential, "sequential", false, "require confirmed completion of prior slots; a missed or unsettled slot stops the sequence")
 	}
 	if signing {
 		flags.StringVar(&digest, "confirm-digest", "", "exact separate recurring proposal digest")
@@ -96,6 +97,9 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "%s: %s; source task %s rev %d; no scheduler started\n", opt.ID, view.State, view.Terms.TaskID, view.Terms.Anchor.TaskRevision)
+	if view.Terms.Sequential {
+		fmt.Fprintln(command.Stdout, "Sequential: later slots require all earlier workflows and owning tasks to be explicitly accepted and verified. No catch-up or automatic acceptance.")
+	}
 	if view.Terms.DraftID != "" {
 		fmt.Fprintf(command.Stdout, "Draft %s rev %d (%s). Only the reviewed fixed recipe runs; no draft text is executed. Review semantic fit separately.\n", view.Terms.DraftID, view.Terms.DraftRevision, view.Terms.DraftDigest)
 		fmt.Fprintf(command.Stdout, "Recipe definition %s rev %d; plan %s; config %s\n", view.Terms.Definition.ID, view.Terms.Definition.Revision, view.Terms.Anchor.Digest, view.Terms.Schedule.ConfigFingerprint)
