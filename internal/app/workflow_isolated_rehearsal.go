@@ -1,5 +1,5 @@
 // [INPUT]: 显式离线排练请求，全部输入由宿主在合成工作区内冻结。
-// [OUTPUT]: Worker、固定程序、独立只读 Reviewer 和等待人工门的投影。
+// [OUTPUT]: 等待人工门的独立核验结果，可显式保留绑定该结果的隔离合成候选。
 // [POS]: 复用普通 Workflow / Run；不改变只读 Builder，不连接实际 Provider。
 // Author: fxbin
 package app
@@ -43,6 +43,8 @@ type IsolatedRehearsalApproval struct {
 	NewLine       string   `json:"new_line"`
 	CheckID       string   `json:"check_id"`
 	CheckArgv     []string `json:"check_argv"`
+
+	CreateCandidate bool `json:"create_candidate,omitempty"`
 }
 
 // IsolatedWorkflowRehearsal 记录清理前读回的合成证据，不表示真实工作区可写。
@@ -57,21 +59,31 @@ type IsolatedWorkflowRehearsal struct {
 	ProgramRunID     string `json:"program_run_id"`
 	ReviewRunID      string `json:"review_run_id"`
 	WorkspaceCleaned bool   `json:"workspace_cleaned"`
+
+	Candidate *IsolatedRehearsalCandidate `json:"candidate,omitempty"`
 }
 
 // RehearseIsolatedWorkflow 在 Runtime 新建的合成工作树内执行单次冻结流程，
 // 用离线脚本化模型，不接受真实项目、外部 Provider、任意 argv 或验收指令。
 func RehearseIsolatedWorkflow(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
-	return rehearseIsolatedWorkflow(ctx, false, confirm)
+	return rehearseIsolatedWorkflow(ctx, false, false, confirm)
 }
 
 // RetainIsolatedWorkflowRehearsal 显式保存已到人工门的合成排练。
 func RetainIsolatedWorkflowRehearsal(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (IsolatedWorkflowRehearsal, error) {
-	return rehearseIsolatedWorkflow(ctx, true, confirm)
+	return rehearseIsolatedWorkflow(ctx, true, false, confirm)
+}
+
+// RetainIsolatedWorkflowCandidate 只在显式批准的本次排练中生成独立合成提交。
+func RetainIsolatedWorkflowCandidate(ctx context.Context, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (IsolatedWorkflowRehearsal, error) {
+	return rehearseIsolatedWorkflow(ctx, true, true, confirm)
 }
 
 // rehearseIsolatedWorkflow 复用相同冻结路径，只有通过内建校核的显式选项可保留。
-func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
+func rehearseIsolatedWorkflow(ctx context.Context, retain, createCandidate bool, confirm func(context.Context, IsolatedRehearsalApproval) (string, error)) (result IsolatedWorkflowRehearsal, err error) {
+	if createCandidate && !retain {
+		return result, errors.New("isolated candidate requires a retained rehearsal")
+	}
 	if confirm == nil {
 		return result, errors.New("explicit isolated rehearsal approval is required")
 	}
@@ -102,7 +114,7 @@ func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(con
 	if err != nil {
 		return result, err
 	}
-	permit, err := newIsolatedRehearsalApproval(fixture, workspaceHash, scope.Config.Verification.Commands[0], launch)
+	permit, err := newIsolatedRehearsalApproval(fixture, workspaceHash, scope.Config.Verification.Commands[0], launch, createCandidate)
 	if err != nil {
 		return result, err
 	}
@@ -181,6 +193,16 @@ func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(con
 		report.WorkerRunID == report.ProgramRunID || report.WorkerRunID == report.ReviewRunID || report.ProgramRunID == report.ReviewRunID {
 		return result, errors.New("isolated rehearsal failed the read-back boundary")
 	}
+	var candidate *IsolatedRehearsalCandidate
+	if createCandidate {
+		if view.WorkflowID != out.View.WorkflowID || view.Sequence != out.View.Sequence {
+			return result, errors.New("isolated candidate workflow moved since execution")
+		}
+		candidate, err = createIsolatedCandidate(ctx, fixture, scope, permit, view)
+		if err != nil {
+			return result, err
+		}
+	}
 	var retainedLaunch string
 	if retain {
 		retainedLaunch = launch
@@ -188,14 +210,86 @@ func rehearseIsolatedWorkflow(ctx context.Context, retain bool, confirm func(con
 			return result, err
 		}
 	}
-	return IsolatedWorkflowRehearsal{LaunchID: retainedLaunch, ApprovalDigest: permit.Digest, BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
+	return IsolatedWorkflowRehearsal{LaunchID: retainedLaunch, Candidate: candidate, ApprovalDigest: permit.Digest, BaseCommit: fixture.BaseCommit(), Phase: view.Phase, Sequence: view.Sequence, WorkflowID: view.WorkflowID,
 		WorkerRunID: string(report.WorkerRunID), ProgramRunID: string(report.ProgramRunID), ReviewRunID: string(report.ReviewRunID)}, nil
 }
 
+// IsolatedRehearsalCandidate 绑定本次实测结果与独立合成提交，不代表人审或发布。
+type IsolatedRehearsalCandidate struct {
+	ParentCommit   string `json:"parent_commit"`
+	FileMode       string `json:"file_mode"`
+	Tree           string `json:"tree"`
+	Commit         string `json:"commit"`
+	Observation    string `json:"observation"`
+	EvidenceDigest string `json:"evidence_digest"`
+	Binding        string `json:"binding_sha256"`
+}
+
+// createIsolatedCandidate 在原实例与工作区锁内将本次证据绑定到新建的隔离对象。
+// 只在首轮显式排练中调用，不从旧回执或任何查询入口触发。
+func createIsolatedCandidate(ctx context.Context, fixture *sandboxeval.WorkflowFixture, scope WorkflowScope, permit IsolatedRehearsalApproval, original WorkflowStatusView) (*IsolatedRehearsalCandidate, error) {
+	if !permit.CreateCandidate || permit.BaseCommit != fixture.BaseCommit() || original.WorkspaceHash != permit.WorkspaceHash {
+		return nil, errors.New("isolated candidate approval mismatch")
+	}
+	instance, err := lockWorkflowInstance(scope.StateDir, permit.WorkspaceHash, workflow.ID(original.WorkflowID))
+	if err != nil {
+		return nil, err
+	}
+	defer instance.Release()
+	workspace, err := acquireWorkspaceLock(scope.StateDir, permit.WorkspaceHash)
+	if err != nil {
+		return nil, err
+	}
+	defer workspace.Release()
+	digest, err := workflowVerificationDigest(original.Verification)
+	if err != nil {
+		return nil, err
+	}
+	program, checked := original.Verification.Scope.Object(workflowProgramCoverageID)
+	review, reviewed := original.Verification.Scope.Object(workflowReviewCoverageID)
+	if !checked || !reviewed || program.Version == "" || program.Version != review.Version {
+		return nil, errors.New("isolated candidate needs one tested and reviewed workspace version")
+	}
+	// 前后均按冻结工作流、序号和完整报告复核，不能只比对工作树内容。
+	check := func() error {
+		status, err := readIsolatedRehearsal(ctx, scope, isolatedRehearsalReceipt{Permit: permit, WorkflowID: original.WorkflowID})
+		if err != nil {
+			return err
+		}
+		view := status.Workflow
+		if view.WorkflowID != original.WorkflowID || view.Sequence != original.Sequence || view.Phase != "waiting_human" ||
+			view.Finished || view.PendingReconcile != nil || len(view.RequiresReconcile) != 0 || status.EvidenceDigest != digest ||
+			view.ResumeIndex < 0 || view.ResumeIndex != len(view.Steps)-1 || view.Steps[view.ResumeIndex].ID != "human" {
+			return errors.New("isolated candidate workflow evidence changed")
+		}
+		return requireCurrentWorkflowVerification(fixture.Workspace(), scope.Config, view.Verification)
+	}
+	if err := check(); err != nil {
+		return nil, err
+	}
+	// 许可覆盖本次启动和基线，报告覆盖三个 Run 与核验范围；绑定值本身不授予权限。
+	binding := sha256.Sum256([]byte(fmt.Sprintf("%s\n%s\n%d\n%s\n", permit.Digest, original.WorkflowID, original.Sequence, digest)))
+	candidate, err := fixture.CreateCandidate(ctx, binding)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireCurrentWorkflowVerification(candidate.View, scope.Config, original.Verification); err != nil {
+		return nil, err
+	}
+	if err := fixture.VerifyResult(ctx); err != nil {
+		return nil, err
+	}
+	if err := check(); err != nil {
+		return nil, err
+	}
+	return &IsolatedRehearsalCandidate{ParentCommit: candidate.Parent, Tree: candidate.Tree, Commit: candidate.Commit,
+		Observation: review.Version, FileMode: candidate.FileMode, EvidenceDigest: digest, Binding: fmt.Sprintf("sha256:%x", binding)}, nil
+}
+
 // newIsolatedRehearsalApproval 固定检查、工作树和变更内容，再生成不可复用的摘要。
-func newIsolatedRehearsalApproval(fixture *sandboxeval.WorkflowFixture, workspaceHash string, check config.VerificationCommand, launch string) (IsolatedRehearsalApproval, error) {
+func newIsolatedRehearsalApproval(fixture *sandboxeval.WorkflowFixture, workspaceHash string, check config.VerificationCommand, launch string, createCandidate bool) (IsolatedRehearsalApproval, error) {
 	permit := IsolatedRehearsalApproval{
-		Kind: "isolated_rehearsal_approval_v1", LaunchID: launch, WorkspaceHash: workspaceHash,
+		Kind: "isolated_rehearsal_approval_v1", CreateCandidate: createCandidate, LaunchID: launch, WorkspaceHash: workspaceHash,
 		BaseCommit: fixture.BaseCommit(), DefinitionID: isolatedRehearsalDefinition, Revision: isolatedRehearsalRevision,
 		Path:      sandboxeval.WorkflowFixtureFile,
 		BeforeSHA: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(sandboxeval.WorkflowFixtureBaseline))),
