@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份和 CLI 配置解析。
-// [OUTPUT]: 暴露任务定义、会话分配、自主推进和验收报告。
+// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限和验收报告。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -59,9 +60,24 @@ func (command Command) taskScope(flags *appCommandFlags) (app.TaskScope, error) 
 	return app.TaskScope{Workspace: flags.workspace, StateDir: flags.stateDir, Config: configuration}, err
 }
 
+// taskRequestLimit 只在显式新授权时接受一个正十进制上限。冷恢复不能改写它。
+func taskRequestLimit(flags *appCommandFlags) *uint64 {
+	var limit uint64
+	flags.Func("max-model-requests", "positive decimal limit shared by Worker, rework and Reviewer; counts logical model admissions, not HTTP retries; disables delegation", func(value string) error {
+		n, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || n == 0 || limit != 0 {
+			return errors.New("provide one positive model request limit")
+		}
+		limit = n
+		return nil
+	})
+	return &limit
+}
+
 // taskCreate 保存用户提供的目标、验收条件和可选的结构化检查绑定。
 func (command Command) taskCreate(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("task create", "<goal> --accept <condition> [--accept <condition> ...] [--check <ids> ... | --coding] [--criterion-id <id> ...] [--autonomous --rework-attempts <n>]")
+	flags := command.appFlags("task create", "<goal> --accept <condition> [--accept <condition> ...] [--check <ids> ... | --coding] [--criterion-id <id> ...] [--autonomous [--rework-attempts <n>] [--max-model-requests <n>]]")
+	maxRequests := taskRequestLimit(flags)
 	autonomous := flags.Bool("autonomous", false, "create and start a persistent verification workflow")
 	attempts := flags.Int("rework-attempts", 0, "explicit maximum automatic rework attempts")
 	var acceptance stringListFlag
@@ -96,6 +112,10 @@ func (command Command) taskCreate(ctx context.Context, arguments []string) int {
 		fmt.Fprintln(command.Stderr, "acceptance error:", err)
 		return ExitUsage
 	}
+	if !*autonomous && *maxRequests != 0 {
+		fmt.Fprintln(command.Stderr, "--max-model-requests requires --autonomous")
+		return ExitUsage
+	}
 	if *attempts < 0 || *attempts > app.MaxTaskWorkflowReworkAttempts || (!*autonomous && *attempts != 0) || (*autonomous && len(criteria) == 0) {
 		fmt.Fprintln(command.Stderr, "autonomous task creation requires structured acceptance; rework attempts must be explicitly bounded")
 		return ExitUsage
@@ -105,6 +125,10 @@ func (command Command) taskCreate(ctx context.Context, arguments []string) int {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
+	if *maxRequests != 0 && scope.Config.Tools.DelegateAsync {
+		fmt.Fprintln(command.Stderr, "--max-model-requests is incompatible with asynchronous delegation")
+		return ExitUsage
+	}
 	definition := app.TaskDefinition{Goal: flags.Arg(0), Acceptance: acceptance}
 	if len(criteria) != 0 {
 		definition.Criteria = criteria
@@ -112,7 +136,7 @@ func (command Command) taskCreate(ctx context.Context, arguments []string) int {
 	current, err := command.Service.CreateTask(ctx, scope, definition)
 	if err == nil && *autonomous {
 		view, startErr := command.Service.StartTaskWorkflow(ctx, scope, current.ID, app.TaskWorkflowOptions{
-			Revision: current.Revision, ReworkAttempts: *attempts,
+			Revision: current.Revision, ReworkAttempts: *attempts, MaxModelRequests: *maxRequests,
 		})
 		if view.ID == "" {
 			return command.reportTask("task create", flags.jsonOutput, &current, nil, startErr)
@@ -264,12 +288,14 @@ func (command Command) taskWorkflow(ctx context.Context, action string, argument
 	signature := "<task-id>"
 	var revision uint64
 	var attempts int
+	var maxRequests *uint64
 	if action == "automate" {
-		signature += " --revision <n> [--rework-attempts <n>]"
+		signature += " --revision <n> [--rework-attempts <n>] [--max-model-requests <n>]"
 	}
 	flags := command.appFlags(label, signature)
 	if action == "automate" {
 		flags.Uint64Var(&revision, "revision", 0, "expected task revision")
+		maxRequests = taskRequestLimit(flags)
 		flags.IntVar(&attempts, "rework-attempts", 0, "explicit maximum automatic rework attempts")
 	}
 	if !flags.parse(arguments, 1) {
@@ -287,7 +313,7 @@ func (command Command) taskWorkflow(ctx context.Context, action string, argument
 	id := app.TaskID(flags.Arg(0))
 	var view app.TaskView
 	if action == "automate" {
-		view, err = command.Service.StartTaskWorkflow(ctx, scope, id, app.TaskWorkflowOptions{Revision: revision, ReworkAttempts: attempts})
+		view, err = command.Service.StartTaskWorkflow(ctx, scope, id, app.TaskWorkflowOptions{Revision: revision, ReworkAttempts: attempts, MaxModelRequests: *maxRequests})
 	} else {
 		view, err = command.Service.ContinueTaskWorkflow(ctx, scope, id, nil)
 	}

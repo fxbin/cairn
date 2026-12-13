@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖 Core 脚本化执行、固定命令合同与内容寻址制品。
  * [OUTPUT]: 提供冻结脚本与验证 Run 的启动、识别和续跑。
- * [POS]: 识别工作流脚本制品。手工任务验收制品由普通 Run 恢复用例读取。
+ * [POS]: 识别工作流脚本制品或 Agent 请求限额。手工任务验收制品由普通 Run 恢复用例读取。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 // Package app 连接工作流能力与既有运行入口。
@@ -242,14 +242,18 @@ func (service Service) driveWorkflowScriptRun(ctx context.Context, boot *Boot, f
 	return projectedRunOutcome(boot.Journal, options.StateDir, boot.WorkspaceHash, runID, result.Response, err)
 }
 
-// workflowScriptCallsOfRun 解引用冻结计划。通用引用兼容旧 CLI 验证制品。
+// restoreWorkflowRun 恢复 Agent 请求限额或解引用冻结计划。通用引用兼容旧 CLI 验证制品。
 // 已绑定制品缺失或可识别计划格式错误时禁止模型续跑。
-func workflowScriptCallsOfRun(first domain.Event, boot *Boot, checkSubject bool) ([]ports.ToolCall, bool, error) {
+func restoreWorkflowRun(ctx context.Context, stateDir string, first domain.Event, boot *Boot, checkSubject bool) ([]ports.ToolCall, bool, error) {
 	var payload struct {
-		TaskRef *contract.Ref `json:"task_ref"`
+		TaskRef                  *contract.Ref `json:"task_ref"`
+		WorkflowMaxModelRequests uint64        `json:"workflow_max_model_requests"`
 	}
 	if err := json.Unmarshal(first.Payload, &payload); err != nil {
 		return nil, false, fmt.Errorf("%w: decode run task reference: %w", ErrStateCorrupt, err)
+	}
+	if payload.WorkflowMaxModelRequests != 0 && (payload.TaskRef == nil || payload.TaskRef.MediaType != workflowRunLinkMediaType) {
+		return nil, false, fmt.Errorf("%w: limited run requires a workflow link", ErrStateCorrupt)
 	}
 	if payload.TaskRef == nil || payload.TaskRef.MediaType == assignedTaskAcceptanceMediaType {
 		return nil, false, nil
@@ -264,6 +268,19 @@ func workflowScriptCallsOfRun(first domain.Event, boot *Boot, checkSubject bool)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: read run task artifact: %w", ErrStateCorrupt, err)
+	}
+	if payload.TaskRef.MediaType == workflowRunLinkMediaType {
+		var link workflowRunLink
+		if err := contract.DecodeToolArguments(content, &link); err != nil {
+			return nil, false, fmt.Errorf("%w: decode workflow run link: %w", ErrStateCorrupt, err)
+		}
+		if link.MaxModelRequests != payload.WorkflowMaxModelRequests {
+			return nil, false, fmt.Errorf("%w: workflow link request limit mismatch", ErrStateCorrupt)
+		}
+		if link.MaxModelRequests != 0 {
+			return nil, false, restoreWorkflowRequestLimit(ctx, stateDir, boot, first, link)
+		}
+		return nil, false, nil
 	}
 	var marker struct {
 		Kind string `json:"kind"`

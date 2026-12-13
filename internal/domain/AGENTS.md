@@ -6,7 +6,7 @@
 AGENTS.md: 领域成员与依赖边界。
 build_identity_test.go: 验证构建身份和摘要兼容。
 context_merge.go: 核对并投影选段来源、提交及唯一消费。
-event.go: 定义事件载荷、版本、哈希链与校验。
+event.go: 定义事件载荷、预算维度、版本、哈希链与校验。受限工作流 Agent 的 `run_created` 必须有正整数 `workflow_max_model_requests` 和任务引用，旧读者拒绝回放。
 event_test.go: 验证事件 schema 与哈希重放。
 ids.go: 生成独立的时间与随机标识。
 metrics.go: 从已提交事件汇总运行用量。

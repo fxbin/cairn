@@ -1,6 +1,6 @@
 // [INPUT]: 依赖历史Journal、人工判定与Boot。
 // [OUTPUT]: 提供恢复、对账与应急终止用例。
-// [POS]: 恢复前核验冻结计划和手工任务分配。应急终止无需装配脚本。
+// [POS]: 恢复前核验冻结计划、工作流请求上限和手工任务分配。应急终止无需装配脚本。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 控制面用例：Resume / Reconcile / Abort。
@@ -95,7 +95,7 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 		}
 	}
 	// 工作流脚本和验证只运行创建事件所绑定的计划。原审批决定继续绑定提议。
-	if calls, scripted, err := workflowScriptCallsOfRun(events[0], boot, true); err != nil {
+	if calls, scripted, err := restoreWorkflowRun(ctx, options.StateDir, events[0], boot, true); err != nil {
 		return RunResult{ID: options.RunID}, err
 	} else if scripted {
 		return service.driveWorkflowScriptRun(ctx, boot, events[0], options, calls)
@@ -211,7 +211,7 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 			return RunResult{ID: options.RunID}, err
 		}
 		var planErr error
-		workflowCalls, isWorkflowScript, planErr = workflowScriptCallsOfRun(events[0], boot, false)
+		workflowCalls, isWorkflowScript, planErr = restoreWorkflowRun(ctx, options.StateDir, events[0], boot, false)
 		if planErr != nil {
 			return RunResult{ID: options.RunID}, planErr
 		}

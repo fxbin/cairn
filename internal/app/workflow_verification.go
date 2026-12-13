@@ -1,6 +1,6 @@
 // [INPUT]: 冻结工作流定义、Worker 与 Program Journal、独立审查输出。
 // [OUTPUT]: 组装固定程序验证和隔离审查，持久化逐标准验收报告并校验状态目录边界。
-// [POS]: 复用步骤尝试与 Run 锁。应用门面只接受可追溯的证据。
+// [POS]: 复用步骤尝试与 Run 锁。应用门面只接受可追溯的证据，并保留请求耗尽原因。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接程序验证和独立审查节点。
@@ -272,8 +272,12 @@ func (execution workflowExecution) workflowVerificationReport(ctx context.Contex
 			return nil, "", err
 		}
 		if input.ReviewRef == nil {
-			input.ReviewError = "independent review did not produce a valid report from the frozen worktree"
-			classification = workflowReviewInvalid
+			if classification == workflow.ModelRequestsExhausted {
+				input.ReviewError = "workflow model request limit exhausted before independent review completed"
+			} else {
+				input.ReviewError = "independent review did not produce a valid report from the frozen worktree"
+				classification = workflowReviewInvalid
+			}
 		}
 	}
 	report, err := buildWorkflowVerificationReport(input)

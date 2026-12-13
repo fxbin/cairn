@@ -1,4 +1,4 @@
-// [INPUT]: 依赖工作流事实索引、实例重放与当前工作区。
+// [INPUT]: 依赖工作流事实索引、实例重放、可选模型请求限额与当前工作区。
 // [OUTPUT]: 拒绝使用普通界面入口改变版本化工作流尝试。
 // [POS]: UI 通过工作流入口控制绑定 Run。CLI 原运行入口与旧工作流兼容。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,8 +24,9 @@ const workflowRunLinkMediaType = "application/vnd.cairn.workflow-run+json"
 
 // workflowRunLink 锚定 Agent Run 的工作流身份。脚本类 Run 自带冻结计划引用。
 type workflowRunLink struct {
-	WorkflowID string `json:"workflow_id"`
-	StepID     string `json:"step_id"`
+	WorkflowID       string `json:"workflow_id"`
+	StepID           string `json:"step_id"`
+	MaxModelRequests uint64 `json:"max_model_requests,omitempty"`
 }
 
 // storeWorkflowRunLink 写入只读归属制品，保证 Journal 自身可识别新尝试。
