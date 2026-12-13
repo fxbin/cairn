@@ -234,6 +234,9 @@ func (command Command) inspect(ctx context.Context, arguments []string) int {
 		phase := result.Projection.Phase()
 		fmt.Fprintf(command.Stdout, "run: %s\nstate: %s (%s)\nlast sequence: %d\n", result.Projection.ID, contract.RunPhaseLabel(phase), phase, result.Projection.LastSeq)
 		summary := result.Summary
+		if summary.OperationLiveness != "" {
+			fmt.Fprintf(command.Stdout, "process observation: %s\n", summary.OperationLiveness)
+		}
 		if summary.ConfigFingerprint != "" {
 			fmt.Fprintf(command.Stdout, "config fingerprint: %s\n", summary.ConfigFingerprint)
 		} else {

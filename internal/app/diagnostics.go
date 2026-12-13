@@ -471,24 +471,25 @@ type VerificationFact struct {
 // 最新验证进展、待决审批/对账、下一步恢复动作与完成证据绑定；全部从已持久化
 // 事件与投影派生，不依赖隐藏日志或模型思维链。
 type RunSummary struct {
-	State                string                `json:"state"`
-	Phase                string                `json:"phase"`
-	ConfigFingerprint    string                `json:"config_fingerprint,omitempty"`
-	Build                *domain.BuildIdentity `json:"build,omitempty"`
-	WorkspaceHash        string                `json:"workspace_hash"`
-	WorkspaceObservation string                `json:"workspace_observation,omitempty"`
-	StopReason           string                `json:"stop_reason,omitempty"`
-	TurnsUsed            int                   `json:"turns_used"`
-	ToolCallsStarted     int                   `json:"tool_calls_started"`
-	InputTokens          int64                 `json:"input_tokens"`
-	OutputTokens         int64                 `json:"output_tokens"`
-	UsageEstimated       bool                  `json:"usage_estimated"`
-	LastMutationSeq      uint64                `json:"last_mutation_seq"`
-	LastVerification     *VerificationFact     `json:"last_verification,omitempty"`
-	PendingApproval      bool                  `json:"pending_approval"`
-	PendingOperation     bool                  `json:"pending_operation"`
-	NextAction           string                `json:"next_action,omitempty"`
-	CompletionTrusted    bool                  `json:"completion_trusted"`
+	State                string                 `json:"state"`
+	Phase                string                 `json:"phase"`
+	ConfigFingerprint    string                 `json:"config_fingerprint,omitempty"`
+	Build                *domain.BuildIdentity  `json:"build,omitempty"`
+	WorkspaceHash        string                 `json:"workspace_hash"`
+	WorkspaceObservation string                 `json:"workspace_observation,omitempty"`
+	StopReason           string                 `json:"stop_reason,omitempty"`
+	TurnsUsed            int                    `json:"turns_used"`
+	ToolCallsStarted     int                    `json:"tool_calls_started"`
+	InputTokens          int64                  `json:"input_tokens"`
+	OutputTokens         int64                  `json:"output_tokens"`
+	UsageEstimated       bool                   `json:"usage_estimated"`
+	LastMutationSeq      uint64                 `json:"last_mutation_seq"`
+	LastVerification     *VerificationFact      `json:"last_verification,omitempty"`
+	PendingApproval      bool                   `json:"pending_approval"`
+	PendingOperation     bool                   `json:"pending_operation"`
+	OperationLiveness    OperationLivenessState `json:"operation_liveness,omitempty"`
+	NextAction           string                 `json:"next_action,omitempty"`
+	CompletionTrusted    bool                   `json:"completion_trusted"`
 }
 
 // SummarizeRun 从事件流与投影构建诊断摘要；completionTrusted 来自同一

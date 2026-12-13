@@ -103,3 +103,16 @@ func (liveness *operationLiveness) stateFor(stateDir string, projection domain.R
 	}
 	return OperationLivenessUnknown
 }
+
+// observeInspectOperation 说明当前能核实的进程事实，不改写日志阶段或向未知操作建议直接对账。
+func observeInspectOperation(summary *RunSummary, state OperationLivenessState) {
+	summary.OperationLiveness = state
+	switch state {
+	case OperationInFlight:
+		summary.NextAction = "wait for the original command; do not reconcile while it is in flight"
+	case OperationLivenessUnknown:
+		summary.NextAction = "check whether the original command is still running; obtain external evidence before reconciling"
+	case OperationOwnerLost:
+		summary.NextAction = "the owner is absent, but the command outcome is unknown; obtain external evidence before reconciling"
+	}
+}
