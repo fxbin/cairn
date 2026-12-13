@@ -1,6 +1,6 @@
 // [INPUT]: 已回放的命令启动锚点与执行器实际建立的进程句柄通知。
 // [OUTPUT]: 操作执行中、宿主失联或未知的视图与只读刷新信号。
-// [POS]: App 的瞬态观测。Journal 结果和原对账授权保留优先级。
+// [POS]: App 瞬态观测与冷读投影。Journal 结果和原对账授权保留优先级。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
 // Author: fxbin
@@ -77,24 +77,28 @@ func (liveness *operationLiveness) notify(workspace string, runID domain.RunID) 
 	}
 }
 
-// stateFor 仅覆盖仍未结算的命令。观测缺失不证明操作已结束。
+// stateFor 仅覆盖仍未结算的命令。冷读没有执行器句柄时，只能确认同范围负责进程缺席，不能证明操作已结束。
 func (liveness *operationLiveness) stateFor(stateDir string, projection domain.RunProjection) OperationLivenessState {
-	if liveness == nil {
-		return ""
-	}
 	anchor, ok := ports.PendingProcessStart(projection)
 	if !ok {
 		return ""
 	}
-	key := observedProcess{stateDir: filepath.Clean(stateDir), anchor: anchor}
-	liveness.mu.RLock()
-	_, active := liveness.active[key]
-	liveness.mu.RUnlock()
-	if active {
-		return OperationInFlight
-	}
 	owner := projection.PendingOperation.Owner
-	if owner.Scope != "" && owner.Scope == liveness.scope && processowner.Absent(owner.PID) {
+	var scope string
+	if liveness != nil {
+		key := observedProcess{stateDir: filepath.Clean(stateDir), anchor: anchor}
+		liveness.mu.RLock()
+		_, active := liveness.active[key]
+		liveness.mu.RUnlock()
+		if active {
+			return OperationInFlight
+		}
+		scope = liveness.scope
+	} else if owner.Scope != "" {
+		// 独立 CLI/App 查询没有同进程句柄；仅核对已有 Journal 中的负责进程范围。
+		scope = processowner.Scope()
+	}
+	if owner.Scope != "" && owner.Scope == scope && processowner.Absent(owner.PID) {
 		return OperationOwnerLost
 	}
 	return OperationLivenessUnknown
