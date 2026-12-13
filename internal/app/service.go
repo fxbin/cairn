@@ -317,9 +317,11 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		if err != nil {
 			return RunResult{}, err
 		}
-		if options.SessionID != continuation.SessionID {
+		if options.SessionID != "" && options.SessionID != continuation.SessionID {
 			return RunResult{}, fmt.Errorf("%w: run %s belongs to session %s", ErrSessionContinuation, options.PrevRunID, continuation.SessionID)
 		}
+		// CLI 只提交前驱；在持锁校验唯一链尾之后采用该日志已证实的会话。
+		options.SessionID = continuation.SessionID
 	}
 	runID := options.PreassignedRunID
 	if runID == "" {

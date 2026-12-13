@@ -216,6 +216,7 @@ func (command Command) run(ctx context.Context, arguments []string) int {
 	maxCostUSD := flags.Float64("max-cost-usd", 0, "maximum reported-token cost in USD (requires configured pricing)")
 	mode := flags.String("mode", "", "named mode from config modes map (overrides active_mode)")
 	trialActivation := flags.Bool("trial-activation", false, "resolve the sandbox-activated compaction variant before running (explicit trial opt-in)")
+	newSession := flags.Bool("new-session", false, "create a new named-by-ID session that can be continued")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeRunArguments(arguments)); err != nil {
 		return ExitUsage
@@ -248,7 +249,11 @@ func (command Command) run(ctx context.Context, arguments []string) int {
 			}{Type: "event", Event: event})
 		}
 	}
-	result, err := command.Service.Run(ctx, app.RunOptions{Task: flags.Arg(0), Workspace: *workspace, StateDir: *stateDir, Config: configuration, OnEvent: onEvent})
+	options := app.RunOptions{Task: flags.Arg(0), Workspace: *workspace, StateDir: *stateDir, Config: configuration, OnEvent: onEvent}
+	if *newSession {
+		options.SessionID = domain.NewID("session")
+	}
+	result, err := command.Service.Run(ctx, options)
 	if outputErr != nil {
 		markOutputErrorReported(command.Stdout)
 		fmt.Fprintln(command.Stderr, "run output failed:", outputErr)
@@ -260,13 +265,17 @@ func (command Command) run(ctx context.Context, arguments []string) int {
 	}
 	if *jsonOutput {
 		return command.writeJSONOutput("run", struct {
-			Type     string                `json:"type"`
-			RunID    domain.RunID          `json:"run_id"`
-			Response string                `json:"response"`
-			Manifest *contract.RunManifest `json:"manifest,omitempty"`
-		}{Type: "result", RunID: result.ID, Response: result.Response, Manifest: manifestOf(result)})
+			Type      string                `json:"type"`
+			RunID     domain.RunID          `json:"run_id"`
+			SessionID string                `json:"session_id,omitempty"`
+			Response  string                `json:"response"`
+			Manifest  *contract.RunManifest `json:"manifest,omitempty"`
+		}{Type: "result", RunID: result.ID, SessionID: result.SessionID, Response: result.Response, Manifest: manifestOf(result)})
 	} else {
 		fmt.Fprintln(command.Stdout, result.Response)
+		if *newSession && result.SessionID != "" {
+			fmt.Fprintf(command.Stderr, "续跑此会话：cairn session continue --from %s <task>\n", result.ID)
+		}
 	}
 	return ExitOK
 }
