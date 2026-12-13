@@ -1,5 +1,5 @@
 // [INPUT]: 操作者选择的周期 ID、精确配方与有限时窗。
-// [OUTPUT]: 单独的周期提议及可撤销确认，不启动任务。
+// [OUTPUT]: 单独的周期提议及可撤销确认，或全部时隙的冷读结果。
 // [POS]: 复用 App 审阅与持久状态，不运行或安装调度宿主。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -28,7 +28,14 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	if signing {
 		usage += " --confirm-digest <sha256:...>"
 	}
+	if action == "recurring-status" {
+		usage += " [--results]"
+	}
 	flags := command.appFlags(label, usage)
+	var results bool
+	if action == "recurring-status" {
+		flags.BoolVar(&results, "results", false, "show durable results for all reviewed slots")
+	}
 	var opt app.RecurringScheduleOptions
 	var first, digest string
 	if reviewing {
@@ -59,6 +66,9 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		return ExitUsage
 	}
 	opt.ID = flags.Arg(0)
+	if results {
+		return command.workflowRecurringResults(ctx, label, scope, opt.ID, flags.jsonOutput)
+	}
 	if reviewing {
 		opt.TaskID = app.TaskID(flags.Arg(1))
 		opt.FirstAt, err = time.Parse(time.RFC3339, first)
@@ -94,5 +104,29 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		fmt.Fprintf(command.Stdout, "Slot %d: %s; closes before %s\n", slot.Index, slot.At.Format(time.RFC3339Nano), slot.ExpiresAt.Format(time.RFC3339Nano))
 	}
 	fmt.Fprintf(command.Stdout, "Proposal digest: %s\n", view.Digest)
+	return ExitOK
+}
+
+// workflowRecurringResults 呈现已核验的独立时隙结果，不使用开始或恢复入口。
+func (command Command) workflowRecurringResults(ctx context.Context, label string, scope app.TaskScope, id string, asJSON bool) int {
+	view, err := command.Service.ReadRecurringScheduleResults(ctx, scope, id)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if asJSON {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "%s: %s; read-only slot results\n", view.SeriesID, view.State)
+	for _, slot := range view.Slots {
+		fmt.Fprintf(command.Stdout, "Slot %d: %s [%s, %s)", slot.Index, slot.State, slot.At.Format(time.RFC3339Nano), slot.ExpiresAt.Format(time.RFC3339Nano))
+		if slot.TaskID != "" {
+			fmt.Fprintf(command.Stdout, "; task %s", slot.TaskID)
+		}
+		if slot.WorkflowID != "" {
+			fmt.Fprintf(command.Stdout, "; workflow %s (%s)", slot.WorkflowID, slot.WorkflowPhase)
+		}
+		fmt.Fprintln(command.Stdout)
+	}
 	return ExitOK
 }
