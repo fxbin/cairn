@@ -1,5 +1,5 @@
 // [INPUT]: 已确认系列的精确摘要、所属任务和当前工作区配置。
-// [OUTPUT]: 首启前只读核验及两段模型的数据范围，不返回领取键。
+// [OUTPUT]: 首启前只读核验、顺序约定及两段模型的数据范围，不返回领取键。
 // [POS]: 核验不启动 Provider、Task、Run，不授予权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -46,6 +46,7 @@ type RecurringStartReview struct {
 	DraftID            string                   `json:"draft_id,omitempty"`
 	DraftRevision      uint64                   `json:"draft_revision,omitempty"`
 	DraftDigest        string                   `json:"draft_digest,omitempty"`
+	Sequential         bool                     `json:"sequential,omitempty"`
 	Slots              []RecurringStartSlot     `json:"slots"`
 	Providers          []RecurringStartProvider `json:"providers"`
 	StartBlockers      []string                 `json:"start_blockers,omitempty"`
@@ -99,10 +100,13 @@ func (service Service) ReviewRecurringForegroundStart(ctx context.Context, scope
 	view := RecurringStartReview{
 		SeriesID: id, ConsentDigest: consent.Digest, TaskID: taskID, TaskRevision: consent.Terms.Anchor.TaskRevision,
 		DefinitionID: string(ready.Definition.ID), DefinitionRevision: ready.Definition.Revision, DefinitionDigest: ready.Definition.Artifact.SHA256,
-		DraftID: consent.Terms.DraftID, DraftRevision: consent.Terms.DraftRevision, DraftDigest: consent.Terms.DraftDigest,
+		DraftID: consent.Terms.DraftID, DraftRevision: consent.Terms.DraftRevision, DraftDigest: consent.Terms.DraftDigest, Sequential: consent.Terms.Sequential,
 	}
 	now := time.Now()
 	for _, slot := range consent.Slots {
+		if consent.Terms.Sequential && !now.Before(slot.At) {
+			return RecurringStartReview{}, fmt.Errorf("%w: sequential series cannot skip slot %d", workflow.ErrConflict, slot.Index)
+		}
 		if now.Before(slot.At) {
 			view.Slots = append(view.Slots, RecurringStartSlot{Index: slot.Index, At: slot.At, ExpiresAt: slot.ExpiresAt})
 		}

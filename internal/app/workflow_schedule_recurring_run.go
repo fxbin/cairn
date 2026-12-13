@@ -1,6 +1,6 @@
 // [INPUT]: 显式前台生命周期、精确周期确认、已审阅的独立时隙。
 // [OUTPUT]: 每个新领取生成不同任务、独立检查；完成时保留人工门。
-// [POS]: 不安装、不补跑、不接手已有领取；每次尝试绑定都在原锁内重核。
+// [POS]: 不安装、不补跑、不接手已有领取；每次尝试绑定都在原锁内重核，并检查显式顺序约定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -66,6 +66,10 @@ func (service Service) runRecurringForeground(ctx context.Context, loadScope fun
 			return result, err
 		}
 		if (allowed != nil && !allowed[slot.Index]) || !time.Now().Before(slot.At) {
+			if consent.Terms.Sequential {
+				result.StoppedIndex, result.Reason = slot.Index, "sequential_slot_skipped"
+				return result, fmt.Errorf("%w: sequential series cannot skip slot %d", workflow.ErrConflict, slot.Index)
+			}
 			continue
 		}
 		if err := service.awaitRecurringSlot(ctx, initial, id, expected, slot); err != nil {
@@ -214,7 +218,7 @@ func (service Service) runNewRecurringTask(ctx context.Context, scope TaskScope,
 	return execution.versionedWorkflowOutcome(ctx, wid, "waiting for explicit human decision", nil)
 }
 
-// guardRecurringAttempt 由实际开始绑定在已有工作区锁内调用；只查原确认、来源草案和源配方。
+// guardRecurringAttempt 由实际开始绑定在已有工作区锁内调用；重查原确认、前序验收及源配方。
 func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScope, confirmed RecurringScheduleView, claim RecurringSlotClaim) error {
 	view, err := service.liveRecurringForegroundConsent(ctx, scope, claim.SeriesID, claim.ConsentDigest)
 	if err != nil {
@@ -231,6 +235,9 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	if current.Claim != claim {
 		return ErrStateCorrupt
 	}
+	if err := service.requireRecurringPredecessors(ctx, scope, view, claim.Slot.Index, claim.TaskID); err != nil {
+		return err
+	}
 	if err := service.checkRecurringDraft(ctx, scope, view.Terms.recurringDraftAnchor()); err != nil {
 		return err
 	}
@@ -240,6 +247,9 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	}
 	if ready.Definition != view.Terms.Definition {
 		return ErrTaskConflict
+	}
+	if now := time.Now(); view.Terms.Sequential && (now.Before(claim.Slot.At) || !now.Before(claim.Slot.ExpiresAt)) {
+		return fmt.Errorf("%w: recurring start window ended during verification", workflow.ErrConflict)
 	}
 	return nil
 }
