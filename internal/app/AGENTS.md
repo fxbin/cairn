@@ -68,7 +68,7 @@ queue.go: Queue 将输入持久化为待处理、关联或取消状态。锁竞�
 queue_test.go: 回归 Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
 rewind_test.go: 回归 Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
-service.go: Service.Run 校验钩子并驱动 Boot。创建事件绑定冻结验收合同和任务分配。
+service.go: Service.Run 校验钩子并驱动 Boot。创建事件绑定冻结验收合同和任务分配；续链从持锁核验的唯一链尾绑定会话。
 service_admission.go: AdmissionGate 统一运行和诊断的准入检查。过期证据失败关闭。
 service_artifacts.go: 核验制品引用、摘要与任务验收合同；终止路径不读取旁路合并正文。
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
