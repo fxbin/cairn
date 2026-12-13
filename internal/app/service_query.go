@@ -60,7 +60,9 @@ func (service Service) Inspect(ctx context.Context, workspacePath, stateDir stri
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 		}
-		result = InspectResult{Projection: projection, Summary: SummarizeRun(events, projection, contractResult.Evidence.Trusted), Manifest: &contractResult.Manifest}
+		summary := SummarizeRun(events, projection, contractResult.Evidence.Trusted)
+		observeInspectOperation(&summary, service.liveness.stateFor(stateDir, projection))
+		result = InspectResult{Projection: projection, Summary: summary, Manifest: &contractResult.Manifest}
 		if includeEvents {
 			result.Events = events
 		}
