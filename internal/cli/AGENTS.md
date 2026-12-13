@@ -25,7 +25,7 @@ command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运�
 command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案；可直接接收未改写的生成记录，不派发。
 command_workflow_builder_agent_draft.go: 命名的受限 Agent 草案预览与生成，生成仅输出 JSON 候选。
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。
-command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。
+command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
 command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
