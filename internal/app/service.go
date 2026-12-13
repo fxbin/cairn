@@ -302,7 +302,12 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 			return RunResult{}, fmt.Errorf("%w: resume %s", ErrActiveRun, active[0].ID)
 		}
 	}
-	if err := validateSessionLink(ctx, boot.Journal, options.StateDir, boot.WorkspaceHash, options); err != nil {
+	// 仅在持锁的续链校验阶段复用终态日志；资源释放、授权和实际运行仍使用原 Journal。
+	var sessionReads sessionHistoryReader = boot.Journal
+	if options.RequireSessionTail {
+		sessionReads = &sessionValidationReader{sessionHistoryReader: boot.Journal, entries: make(map[domain.RunID][]domain.Event)}
+	}
+	if err := validateSessionLink(ctx, sessionReads, options.StateDir, boot.WorkspaceHash, options); err != nil {
 		return RunResult{}, err
 	}
 	if options.PrevRunID != "" && options.workflowLink == nil {
@@ -313,7 +318,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	if options.RequireSessionTail {
 		// RequireSessionTail 只服务同 session 续链：缺少前驱时失败关闭，
 		// 不因 fork_source 或空值静默跳过唯一链尾门禁。
-		continuation, err := resolveSessionContinuation(ctx, boot.Journal, options.StateDir, boot.WorkspaceHash, options.PrevRunID)
+		continuation, err := resolveSessionContinuation(ctx, sessionReads, options.StateDir, boot.WorkspaceHash, options.PrevRunID)
 		if err != nil {
 			return RunResult{}, err
 		}
