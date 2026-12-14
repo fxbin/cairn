@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验、审阅计划与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -582,6 +582,11 @@ Usage:
   cairn task plan-admission <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [scope flags] [--json]
   cairn task prepare-reviewed-plan <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> [scope flags] [--json]
   cairn task run-reviewed-plan <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> [scope flags] [--json]
+  cairn task delivery-check <task-id> --head <full-sha1> --expect-seq <workflow-sequence> [scope flags] [--json]
+    Read-only: compare a reviewed task at human acceptance with a clean, local single-parent candidate.
+    Requires /usr/bin/git with --no-lazy-fetch, a standard SHA-1 clone and a v2 index.
+    Up to 2048 entries, 4 MiB per file, 16 MiB total. No untracked/ignored inputs, links or filters.
+    Reports current materialization only; does not prove historical HEAD or grant acceptance.
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]

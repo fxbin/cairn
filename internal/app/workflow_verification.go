@@ -1,5 +1,5 @@
 // [INPUT]: 冻结工作流定义、Worker 与 Program Journal、独立审查输出。
-// [OUTPUT]: 组装固定程序验证和隔离审查，持久化逐标准验收报告并校验状态目录边界。
+// [OUTPUT]: 组装固定程序验证和隔离审查，复用独立审查证据核对，持久化逐标准验收报告并校验状态目录边界。
 // [POS]: 复用步骤尝试与 Run 锁。应用门面只接受可追溯的证据，并保留请求耗尽原因。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -315,23 +315,32 @@ func (execution workflowExecution) workflowProgramEvidence(run domain.RunProject
 	return evidence, &ref, nil
 }
 
-// workflowReviewEvidence 只接收独立成功 Run，并要求 Journal 有实际文件读取。
-func (execution workflowExecution) workflowReviewEvidence(run domain.RunProjection, events, workerEvents []domain.Event, input workflowVerificationInputs) (*contract.Ref, ValidatedFindings, error) {
+// verifiedWorkflowReview 在落库和交付复核时用同一套只读条件验证独立审查。
+func verifiedWorkflowReview(run domain.RunProjection, events, workerEvents []domain.Event, input workflowVerificationInputs) (*ValidatedFindings, error) {
 	if run.State != domain.RunCompleted || run.ParentRunID != "" || run.SessionID != "" || !workflowReviewReadFiles(events, workerEvents) {
-		return nil, ValidatedFindings{}, nil
+		return nil, nil
 	}
 	version, err := workflowObservedRunVersion(run, events)
 	if err != nil || version != input.WorkspaceVersion {
-		return nil, ValidatedFindings{}, nil
+		return nil, nil
 	}
 	findings, err := parseVerifierOutput(verifierFinalText(events), VerifierRequest{TargetRunID: input.WorkerRunID, Acceptance: input.Acceptance})
 	if err != nil {
-		return nil, ValidatedFindings{}, nil
+		return nil, nil
 	}
 	verdict, err := ValidateVerifierFindings(VerifierResult{
 		VerifierRunID: run.ID, Findings: findings, target: verifierContext{TargetRunID: input.WorkerRunID},
 	}, "workflow-independent-review")
 	if err != nil {
+		return nil, err
+	}
+	return &verdict, nil
+}
+
+// workflowReviewEvidence 只接收独立成功 Run，并要求 Journal 有实际文件读取。
+func (execution workflowExecution) workflowReviewEvidence(run domain.RunProjection, events, workerEvents []domain.Event, input workflowVerificationInputs) (*contract.Ref, ValidatedFindings, error) {
+	verdict, err := verifiedWorkflowReview(run, events, workerEvents, input)
+	if err != nil || verdict == nil {
 		return nil, ValidatedFindings{}, err
 	}
 	store, err := openArtifactStore(execution.stateDir, execution.workspaceHash, execution.configuration.Output)
@@ -341,13 +350,13 @@ func (execution workflowExecution) workflowReviewEvidence(run domain.RunProjecti
 	terminal := events[len(events)-1]
 	ref, err := store.Put(contract.MustEncodeRedactedJSON(workflowReviewReceipt{
 		RunID: run.ID, Terminal: workflow.RunAnchor{Sequence: terminal.Seq, EventHash: terminal.EventHash},
-		SubjectVersion: version, Findings: verdict,
+		SubjectVersion: input.WorkspaceVersion, Findings: *verdict,
 	}), "application/json")
 	if err != nil {
 		return nil, ValidatedFindings{}, err
 	}
 	ref.TruncatedPreview = ""
-	return &ref, verdict, nil
+	return &ref, *verdict, nil
 }
 
 // workflowReviewReadFiles 要求完整读取每个可定位变更的实际版本。无定位

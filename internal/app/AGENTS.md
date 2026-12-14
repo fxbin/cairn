@@ -129,6 +129,8 @@ subagent_start_test.go: 回归 SubagentStart 校验先有委派事实再启动�
 subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不能扩大父权限。
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
+task_delivery.go: 一次性已审任务在人审门前按精确工作流序号复核独立报告、冻结计划及本地提交。前后观察须一致；不签发历史证明，不代替人工验收。
+
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
 task_plan_first_start.go: 在工作区锁下确认精确的未消费准备绑定，首次开始不兼作继续、定时派发或重跑。
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。

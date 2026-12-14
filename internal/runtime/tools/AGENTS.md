@@ -30,6 +30,10 @@ exec_runner_test.go: 回归 ExecRunner 选择 host、Seatbelt 或 Docker 边界�
 exec_session.go: ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
 exec_session_test.go: 回归 ExecSession 显式启用受控 tmux 生命周期。输入正文不写入 Journal。
 exec_workspace_boundary_test.go: 验证进程只能写入工作区与合法临时根。
+git_delivery.go: 从有界本地普通文件同时重建 Git 树与 verifier 工作区观察，核对普通 v2 索引和本地对象。只报告本次物化的文件与权限，不代表其他检出结果。
+
+git_delivery_local.go: 仅允许常规 SHA-1 克隆；拒绝链接、外部对象、部分克隆、替换和不支持的配置。使用固定环境的系统 Git 读取原始对象，不运行模型工具或写 Git。
+
 git_read.go: GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
 git_read_test.go: 回归 GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
 git_write.go: GitCommit 只暂存明确路径并创建提交。不接受任意 Git 命令。
