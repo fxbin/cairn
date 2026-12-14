@@ -82,6 +82,12 @@ func (service Service) runRecurringForeground(ctx context.Context, loadScope fun
 		}
 		slots = []workflow.RecurringScheduleSlot{selected}
 	}
+	// 先阻止已失效的配方进入长时间等待，真正领取和派发时仍在原有边界重新校验。
+	if allowed == nil {
+		if _, err := service.checkRecurringSource(ctx, initial, consent.Terms); err != nil {
+			return RecurringForegroundResult{}, fmt.Errorf("recurring source no longer matches the confirmed plan: %w", err)
+		}
+	}
 	result := RecurringForegroundResult{Items: make([]RecurringForegroundItem, 0, len(slots))}
 	for _, slot := range slots {
 		if err := ctx.Err(); err != nil {
@@ -274,15 +280,8 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	if err := service.requireRecurringPredecessors(ctx, scope, view, claim.Slot.Index, claim.TaskID); err != nil {
 		return err
 	}
-	if err := service.checkRecurringDraft(ctx, scope, view.Terms.recurringDraftAnchor()); err != nil {
+	if _, err := service.checkRecurringSource(ctx, scope, view.Terms); err != nil {
 		return err
-	}
-	ready, err := service.CheckReviewedTaskExecution(ctx, scope, view.Terms.TaskID, view.Terms.Anchor)
-	if err != nil {
-		return err
-	}
-	if ready.Definition != view.Terms.Definition {
-		return ErrTaskConflict
 	}
 	if now := time.Now(); (view.Terms.Sequential || view.Terms.MaxModelRequestsPerSlot != 0) && (now.Before(claim.Slot.At) || !now.Before(claim.Slot.ExpiresAt)) {
 		return fmt.Errorf("%w: recurring start window ended during verification", workflow.ErrConflict)

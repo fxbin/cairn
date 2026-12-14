@@ -71,15 +71,9 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 	if err := service.requireRecurringPredecessors(ctx, scope, consent, slot.Index, ""); err != nil {
 		return RecurringSlotPreparation{}, err
 	}
-	if err := service.checkRecurringDraft(ctx, scope, consent.Terms.recurringDraftAnchor()); err != nil {
-		return RecurringSlotPreparation{}, err
-	}
-	ready, err := service.CheckReviewedTaskExecution(ctx, scope, consent.Terms.TaskID, consent.Terms.Anchor)
+	ready, err := service.checkRecurringSource(ctx, scope, consent.Terms)
 	if err != nil {
 		return RecurringSlotPreparation{}, err
-	}
-	if ready.Definition != consent.Terms.Definition {
-		return RecurringSlotPreparation{}, ErrTaskConflict
 	}
 	source, err := service.GetTask(ctx, scope, ready.TaskID)
 	if err != nil {

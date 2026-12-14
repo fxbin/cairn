@@ -73,6 +73,21 @@ func (service Service) checkRecurringNoClaimsFrom(ctx context.Context, scope Tas
 	return nil
 }
 
+// checkRecurringSource 重验原草案及任务配方。只读检查不绑定或启动任务。
+func (service Service) checkRecurringSource(ctx context.Context, scope TaskScope, terms RecurringScheduleTerms) (ReviewedTaskExecutionAdmission, error) {
+	if err := service.checkRecurringDraft(ctx, scope, terms.recurringDraftAnchor()); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	ready, err := service.CheckReviewedTaskExecution(ctx, scope, terms.TaskID, terms.Anchor)
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if ready.Definition != terms.Definition {
+		return ReviewedTaskExecutionAdmission{}, ErrTaskConflict
+	}
+	return ready, nil
+}
+
 // ReviewRecurringForegroundStart 解析真实运行会使用的固定节点与模型配置，不创建运行时对象。
 func (service Service) ReviewRecurringForegroundStart(ctx context.Context, scope TaskScope, id string, taskID TaskID, expected string) (RecurringStartReview, error) {
 	scope, hash, err := scope.resolve()
@@ -89,15 +104,9 @@ func (service Service) ReviewRecurringForegroundStart(ctx context.Context, scope
 	if err := service.checkRecurringNoClaims(ctx, scope, consent); err != nil {
 		return RecurringStartReview{}, err
 	}
-	if err := service.checkRecurringDraft(ctx, scope, consent.Terms.recurringDraftAnchor()); err != nil {
-		return RecurringStartReview{}, err
-	}
-	ready, err := service.CheckReviewedTaskExecution(ctx, scope, taskID, consent.Terms.Anchor)
+	ready, err := service.checkRecurringSource(ctx, scope, consent.Terms)
 	if err != nil {
 		return RecurringStartReview{}, err
-	}
-	if ready.Definition != consent.Terms.Definition {
-		return RecurringStartReview{}, ErrTaskConflict
 	}
 	definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ready.Definition)
 	if err != nil {

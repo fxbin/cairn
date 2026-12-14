@@ -200,7 +200,7 @@ workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/�
 workflow_schedule_recurring_results.go: 按确认的时隙逐一只读核验结果，不发放授权，不补跑或推断进程状态。
 workflow_schedule_recurring_start_review.go: 核验首启无历史领取、原配方、未来时隙与两段模型范围；只读且不授权。
 workflow_schedule_recurring_reviewed_start.go: 单独验证前台启动审阅和原确认、模型准入及窄能力范围，再复用前台执行器。
-workflow_schedule_recurring_run.go: 显式前台创建独立任务，核验后停人工。顺序模式在实际派发前再次复核前序验收；显式续跑仅核对已验收前缀并执行一个未领取的未来槽位。不安装、接管、补跑或替人验收。
+workflow_schedule_recurring_run.go: 显式前台创建独立任务，核验后停人工。前台进入等待前核对原任务配方，领取与派发时重验；顺序模式在实际派发前再次复核前序验收；显式续跑仅核对已验收前缀并执行一个未领取的未来槽位。不安装、接管、补跑或替人验收。
 workflow_schedule_consent.go: 锁内重验一次性确认并持久化，提供只读确认查询和精确撤销，不派发。
 workflow_schedule_dispatch.go: 锁内复验到期时隙并唯一领取；冷读待对账，不产生运行。
 workflow_schedule_wake.go: 在显式前台命令中等待、重验作用域并一次派发，无后台任务。
