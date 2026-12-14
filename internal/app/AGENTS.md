@@ -26,11 +26,11 @@ context_snapshot.go: 从普通会话安全点生成有界脱敏快照。事件�
 context_range.go: 只读预览中段压缩可复核的两个关闭事件。
 selective_compaction.go: 从关闭轮次选择可复核前缀，保留未选尾部。
 manual_compaction.go: 只读预览主 Run 的历史压缩范围，并向日志安全排队。
-context_recall.go: 有界检索单个运行的脱敏任务与可见答复。单次与前驱链共用 Run 身份和冻结普通会话校验；不访问长期记忆。
+context_recall.go: 有界检索单个运行的脱敏任务与可见答复。单次与前驱链共用主上下文冻结归属校验；不访问长期记忆。
 context_recall_chain.go: 只读检索同一会话的有限前驱链，不跟随分叉或旁路。
 context_inspector.go: 汇总历史用量、检查点、活动 Pin 和手动压缩请求及结果锚点，无正文或模型装配。
 
-context_pin.go: 通过目标 Journal CAS 固定与撤销有界正文；目录只读投影。
+context_pin.go: 通过目标 Journal CAS 固定与撤销有界正文；目录只读投影。 Pin、压缩、Inspector 与 Recall 共用冻结普通会话校验；不以 Pin 正文完整作为撤销条件。
 context_turns.go: 从运行日志列出关闭的模型轮次与来源锚点，不读取对话正文。
 side_session.go: 旁路从快照启动。每个旁路使用独立日志、制品与运行锁；只读详情在同一 Journal 快照校验归属与输出。
 context_provider_test.go: 验证显式技能配置与历史正文投影装配。

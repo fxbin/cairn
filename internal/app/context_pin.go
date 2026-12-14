@@ -9,11 +9,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
@@ -46,7 +48,7 @@ func (service Service) ListContextPins(ctx context.Context, options ContextPinOp
 	if err != nil {
 		return nil, err
 	}
-	projection, err := contextPinTarget(events, hash)
+	projection, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +96,7 @@ func (service Service) appendContextPin(ctx context.Context, options ContextPinO
 	if err != nil {
 		return domain.ContextPinRecord{}, err
 	}
-	if _, err := contextPinTarget(events, hash); err != nil {
+	if _, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID); err != nil {
 		return domain.ContextPinRecord{}, err
 	}
 	journal, err := openJournal(options.Scope.StateDir, hash)
@@ -108,7 +110,7 @@ func (service Service) appendContextPin(ctx context.Context, options ContextPinO
 		if err != nil {
 			return domain.ContextPinRecord{}, err
 		}
-		projection, err := contextPinTarget(events, hash)
+		projection, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID)
 		if err != nil {
 			return domain.ContextPinRecord{}, err
 		}
@@ -158,21 +160,32 @@ func validContextPinRun(id domain.RunID) bool {
 	return strings.TrimSpace(string(id)) != "" && id != domain.QueueRunID
 }
 
-// contextPinTarget 对目标做哈希链、工作区和主 Run 归属检查。
-func contextPinTarget(events []domain.Event, hash string) (domain.RunProjection, error) {
+// contextMainRun 绑定主上下文操作到已重放的确切 Run 与冻结普通预设。仅检查配置制品，以保留损坏 Pin 的撤销能力。
+func contextMainRun(events []domain.Event, stateDir, hash string, id domain.RunID) (domain.RunProjection, error) {
 	if len(events) == 0 {
-		return domain.RunProjection{}, fmt.Errorf("%w: context pin target not found", ErrSessionContinuation)
+		return domain.RunProjection{}, fmt.Errorf("%w: context target not found", ErrSessionContinuation)
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {
-		return domain.RunProjection{}, fmt.Errorf("%w: replay context pin target: %w", ErrStateCorrupt, err)
+		return domain.RunProjection{}, fmt.Errorf("%w: replay context target: %w", ErrStateCorrupt, err)
 	}
 	workflow, err := runCreationMarksWorkflow(events[0])
 	if err != nil {
 		return domain.RunProjection{}, err
 	}
 	if projection.WorkspaceHash != hash || projection.SessionID == "" || projection.ParentRunID != "" || workflow {
-		return domain.RunProjection{}, fmt.Errorf("%w: context pin target must be a main session run", ErrSessionContinuation)
+		return domain.RunProjection{}, fmt.Errorf("%w: context target must be a main session run", ErrSessionContinuation)
+	}
+	if projection.ID != id {
+		return domain.RunProjection{}, fmt.Errorf("%w: context run identity mismatch", ErrStateCorrupt)
+	}
+	frozen, err := readFrozenRunConfig(events, stateDir, hash)
+	if err != nil {
+		return domain.RunProjection{}, fmt.Errorf("%w: verify context configuration: %w", ErrStateCorrupt, err)
+	}
+	var configView contract.FrozenRunConfig
+	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || configView.Projection.Preset == config.PresetSideSession {
+		return domain.RunProjection{}, fmt.Errorf("%w: context operations require an ordinary session with a supported frozen configuration", ErrSessionContinuation)
 	}
 	return projection, nil
 }

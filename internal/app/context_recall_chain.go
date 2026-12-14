@@ -134,15 +134,12 @@ func readContextRecallChain(ctx context.Context, journal ports.Journal, stateDir
 		if err != nil {
 			return nil, false, err
 		}
-		projection, err := contextPinTarget(events, hash)
+		projection, err := contextMainRun(events, stateDir, hash, id)
 		if err != nil {
 			return nil, false, err
 		}
 		if session != "" && (projection.SessionID != session || !projection.Terminal()) {
 			return nil, false, fmt.Errorf("%w: context recall ancestor does not match a terminal run in the same session", ErrStateCorrupt)
-		}
-		if err := checkContextRecallRun(events, projection, stateDir, hash, id); err != nil {
-			return nil, false, err
 		}
 		session = projection.SessionID
 		chain = append(chain, recallChainSource{id: id, events: events})
