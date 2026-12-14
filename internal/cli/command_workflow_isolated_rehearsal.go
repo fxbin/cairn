@@ -1,5 +1,5 @@
 // [INPUT]: 用户显式调用离线合成排练，不接受真实工作区或配置。
-// [OUTPUT]: 人读摘要或一行 NDJSON。
+// [OUTPUT]: 排练及候选冷核验的人读摘要或 NDJSON。
 // [POS]: App 隔离排练的 CLI 入口。
 // Author: fxbin
 package cli
@@ -63,6 +63,7 @@ func (command Command) workflowIsolatedRehearsal(ctx context.Context, arguments 
 	} else if *retain {
 		if result.Candidate != nil {
 			fmt.Fprintf(command.Stdout, "Synthetic candidate %s (tree %s, parent %s); no human acceptance or publication.\n", result.Candidate.Commit, result.Candidate.Tree, result.Candidate.ParentCommit)
+			fmt.Fprintf(command.Stdout, "To recheck this candidate: cairn workflow isolated-candidate-status %s\n", result.LaunchID)
 		}
 		fmt.Fprintf(command.Stdout, "Offline rehearsal %s reached %s. To inspect it, run: cairn workflow isolated-status %s\n", result.LaunchID, result.Phase, result.LaunchID)
 	} else {
@@ -96,6 +97,24 @@ func readIsolatedApprovalLine(ctx context.Context, input *bufio.Reader) (string,
 		}
 		return answer, nil
 	}
+}
+
+// workflowIsolatedCandidateStatus 只按内部排练标识复核已冻结候选，未验证时不返回候选。
+func (command Command) workflowIsolatedCandidateStatus(ctx context.Context, args []string) int {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(command.Stderr, "workflow isolated-candidate-status requires one launch ID")
+		return ExitUsage
+	}
+	result, err := app.ReadIsolatedWorkflowCandidate(ctx, args[0])
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "isolated candidate:", err)
+		return ExitFailed
+	}
+	if err := json.NewEncoder(command.Stdout).Encode(result); err != nil {
+		fmt.Fprintln(command.Stderr, err)
+		return ExitFailed
+	}
+	return ExitOK
 }
 
 // workflowIsolatedReceipt 只提供合成包冷查、精确人审与有界收尾，不接受工作区选项。

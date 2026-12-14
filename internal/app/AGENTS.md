@@ -9,6 +9,8 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 AGENTS.md: 模块职责地图与文件成员入口。
 workflow_evidence.go: 复用冷查入口，将版本化实例、数据回执和模型尝试投影为统一只读节点证据。
 workflow_isolated_rehearsal.go: 离线排练绑定单次审批、合成工作树与冻结定义；可显式保留核验一致的独立合成提交。
+workflow_isolated_candidate.go: 在人工门前原子保存合成候选锚点；冷查复核首轮提交、冻结批准与实际验收证据，不补写或授权。
+workflow_isolated_candidate_state.go: 有界读取已落盘的合成状态，私有副本重放，拒绝热日志及读前读后漂移。
 workflow_isolated_rehearsal_series.go: 复用有限时隙合同和一次性登记，逐次确认离线合成排练。
 workflow_isolated_rehearsal_series_status.go: 按冻结周期和槽回执冷读留存工作流，不扫描、不补跑。
 workflow_isolated_rehearsal_retained.go: 私有合成排练冷查、精确人审和仅补终态的显式收尾，不重放副作用。

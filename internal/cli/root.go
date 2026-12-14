@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -588,6 +588,8 @@ Usage:
   cairn task continue <task-id> [scope flags] [--json]
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
   cairn task complete <task-id> --revision <n> --run <run-id> [scope flags] [--json]
+  cairn workflow isolated-rehearse --retain --candidate [--json]
+  cairn workflow isolated-candidate-status <launch-id>
   cairn workflow builder-preview <proposal.json> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-series-preview <series-id> <draft-id> --revision <n> --preset <name> --first-at <RFC3339> --interval <duration> --window <duration> --count <n>
   cairn workflow builder-agent-series-run <series-id> <draft-id> --revision <n> --preset <name> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> --confirm-digest <sha256:...>

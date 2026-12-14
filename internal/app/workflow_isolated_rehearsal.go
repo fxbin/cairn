@@ -1,5 +1,5 @@
 // [INPUT]: 显式离线排练请求，全部输入由宿主在合成工作区内冻结。
-// [OUTPUT]: 等待人工门的独立核验结果，可显式保留绑定该结果的隔离合成候选。
+// [OUTPUT]: 等待人工门的独立核验结果，显式保留时先冻结独立合成候选及其核验锚点。
 // [POS]: 复用普通 Workflow / Run；不改变只读 Builder，不连接实际 Provider。
 // Author: fxbin
 package app
@@ -23,6 +23,9 @@ import (
 
 // isolatedRehearsalDefinition 是一期合成定义的固定标识。
 const isolatedRehearsalDefinition = "local-isolated-rehearsal"
+
+// isolatedRehearsalWorkerPrompt 将原始批准正文冻结在合成流程定义中。
+const isolatedRehearsalWorkerPrompt = "只更新固定合成文件。已确认的单次操作："
 
 // isolatedRehearsalRevision 是首个冻结定义修订；每次排练使用空状态库。
 const isolatedRehearsalRevision = 1
@@ -155,7 +158,7 @@ func rehearseIsolatedWorkflow(ctx context.Context, retain, createCandidate bool,
 	}
 	definition, err := service.SaveWorkflowDefinition(ctx, scope, WorkflowDefinitionDraft{
 		ID: workflow.DefinitionID(permit.DefinitionID), Name: "本地隔离合成排练", Verification: &acceptance, Nodes: []WorkflowNode{
-			{ID: "worker", Kind: workflow.StepKindExecute, Prompt: "只更新固定合成文件。已确认的单次操作：" + string(receipt), MaxAttempts: 1},
+			{ID: "worker", Kind: workflow.StepKindExecute, Prompt: isolatedRehearsalWorkerPrompt + string(receipt), MaxAttempts: 1},
 			{ID: "check", Kind: workflow.StepKindVerify, MaxAttempts: 1},
 			{ID: "review", Kind: workflow.StepKindReview, MaxAttempts: 1},
 			{ID: "human", Kind: workflow.StepKindAccept, MaxAttempts: 1},
@@ -268,7 +271,7 @@ func createIsolatedCandidate(ctx context.Context, fixture *sandboxeval.WorkflowF
 		return nil, err
 	}
 	// 许可覆盖本次启动和基线，报告覆盖三个 Run 与核验范围；绑定值本身不授予权限。
-	binding := sha256.Sum256([]byte(fmt.Sprintf("%s\n%s\n%d\n%s\n", permit.Digest, original.WorkflowID, original.Sequence, digest)))
+	binding := isolatedCandidateBinding(permit.Digest, original.WorkflowID, original.Sequence, digest)
 	candidate, err := fixture.CreateCandidate(ctx, binding)
 	if err != nil {
 		return nil, err
@@ -282,8 +285,12 @@ func createIsolatedCandidate(ctx context.Context, fixture *sandboxeval.WorkflowF
 	if err := check(); err != nil {
 		return nil, err
 	}
-	return &IsolatedRehearsalCandidate{ParentCommit: candidate.Parent, Tree: candidate.Tree, Commit: candidate.Commit,
-		Observation: review.Version, FileMode: candidate.FileMode, EvidenceDigest: digest, Binding: fmt.Sprintf("sha256:%x", binding)}, nil
+	result := IsolatedRehearsalCandidate{ParentCommit: candidate.Parent, Tree: candidate.Tree, Commit: candidate.Commit,
+		Observation: review.Version, FileMode: candidate.FileMode, EvidenceDigest: digest, Binding: fmt.Sprintf("sha256:%x", binding)}
+	if err := writeIsolatedCandidate(fixture.Root(), permit, original, result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // newIsolatedRehearsalApproval 固定检查、工作树和变更内容，再生成不可复用的摘要。
