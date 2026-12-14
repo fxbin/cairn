@@ -182,10 +182,9 @@ func (service Service) InspectSideSession(ctx context.Context, scope SideSession
 	if err != nil {
 		return InspectResult{}, err
 	}
-	if err := requireSideSessionRun(ctx, options.RunOptions, runID); err != nil {
-		return InspectResult{}, err
-	}
-	return service.Inspect(ctx, options.Workspace, options.StateDir, options.Config, runID, true)
+	return service.inspectRun(ctx, options.StateDir, options.workspaceHash, runID, true, func(events []domain.Event, projection domain.RunProjection) error {
+		return checkSideSessionSnapshot(events, projection, options, runID)
+	})
 }
 
 // sideSessionHistoryOptions 记录只读定位结果。读取历史无需解析当前模型预算。
@@ -359,18 +358,35 @@ func requireSideSessionRun(ctx context.Context, options RunOptions, runID domain
 
 // verifySideSessionRun 在同一日志中校验完整的旁路归属及冻结合同。
 func verifySideSessionRun(ctx context.Context, journal ports.Journal, options sideSessionHistoryOptions, runID domain.RunID) error {
+	_, err := loadVerifiedSideSessionRun(ctx, journal, options, runID)
+	return err
+}
+
+// loadVerifiedSideSessionRun 返回实际通过旁路校验的同一批事件。
+func loadVerifiedSideSessionRun(ctx context.Context, journal ports.Journal, options sideSessionHistoryOptions, runID domain.RunID) ([]domain.Event, error) {
 	events, err := journal.Load(ctx, runID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(events) == 0 {
-		return fmt.Errorf("%w: side session run not found", ErrSessionContinuation)
+		return nil, fmt.Errorf("%w: side session run not found", ErrSessionContinuation)
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {
-		return fmt.Errorf("%w: replay side session: %w", ErrStateCorrupt, err)
+		return nil, fmt.Errorf("%w: replay side session: %w", ErrStateCorrupt, err)
 	}
-	if projection.SessionID != options.SessionID || projection.WorkspaceHash != options.workspaceHash ||
+	if err := checkSideSessionSnapshot(events, projection, options, runID); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+// checkSideSessionSnapshot 复用同次读取与回放，验证 ID、旁路会话归属和冻结预设。
+func checkSideSessionSnapshot(events []domain.Event, projection domain.RunProjection, options sideSessionHistoryOptions, runID domain.RunID) error {
+	if len(events) == 0 {
+		return fmt.Errorf("%w: side session run not found", ErrSessionContinuation)
+	}
+	if projection.ID != runID || projection.SessionID != options.SessionID || projection.WorkspaceHash != options.workspaceHash ||
 		projection.ParentRunID != "" || projection.ForkSource != nil {
 		return fmt.Errorf("%w: side session run has different ownership", ErrSessionContinuation)
 	}
