@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 )
@@ -62,8 +63,11 @@ func (service Service) RecallContext(ctx context.Context, options ContextRecallO
 		options.Limit < 1 || options.Limit > MaxContextRecallLimit {
 		return ContextRecallPage{}, fmt.Errorf("%w: context recall requires a query and a bounded limit", ErrSessionContinuation)
 	}
-	events, _, _, err := readManualCompactionTarget(ctx, ManualCompactionOptions{Scope: options.Scope, RunID: options.RunID})
+	events, projection, hash, err := readManualCompactionTarget(ctx, ManualCompactionOptions{Scope: options.Scope, RunID: options.RunID})
 	if err != nil {
+		return ContextRecallPage{}, err
+	}
+	if err := checkContextRecallRun(events, projection, options.Scope.StateDir, hash, options.RunID); err != nil {
 		return ContextRecallPage{}, err
 	}
 	page := ContextRecallPage{RunID: options.RunID, Hits: make([]ContextRecallHit, 0, options.Limit)}
@@ -92,6 +96,22 @@ func (service Service) RecallContext(ctx context.Context, options ContextRecallO
 		}
 	}
 	return page, nil
+}
+
+// checkContextRecallRun 不信任调用方指定的状态目录或当前预设，只接受确切的普通 Run 冻结配置。
+func checkContextRecallRun(events []domain.Event, projection domain.RunProjection, stateDir, hash string, id domain.RunID) error {
+	if projection.ID != id {
+		return fmt.Errorf("%w: context recall run identity mismatch", ErrStateCorrupt)
+	}
+	frozen, err := readFrozenRunConfig(events, stateDir, hash)
+	if err != nil {
+		return fmt.Errorf("%w: verify context recall configuration: %w", ErrStateCorrupt, err)
+	}
+	var configView contract.FrozenRunConfig
+	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || configView.Projection.Preset == config.PresetSideSession {
+		return fmt.Errorf("%w: context recall requires an ordinary session with a supported frozen configuration", ErrSessionContinuation)
+	}
+	return nil
 }
 
 // contextRecallText 枚举用户可见来源，不从内部模型事件抽取文字。
