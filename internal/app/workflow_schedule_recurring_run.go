@@ -30,11 +30,19 @@ type RecurringForegroundResult struct {
 
 // RunRecurringForeground 只从尚无任何历史领取的有限周期开始。不安装服务或自动恢复。
 func (service Service) RunRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, sink EventSink) (RecurringForegroundResult, error) {
-	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, sink)
+	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, 0, sink)
 }
 
-// runRecurringForeground 可进一步收窄启动时审阅的窗口，不能扩大原有限周期。
-func (service Service) runRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, allowed map[int]bool, sink EventSink) (RecurringForegroundResult, error) {
+// ContinueRecurringForeground 只安排已验收顺序系列的一个未来时隙，不接管旧任务。
+func (service Service) ContinueRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, slotIndex int, sink EventSink) (RecurringForegroundResult, error) {
+	if slotIndex < 2 {
+		return RecurringForegroundResult{}, workflow.ErrConflict
+	}
+	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, slotIndex, sink)
+}
+
+// runRecurringForeground 可收窄首启范围，或限定到一个显式续跑槽位。
+func (service Service) runRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, allowed map[int]bool, continuation int, sink EventSink) (RecurringForegroundResult, error) {
 	if loadScope == nil || expected == "" {
 		return RecurringForegroundResult{}, workflow.ErrConflict
 	}
@@ -56,11 +64,26 @@ func (service Service) runRecurringForeground(ctx context.Context, loadScope fun
 		return RecurringForegroundResult{}, err
 	}
 	defer hostLease.Release()
-	if err := service.checkRecurringNoClaims(ctx, initial, consent); err != nil {
-		return RecurringForegroundResult{}, err
+	slots := consent.Slots
+	if continuation == 0 {
+		if err := service.checkRecurringNoClaims(ctx, initial, consent); err != nil {
+			return RecurringForegroundResult{}, err
+		}
+	} else {
+		selected, err := recurringClaimSlot(consent, continuation)
+		if err != nil || !consent.Terms.Sequential || !time.Now().Before(selected.At) {
+			return RecurringForegroundResult{}, fmt.Errorf("%w: continuation requires a future slot in a sequential series", workflow.ErrConflict)
+		}
+		if err := service.requireRecurringPredecessors(ctx, initial, consent, continuation, ""); err != nil {
+			return RecurringForegroundResult{}, err
+		}
+		if err := service.checkRecurringNoClaimsFrom(ctx, initial, consent, continuation); err != nil {
+			return RecurringForegroundResult{}, err
+		}
+		slots = []workflow.RecurringScheduleSlot{selected}
 	}
-	result := RecurringForegroundResult{Items: make([]RecurringForegroundItem, 0, len(consent.Slots))}
-	for _, slot := range consent.Slots {
+	result := RecurringForegroundResult{Items: make([]RecurringForegroundItem, 0, len(slots))}
+	for _, slot := range slots {
 		if err := ctx.Err(); err != nil {
 			result.StoppedIndex, result.Reason = slot.Index, "cancelled"
 			return result, err

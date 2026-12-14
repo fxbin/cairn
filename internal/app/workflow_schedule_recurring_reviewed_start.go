@@ -100,5 +100,5 @@ func (service Service) RunReviewedRecurringForeground(ctx context.Context, load 
 	for _, slot := range review.Slots {
 		allowed[slot.Index] = true
 	}
-	return service.runRecurringForeground(ctx, current, options.SeriesID, options.ConsentDigest, allowed, sink)
+	return service.runRecurringForeground(ctx, current, options.SeriesID, options.ConsentDigest, allowed, 0, sink)
 }
