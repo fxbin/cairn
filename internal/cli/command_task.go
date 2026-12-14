@@ -1,4 +1,4 @@
-// [INPUT]: 依赖持久任务应用门面、运行身份和 CLI 配置解析。
+// [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
 // [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限和验收报告。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -62,8 +62,13 @@ func (command Command) taskScope(flags *appCommandFlags) (app.TaskScope, error) 
 
 // taskRequestLimit 只在显式新授权时接受一个正十进制上限。冷恢复不能改写它。
 func taskRequestLimit(flags *appCommandFlags) *uint64 {
+	return modelRequestLimit(flags, "max-model-requests", "positive decimal limit shared by Worker, rework and Reviewer; counts logical model admissions, not HTTP retries; disables delegation")
+}
+
+// modelRequestLimit 只在各自的新授权入口接受一次正十进制逻辑请求数。
+func modelRequestLimit(flags *appCommandFlags, name, help string) *uint64 {
 	var limit uint64
-	flags.Func("max-model-requests", "positive decimal limit shared by Worker, rework and Reviewer; counts logical model admissions, not HTTP retries; disables delegation", func(value string) error {
+	flags.Func(name, help, func(value string) error {
 		n, err := strconv.ParseUint(value, 10, 64)
 		if err != nil || n == 0 || limit != 0 {
 			return errors.New("provide one positive model request limit")

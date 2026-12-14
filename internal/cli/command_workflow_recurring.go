@@ -1,4 +1,4 @@
-// [INPUT]: 操作者选择的周期 ID、精确配方、有限时窗与显式顺序约束。
+// [INPUT]: 操作者选择的周期 ID、精确配方、有限时窗、可选每时隙上限与显式顺序约束。
 // [OUTPUT]: 单独的周期提议及可撤销确认，或全部时隙的冷读结果。
 // [POS]: 复用 App 审阅与持久状态，不运行或安装调度宿主。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -23,7 +23,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	usage := "<series-id>"
 	if reviewing {
 		positional = 2
-		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--draft-id <id> --draft-revision <n> --draft-digest <sha256:...>]"
+		usage += " <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--max-model-requests-per-slot <n>] [--draft-id <id> --draft-revision <n> --draft-digest <sha256:...>]"
 	}
 	if signing {
 		usage += " --confirm-digest <sha256:...>"
@@ -38,6 +38,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 	}
 	var opt app.RecurringScheduleOptions
 	var first, digest string
+	var perSlot *uint64
 	if reviewing {
 		flags.StringVar(&opt.Draft.DraftID, "draft-id", "", "optional immutable workflow draft ID; only the separate reviewed fixed recipe runs")
 		flags.Uint64Var(&opt.Draft.Revision, "draft-revision", 0, "exact draft revision")
@@ -49,6 +50,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		flags.DurationVar(&opt.Interval, "interval", 0, "duration between slots")
 		flags.DurationVar(&opt.Window, "window", 0, "exclusive start window per slot")
 		flags.IntVar(&opt.Count, "count", 0, "maximum number of slots")
+		perSlot = modelRequestLimit(flags, "max-model-requests-per-slot", "positive logical request limit per slot shared by Worker and Reviewer; disables delegation; not a series, token, fee or HTTP retry limit")
 		flags.BoolVar(&opt.Sequential, "sequential", false, "require confirmed completion of prior slots; a missed or unsettled slot stops the sequence")
 	}
 	if signing {
@@ -71,6 +73,7 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		return command.workflowRecurringResults(ctx, label, scope, opt.ID, flags.jsonOutput)
 	}
 	if reviewing {
+		opt.MaxModelRequestsPerSlot = *perSlot
 		opt.TaskID = app.TaskID(flags.Arg(1))
 		opt.FirstAt, err = time.Parse(time.RFC3339, first)
 		if err != nil {
@@ -97,6 +100,9 @@ func (command Command) workflowRecurringSchedule(ctx context.Context, action str
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "%s: %s; source task %s rev %d; no scheduler started\n", opt.ID, view.State, view.Terms.TaskID, view.Terms.Anchor.TaskRevision)
+	if limit := view.Terms.MaxModelRequestsPerSlot; limit != 0 {
+		fmt.Fprintf(command.Stdout, "Per slot: at most %d logical model requests shared by Worker and Reviewer; delegation disabled. Not a series, token, fee or HTTP retry limit.\n", limit)
+	}
 	if view.Terms.Sequential {
 		fmt.Fprintln(command.Stdout, "Sequential: later slots require all earlier workflows and owning tasks to be explicitly accepted and verified. No catch-up or automatic acceptance.")
 	}
