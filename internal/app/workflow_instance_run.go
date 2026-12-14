@@ -378,18 +378,29 @@ func readWorkflowAttempt(ctx context.Context, journal ports.Journal, hash, sessi
 	if err != nil {
 		return domain.RunProjection{}, nil, fmt.Errorf("%w: workflow attempt run %s: %w", ErrStateCorrupt, attempt.RunID, err)
 	}
+	if err := validateWorkflowAttemptRun(hash, sessionID, attempt, run, events); err != nil {
+		return domain.RunProjection{}, nil, err
+	}
+	return run, events, nil
+}
+
+// validateWorkflowAttemptRun verifies the identity and terminal anchor on the same replayed Journal events.
+func validateWorkflowAttemptRun(hash, sessionID string, attempt workflow.Attempt, run domain.RunProjection, events []domain.Event) error {
+	if len(events) == 0 {
+		return missingWorkflowAttempt(attempt)
+	}
 	if run.WorkspaceHash != hash || run.ID != attempt.RunID || run.SessionID != sessionID || events[0].EventID != attempt.CreationEventID || run.ConfigFingerprint != attempt.ConfigFingerprint {
-		return domain.RunProjection{}, nil, fmt.Errorf("%w: workflow attempt run binding mismatch", ErrStateCorrupt)
+		return fmt.Errorf("%w: workflow attempt run binding mismatch", ErrStateCorrupt)
 	}
 	if attempt.Terminal != nil {
 		last := events[len(events)-1]
 		if !run.Terminal() || last.Seq != attempt.Terminal.Sequence || last.EventHash != attempt.Terminal.EventHash ||
 			(attempt.State == workflow.StepSucceeded && run.State != domain.RunCompleted) ||
 			(attempt.State == workflow.StepCancelled && run.State != domain.RunCancelled) {
-			return domain.RunProjection{}, nil, fmt.Errorf("%w: workflow attempt evidence anchor mismatch", ErrStateCorrupt)
+			return fmt.Errorf("%w: workflow attempt evidence anchor mismatch", ErrStateCorrupt)
 		}
 	}
-	return run, events, nil
+	return nil
 }
 
 // missingWorkflowAttempt 区分可观察的创建窗口与已经确认过的运行丢失。

@@ -386,12 +386,12 @@ func taskContextRuns(ctx context.Context, stateDir, hash string, current task.Ta
 		}
 		if ref.attempt != nil {
 			// 绑定不一致与终态锚点不符是两类问题，先单独核对绑定以给出准确的原因码；
-			// 终态锚点交给既有的读取函数，与命令运行路径同一口径。
+			// 终态锚点与命令运行路径使用同一校验；复用刚回放的同一批事件，不再加载一次。
 			if taskContextAttemptBindingMismatch(run, events, ref, hash) {
 				input.RunsFailure = taskContextBlocked(contract.TaskReasonBindingMismatch)
 				return
 			}
-			if _, _, err := readWorkflowAttempt(ctx, journal, hash, workflowAttemptSession(ref.session, ref.kind), *ref.attempt); err != nil {
+			if err := validateWorkflowAttemptRun(hash, workflowAttemptSession(ref.session, ref.kind), *ref.attempt, run, events); err != nil {
 				input.RunsFailure = taskContextBlocked(taskContextRunFailure(err))
 				return
 			}
