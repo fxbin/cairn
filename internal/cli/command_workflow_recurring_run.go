@@ -14,18 +14,34 @@ import (
 )
 
 // workflowRecurringForegroundRun 仅在明确启动的前台运行有限周期，保留人工验收。
-func (command Command) workflowRecurringForegroundRun(ctx context.Context, arguments []string) int {
-	const label = "workflow recurring-run"
-	flags := command.appFlags(label, "<series-id> --confirm-digest <sha256:...>")
+func (command Command) workflowRecurringForegroundRun(ctx context.Context, action string, arguments []string) int {
+	label := "workflow " + action
+	usage := "<series-id> --confirm-digest <sha256:...>"
+	continuing := action == "recurring-continue"
+	if continuing {
+		usage += " --slot <n>"
+	}
+	flags := command.appFlags(label, usage)
 	digest := flags.String("confirm-digest", "", "exact independently confirmed recurring plan")
+	var slot int
+	if continuing {
+		flags.IntVar(&slot, "slot", 0, "exact next future slot, after all predecessors were accepted")
+	}
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if *digest == "" {
+	if *digest == "" || (continuing && slot < 2) {
 		flags.Usage()
 		return ExitUsage
 	}
-	result, err := command.Service.RunRecurringForeground(ctx, func() (app.TaskScope, error) { return command.taskScope(flags) }, flags.Arg(0), *digest, nil)
+	load := func() (app.TaskScope, error) { return command.taskScope(flags) }
+	var result app.RecurringForegroundResult
+	var err error
+	if continuing {
+		result, err = command.Service.ContinueRecurringForeground(ctx, load, flags.Arg(0), *digest, slot, nil)
+	} else {
+		result, err = command.Service.RunRecurringForeground(ctx, load, flags.Arg(0), *digest, nil)
+	}
 	if flags.jsonOutput && (err == nil || len(result.Items) != 0 || result.Reason != "") {
 		if code := command.writeJSONOutput(label, result); code != ExitOK {
 			return code
