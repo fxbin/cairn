@@ -1,4 +1,4 @@
-// [INPUT]: 读取任务修订、冻结验收条件与已确认进度。
+// [INPUT]: 读取任务修订、冻结验收条件、已确认进度和显式单次模型请求上限。
 // [OUTPUT]: 生成只读计划，或显式保存经审阅的工作流定义。
 // [POS]: 复用工作流定义验证和存储。不创建绑定、实例或 Run。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -35,15 +35,25 @@ type TaskPlan struct {
 
 // PreviewTaskPlan 依据持久任务生成确定性建议。不会调用模型，不保存或启动执行。
 func (service Service) PreviewTaskPlan(ctx context.Context, scope TaskScope, id TaskID, expected uint64) (TaskPlan, error) {
+	return service.PreviewTaskPlanWithLimit(ctx, scope, id, expected, 0)
+}
+
+// PreviewTaskPlanWithLimit 将一次性请求上限纳入用户审阅的确切定义。零值保持旧计划字节不变。
+func (service Service) PreviewTaskPlanWithLimit(ctx context.Context, scope TaskScope, id TaskID, expected, maxRequests uint64) (TaskPlan, error) {
 	view, err := service.GetTask(ctx, scope, id)
 	if err != nil {
 		return TaskPlan{}, err
 	}
-	return proposeTaskPlan(view, expected)
+	return proposeTaskPlanWithLimit(view, expected, maxRequests)
 }
 
 // SaveTaskPlan 校验用户审阅的任务版本和摘要后保存模板，不更新任务或派发工作流。
 func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string) (WorkflowDefinition, error) {
+	return service.SaveTaskPlanWithLimit(ctx, scope, id, taskRevision, expected, digest, 0)
+}
+
+// SaveTaskPlanWithLimit 在工作区锁内重建原计划，缺失或更改上限都会改变摘要并阻止保存。
+func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64) (WorkflowDefinition, error) {
 	if taskRevision == 0 || digest == "" {
 		return WorkflowDefinition{}, errors.New("task plan save requires a reviewed task revision and plan digest")
 	}
@@ -63,7 +73,7 @@ func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 	if view.Revision != taskRevision {
 		return WorkflowDefinition{}, fmt.Errorf("%w: preview the current task plan before saving", ErrTaskConflict)
 	}
-	plan, err := proposeTaskPlan(view, expected)
+	plan, err := proposeTaskPlanWithLimit(view, expected, maxRequests)
 	if err != nil {
 		return WorkflowDefinition{}, err
 	}
@@ -71,6 +81,9 @@ func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 		return WorkflowDefinition{}, fmt.Errorf("%w: plan digest does not match the reviewed plan", ErrTaskConflict)
 	}
 	d := plan.Definition
+	if d.MaxModelRequests != 0 {
+		return persistWorkflowDefinition(ctx, WorkflowScope(scope), d)
+	}
 	return service.saveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{
 		ID: d.ID, Name: d.Name, Nodes: d.Nodes, Verification: d.Verification,
 	}, expected)
@@ -105,6 +118,11 @@ func isTaskPlanDefinition(id WorkflowDefinitionID) bool {
 
 // proposeTaskPlan 使用现有线性工作流合同构造可审阅的模板，没有外部副作用。
 func proposeTaskPlan(view TaskView, expected uint64) (TaskPlan, error) {
+	return proposeTaskPlanWithLimit(view, expected, 0)
+}
+
+// proposeTaskPlanWithLimit 仅允许带结构化验收的四阶段计划选择 Worker 与审查共用的上限。
+func proposeTaskPlanWithLimit(view TaskView, expected, maxRequests uint64) (TaskPlan, error) {
 	if view.State != task.Active || view.WorkflowBinding != nil || len(view.Assignments) != 0 {
 		return TaskPlan{}, fmt.Errorf("%w: planning requires an active task without a run or workflow binding", ErrTaskTransition)
 	}
@@ -132,9 +150,20 @@ func proposeTaskPlan(view TaskView, expected uint64) (TaskPlan, error) {
 	if err != nil {
 		return TaskPlan{}, err
 	}
+	if maxRequests != 0 {
+		definition.MaxModelRequests = maxRequests
+		if err := validateReviewedTaskExecutionDefinition(view.Task, definition); err != nil {
+			return TaskPlan{}, err
+		}
+	}
+	return reviewedTaskPlan(view.Task, view.Revision, definition)
+}
+
+// reviewedTaskPlan 使用冻结定义中的原始提示，不把后续的进度更新算进授权时的摘要。
+func reviewedTaskPlan(current task.Task, revision uint64, definition WorkflowDefinition) (TaskPlan, error) {
 	plan := TaskPlan{
-		TaskID: view.ID, TaskRevision: view.Revision, ExpectedDefinitionRevision: expected,
-		Acceptance: slices.Clone(view.Definition.Acceptance), Definition: definition,
+		TaskID: current.ID, TaskRevision: revision, ExpectedDefinitionRevision: definition.Revision - 1,
+		Acceptance: slices.Clone(current.Definition.Acceptance), Definition: definition,
 	}
 	body, err := json.Marshal(plan)
 	if err != nil {

@@ -133,7 +133,7 @@ task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制�
 task_plan_first_start.go: 在工作区锁下确认精确的未消费准备绑定，首次开始不兼作继续、定时派发或重跑。
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
-task_plan.go: 离线预览和显式保存 Task 专属计划。通用 Workflow 入口限制其列出、保存和启动。
+task_plan.go: 离线预览和显式保存 Task 专属计划，单次可选请求上限纳入审阅摘要和模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
 workflow_builder_named_source.go: 核验明确启用的候选预设和准入，并阻止重定向。
@@ -157,7 +157,7 @@ workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发�
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。
 task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
-task_plan_execution_admission.go: 显式已审阅计划的结构化验收与人工终审准入，不启动运行。
+task_plan_execution_admission.go: 核验结构化验收和人工终审，单次限额只可绑定前台任务，不能作为调度配方。
 
 
 task_context_test.go: 回归任务上下文的确定性、只读、逐字段落状态、制品在位判定与返工期间证据不回退。
@@ -165,7 +165,7 @@ task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。�
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
 task_handoff_test.go: 回归交接摘要进入新会话的手工分配与返工 Worker 的模型输入，默认关闭与调用方自带前驱时不注入。
 task_run.go: 在创建 Run 前持久化分配与验收制品。恢复复用历史制品或经锚点核验的旧分配。
-task_workflow.go: 先固定自主实例身份，再确认创建。显式验收绑定审查报告。
+task_workflow.go: 先固定实例身份，再确认创建。单次限额按冻结定义重算原审阅摘要；显式验收绑定审查报告。
 task_workflow_test.go: 回归冷恢复、重复授权、显式验收与有界返工。
 workflow_task_rework.go: 从已确认的程序检查失败推进冻结额度内的返工。
 workflow_program_finding.go: 核对冻结检查与实际退出制品。无法核验时保留待定。

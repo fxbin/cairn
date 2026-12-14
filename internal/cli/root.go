@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验及周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验、审阅计划与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -574,10 +574,10 @@ Usage:
   cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
   cairn task get <task-id> [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]
-  cairn task plan <task-id> [--expected-revision <n>] [scope flags] [--json]
+  cairn task plan <task-id> [--expected-revision <n>] [--max-model-requests <n>] [scope flags] [--json]
   cairn task planner-review <task-id> <proposal.json> --task-revision <n> [scope flags] [--json]
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
-  cairn task save-plan <task-id> --task-revision <n> --plan-digest <sha256:...> [--expected-revision <n>] [scope flags] [--json]
+  cairn task save-plan <task-id> --task-revision <n> --plan-digest <sha256:...> [--expected-revision <n>] [--max-model-requests <n>] [scope flags] [--json]
   cairn task plan-ready <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [scope flags] [--json]
   cairn task plan-admission <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [scope flags] [--json]
   cairn task prepare-reviewed-plan <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> [scope flags] [--json]
