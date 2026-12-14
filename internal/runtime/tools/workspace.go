@@ -1,3 +1,10 @@
+// [INPUT]: 依赖规范化工作区、忽略规则和文件内容。
+// [OUTPUT]: 暴露受限文件系统视图，并为普通观察和本地交付核对复用同一摘要格式。
+// [POS]: 工具级忽略项不影响 verifier 观察范围。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// 本文件统一工作区边界和观察编码。
+// Author: fxbin
 package tools
 
 import (
@@ -243,7 +250,7 @@ func (workspace Workspace) Observation() (string, error) {
 					fail(closeErr)
 					continue
 				}
-				add(fmt.Sprintf("f\t%04o\t%s\t%s", job.mode, job.relative, hex.EncodeToString(hash.Sum(nil))))
+				add(observationFile(job.mode, job.relative, hash.Sum(nil)))
 			}
 		}()
 	}
@@ -271,7 +278,7 @@ func (workspace Workspace) Observation() (string, error) {
 		mode := info.Mode().Perm()
 		relative = filepath.ToSlash(relative)
 		if entry.IsDir() {
-			add(fmt.Sprintf("d\t%04o\t%s", mode, relative))
+			add(observationDirectory(mode, relative))
 			return nil
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
@@ -293,9 +300,24 @@ func (workspace Workspace) Observation() (string, error) {
 	if firstErr != nil {
 		return "", fmt.Errorf("observe workspace: %w", firstErr)
 	}
+	return observationDigest(entries), nil
+}
+
+// observationFile 为普通观察和交付核对共用同一份文件编码。
+func observationFile(mode os.FileMode, relative string, digest []byte) string {
+	return fmt.Sprintf("f\t%04o\t%s\t%s", mode, relative, hex.EncodeToString(digest))
+}
+
+// observationDirectory 保留当前观察到的目录权限。
+func observationDirectory(mode os.FileMode, relative string) string {
+	return fmt.Sprintf("d\t%04o\t%s", mode, relative)
+}
+
+// observationDigest 使用已有的有序工作区摘要格式。
+func observationDigest(entries []string) string {
 	sort.Strings(entries)
 	digest := sha256.Sum256([]byte(strings.Join(entries, "\n")))
-	return "sha256:" + hex.EncodeToString(digest[:]), nil
+	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
 // walk 在工作区边界和忽略规则内遍历 start，并跳过符号链接实体。
