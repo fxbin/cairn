@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含隔离候选核验及周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -639,7 +639,7 @@ Usage:
   cairn workflow schedule-host-preview <manifest.json> [scope flags] [--json]
   cairn workflow schedule-host-run <manifest.json> --plan-digest <sha256:...> [scope flags] [--json]
     Host manifest: {"entries":[{"schedule_id":"id","start_digest":"sha256:...","tail_digest":"sha256:..."}]}
-  cairn workflow recurring-preview <series-id> <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [scope flags] [--json]
+  cairn workflow recurring-preview <series-id> <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--max-model-requests-per-slot <n>] [scope flags] [--json]
   cairn workflow recurring-confirm <series-id> <recipe-task> [same preview flags] --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-status <series-id> [--results] [scope flags] [--json]
   cairn workflow recurring-revoke <series-id> --confirm-digest <sha256:...> [scope flags] [--json]

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 任务先记录绑定与可选模型请求上限。工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 任务先记录绑定与可选模型请求上限；限额周期额外验证原领取。工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -87,6 +87,14 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	view, err := readTaskView(ctx, store, scope.StateDir, hash, id)
 	if err != nil {
 		return TaskView{}, false, err
+	}
+	if binding := view.WorkflowBinding; binding != nil && !binding.Attached && strings.HasPrefix(binding.WorkflowID, limitedRecurringPrefix) {
+		if prepared == nil || prepared.recurringClaim == nil || prepared.recurringClaim.TaskID != id || prepared.recurringClaim.PlanDigest != binding.ReviewedPlanDigest {
+			return view, false, ErrScheduleInitialStartRequired
+		}
+		if err := verifyLimitedRecurringBinding(ctx, scope.StateDir, view.Task, &scope); err != nil {
+			return view, false, err
+		}
 	}
 	if prepared != nil {
 		if err := checkPreparedTaskFirstStart(ctx, scope, hash, view, *prepared); err != nil {
@@ -199,6 +207,11 @@ func freezeTaskWorkflowWithLimit(scope TaskScope, current task.Task, rework int,
 		return task.WorkflowBinding{}, err
 	}
 	definition.MaxModelRequests = maxRequests
+	return freezeTaskWorkflowDefinition(scope, current, definition, rework)
+}
+
+// freezeTaskWorkflowDefinition 仅保存已验证的任务私有定义；不将限额开放给通用模板或已审计划。
+func freezeTaskWorkflowDefinition(scope TaskScope, current task.Task, definition WorkflowDefinition, rework int) (task.WorkflowBinding, error) {
 	if err := validateWorkflowRuntime(definition, scope.Config); err != nil {
 		return task.WorkflowBinding{}, err
 	}
@@ -218,7 +231,7 @@ func freezeTaskWorkflowWithLimit(scope TaskScope, current task.Task, rework int,
 	binding := task.WorkflowBinding{
 		WorkflowID: string(workflow.NewID()), DefinitionID: string(definition.ID), DefinitionRevision: definition.Revision,
 		DefinitionArtifact: ref, ConfigFingerprint: scope.Config.Fingerprint(), AuthorizedRevision: current.Revision,
-		ReworkAttempts: rework, MaxModelRequests: maxRequests,
+		ReworkAttempts: rework, MaxModelRequests: definition.MaxModelRequests,
 	}
 	if _, err := readWorkflowDefinitionArtifact(scope.StateDir, current.WorkspaceHash, taskWorkflowDefinitionRef(binding)); err != nil {
 		return task.WorkflowBinding{}, err
@@ -314,12 +327,18 @@ func validateTaskWorkflowBinding(current task.Task) error {
 // validTaskWorkflowDefinitionIdentity 区分任务私有自动定义和显式审阅定义。
 func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding) bool {
 	definitionID := WorkflowDefinitionID(binding.DefinitionID)
+	limited := strings.HasPrefix(binding.WorkflowID, limitedRecurringPrefix)
+	if limited || binding.RecurringSeriesID != "" || binding.RecurringSlotIndex != 0 {
+		if binding.WorkflowID != limitedRecurringWorkflowID(binding.ReviewedPlanDigest) || !WorkflowDefinitionID(binding.RecurringSeriesID).Valid() || binding.RecurringSlotIndex < 1 || binding.ReviewedPlanDigest == "" || binding.MaxModelRequests == 0 || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 {
+			return false
+		}
+	}
 	if binding.ReviewedPlanDigest == "" {
 		return definitionID == taskWorkflowDefinitionID(id)
 	}
 	encoded, ok := strings.CutPrefix(binding.ReviewedPlanDigest, "sha256:")
 	decoded, err := hex.DecodeString(encoded)
-	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 && binding.MaxModelRequests == 0 &&
+	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 && (binding.MaxModelRequests == 0 || limited) &&
 		definitionID == taskPlanDefinitionID(id)
 }
 
@@ -390,6 +409,9 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 	if current.WorkflowBinding == nil {
 		return nil, nil
 	}
+	if err := verifyLimitedRecurringBinding(ctx, stateDir, current, nil); err != nil {
+		return nil, err
+	}
 	if !current.WorkflowBinding.Attached {
 		// 准备投影不跨两个库读取。其他进程可以在本次读取后确认并推进实例。
 		return nil, validateTaskWorkflowBinding(current)
@@ -452,6 +474,9 @@ func (execution workflowExecution) taskWorkflowOwner(ctx context.Context, snapsh
 		return Task{}, err
 	}
 	if err := validateTaskWorkflowSnapshot(current, snapshot); err != nil {
+		return Task{}, err
+	}
+	if err := verifyLimitedRecurringBinding(ctx, execution.stateDir, current, nil); err != nil {
 		return Task{}, err
 	}
 	if err := validateTaskWorkflowDefinition(current, definition); err != nil {

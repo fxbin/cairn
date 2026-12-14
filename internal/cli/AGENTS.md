@@ -20,7 +20,7 @@ command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘�
 command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、独立候选冷核验、证据绑定的人审及终态收尾；不接收外部工作区。
 command_workflow_isolated_rehearsal_series.go: 有限前台合成时隙，逐个确认，输出独立排练身份。 支持按批次标识只读查询。
 command_workflow.go: 维护固定计划接口，分派版本化实例命令。
-command_workflow_recurring.go: 有限周期审阅、确认、撤销和只读结果；不启动任务。`recurring-preview` 与 `recurring-confirm` 可显式传 `--sequential`，以同一确认摘要限制 `recurring-slot-prepare` 与 `recurring-run`：前序须已明确验收，缺失或未结算时拒绝，不补跑；默认独立时隙不变。
+command_workflow_recurring.go: 有限周期审阅、确认、撤销和只读结果；不启动任务。`recurring-preview` 与 `recurring-confirm` 可显式传 `--sequential`，以同一确认摘要限制 `recurring-slot-prepare` 与 `recurring-run`：前序须已明确验收，缺失或未结算时拒绝，不补跑；默认独立时隙不变。可另选 `--max-model-requests-per-slot N`，单个时隙内 Worker 和审查共用正整数上限；禁用委派，不控制系列总量、费用、Token 或传输重试。
 command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读退出回执；读取不装配 Provider。
 command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案；可直接接收未改写的生成记录，不派发。
 command_workflow_builder_agent_draft.go: 命名的受限 Agent 草案预览与生成，生成仅输出 JSON 候选。

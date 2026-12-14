@@ -1,6 +1,6 @@
 // [INPUT]: 用户明确发出的首次开始请求、当前任务修订和准备绑定身份。
 // [OUTPUT]: 只允许当前未挂接的审阅计划进入既有执行链，不将首启变为重试。
-// [POS]: App 在原工作区锁内复核绑定；定时调度与后续继续各自独立。
+// [POS]: App 在原工作区锁内复核绑定；限额周期只认内部领取；定时调度与后续继续各自独立。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -20,6 +20,7 @@ type PreparedTaskFirstStartOptions struct {
 	WorkflowID         workflow.ID
 	DefinitionRevision uint64
 	OnEvent            EventSink
+	recurringClaim     *RecurringSlotClaim
 }
 
 // StartPreparedTaskWorkflow 不创建新的计划或准备绑定，拒绝已消费的首次开始入口。

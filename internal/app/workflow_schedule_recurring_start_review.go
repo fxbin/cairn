@@ -1,5 +1,5 @@
 // [INPUT]: 已确认系列的精确摘要、所属任务和当前工作区配置。
-// [OUTPUT]: 首启前只读核验、顺序约定及两段模型的数据范围，不返回领取键。
+// [OUTPUT]: 首启前只读核验、顺序与限额约定及两段模型的数据范围，不返回领取键。
 // [POS]: 核验不启动 Provider、Task、Run，不授予权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -36,21 +36,22 @@ type RecurringStartProvider struct {
 
 // RecurringStartReview 绑定指定任务、配方、有限窗口与模型审阅；不会发放启动权。
 type RecurringStartReview struct {
-	SeriesID           string                   `json:"series_id"`
-	ConsentDigest      string                   `json:"consent_digest"`
-	TaskID             TaskID                   `json:"task_id"`
-	TaskRevision       uint64                   `json:"task_revision"`
-	DefinitionID       string                   `json:"definition_id"`
-	DefinitionRevision uint64                   `json:"definition_revision"`
-	DefinitionDigest   string                   `json:"definition_digest"`
-	DraftID            string                   `json:"draft_id,omitempty"`
-	DraftRevision      uint64                   `json:"draft_revision,omitempty"`
-	DraftDigest        string                   `json:"draft_digest,omitempty"`
-	Sequential         bool                     `json:"sequential,omitempty"`
-	Slots              []RecurringStartSlot     `json:"slots"`
-	Providers          []RecurringStartProvider `json:"providers"`
-	StartBlockers      []string                 `json:"start_blockers,omitempty"`
-	Digest             string                   `json:"digest"`
+	SeriesID                string                   `json:"series_id"`
+	ConsentDigest           string                   `json:"consent_digest"`
+	TaskID                  TaskID                   `json:"task_id"`
+	TaskRevision            uint64                   `json:"task_revision"`
+	DefinitionID            string                   `json:"definition_id"`
+	DefinitionRevision      uint64                   `json:"definition_revision"`
+	DefinitionDigest        string                   `json:"definition_digest"`
+	DraftID                 string                   `json:"draft_id,omitempty"`
+	DraftRevision           uint64                   `json:"draft_revision,omitempty"`
+	DraftDigest             string                   `json:"draft_digest,omitempty"`
+	Sequential              bool                     `json:"sequential,omitempty"`
+	MaxModelRequestsPerSlot uint64                   `json:"max_model_requests_per_slot,omitempty"`
+	Slots                   []RecurringStartSlot     `json:"slots"`
+	Providers               []RecurringStartProvider `json:"providers"`
+	StartBlockers           []string                 `json:"start_blockers,omitempty"`
+	Digest                  string                   `json:"digest"`
 }
 
 // checkRecurringNoClaims 复用前台首启的禁止接管规则，缺失和损坏不能混为一类。
@@ -100,7 +101,7 @@ func (service Service) ReviewRecurringForegroundStart(ctx context.Context, scope
 	view := RecurringStartReview{
 		SeriesID: id, ConsentDigest: consent.Digest, TaskID: taskID, TaskRevision: consent.Terms.Anchor.TaskRevision,
 		DefinitionID: string(ready.Definition.ID), DefinitionRevision: ready.Definition.Revision, DefinitionDigest: ready.Definition.Artifact.SHA256,
-		DraftID: consent.Terms.DraftID, DraftRevision: consent.Terms.DraftRevision, DraftDigest: consent.Terms.DraftDigest, Sequential: consent.Terms.Sequential,
+		DraftID: consent.Terms.DraftID, DraftRevision: consent.Terms.DraftRevision, DraftDigest: consent.Terms.DraftDigest, Sequential: consent.Terms.Sequential, MaxModelRequestsPerSlot: consent.Terms.MaxModelRequestsPerSlot,
 	}
 	now := time.Now()
 	for _, slot := range consent.Slots {

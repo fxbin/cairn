@@ -1,5 +1,5 @@
 // [INPUT]: 当前有效的独立周期确认、显式槽位与仍未运行的原配方。
-// [OUTPUT]: 唯一持久领取及独立 Task 和计划，以及整个系列时隙的只读结果。
+// [OUTPUT]: 唯一持久领取、独立 Task 和计划；限额任务首写即绑定，不暴露未授权中间态。
 // [POS]: 同工作区锁内复核顺序策略并先领取，再写 Task；中断后仅冷读，不重领。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -89,11 +89,11 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 	if err != nil {
 		return RecurringSlotPreparation{}, err
 	}
-	plan, err := proposeTaskPlan(TaskView{Task: child}, 0)
+	plan, err := recurringChildPlan(child, consent, slot)
 	if err != nil {
 		return RecurringSlotPreparation{}, err
 	}
-	if err := verifyRecurringChildRecipe(scope, hash, ready.Definition, plan); err != nil {
+	if err := verifyRecurringChildRecipe(scope, hash, consent.Terms, plan); err != nil {
 		return RecurringSlotPreparation{}, err
 	}
 	now := time.Now().UTC()
@@ -120,8 +120,17 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 		return result, err
 	}
 	defer tasks.Close()
+	if plan.Definition.MaxModelRequests != 0 {
+		if err := bindLimitedRecurringTask(scope, &child, claim, plan); err != nil {
+			return result, err
+		}
+	}
 	if err := tasks.Create(ctx, child); err != nil {
 		return result, err
+	}
+	if child.WorkflowBinding != nil {
+		result.State = "prepared"
+		return result, nil
 	}
 	definition := plan.Definition
 	if _, err := service.saveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{ID: definition.ID, Name: definition.Name, Nodes: definition.Nodes, Verification: definition.Verification}, 0); err != nil {
@@ -164,22 +173,11 @@ func (service Service) readRecurringSlotPreparation(ctx context.Context, scope T
 
 // readRecurringSlotEvidence 复用领取核验和 Task 冷读，将真正关联的工作流证据传给顺序门。
 func (service Service) readRecurringSlotEvidence(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, slot workflow.RecurringScheduleSlot, store *workflowsqlite.ScheduleContinuationStore) (RecurringSlotPreparation, TaskView, error) {
-	record, err := store.Read(ctx, slot.ClaimKey)
-	if errors.Is(err, sql.ErrNoRows) {
-		return RecurringSlotPreparation{}, TaskView{}, ErrWorkflowNotFound
-	}
+	claim, err := readRecurringClaim(ctx, store, slot.ClaimKey)
 	if err != nil {
 		return RecurringSlotPreparation{}, TaskView{}, err
 	}
-	var claim RecurringSlotClaim
-	if err := json.Unmarshal(record.Body, &claim); err != nil {
-		return RecurringSlotPreparation{}, TaskView{}, ErrStateCorrupt
-	}
-	body, digest, err := encodeRecurringClaim(claim)
-	if err != nil || !bytes.Equal(record.Body, body) || record.Digest != digest || record.RevokedAt != nil ||
-		claim.SeriesID != consent.Terms.Schedule.ID || claim.ConsentDigest != consent.Digest || claim.Slot != slot || !claim.ClaimedAt.Equal(record.ConfirmedAt) ||
-		claim.ClaimedAt.Before(slot.At) || !claim.ClaimedAt.Before(slot.ExpiresAt) || claim.TaskID == consent.Terms.TaskID ||
-		!workflow.DefinitionID(claim.TaskID).Valid() {
+	if !recurringClaimMatches(claim, consent, slot.Index) {
 		return RecurringSlotPreparation{}, TaskView{}, ErrStateCorrupt
 	}
 	result := RecurringSlotPreparation{Claim: claim, State: "claimed_needs_reconciliation"}
@@ -188,9 +186,17 @@ func (service Service) readRecurringSlotEvidence(ctx context.Context, scope Task
 		return result, TaskView{}, nil
 	}
 	if binding := child.WorkflowBinding; binding != nil {
-		if !binding.Attached || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 ||
-			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint ||
-			child.Workflow == nil || child.Workflow.WorkflowID != binding.WorkflowID || child.Workflow.TaskID != string(child.ID) {
+		if binding.MaxModelRequests != consent.Terms.MaxModelRequestsPerSlot || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 ||
+			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint {
+			return result, TaskView{}, nil
+		}
+		if !binding.Attached {
+			if binding.MaxModelRequests != 0 && child.State == task.Active && child.Revision == 2 && len(child.Assignments) == 0 {
+				result.State = "prepared"
+			}
+			return result, TaskView{}, nil
+		}
+		if child.Workflow == nil || child.Workflow.WorkflowID != binding.WorkflowID || child.Workflow.TaskID != string(child.ID) {
 			return result, TaskView{}, nil
 		}
 		ref := taskWorkflowDefinitionRef(*binding)
@@ -198,11 +204,14 @@ func (service Service) readRecurringSlotEvidence(ctx context.Context, scope Task
 			return result, TaskView{}, nil
 		}
 		definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ref)
-		if err != nil || verifyRecurringChildRecipe(scope, hash, consent.Terms.Definition, TaskPlan{Definition: definition}) != nil {
+		if err != nil || verifyRecurringChildRecipe(scope, hash, consent.Terms, TaskPlan{Definition: definition}) != nil {
 			return result, TaskView{}, nil
 		}
 		result.State, result.WorkflowID, result.WorkflowPhase = "workflow_linked", child.Workflow.WorkflowID, child.Workflow.Phase
 		return result, child, nil
+	}
+	if consent.Terms.MaxModelRequestsPerSlot != 0 {
+		return result, TaskView{}, nil
 	}
 	ready, err := service.CheckTaskPlanReadiness(ctx, scope, claim.TaskID, TaskPlanReviewAnchor{TaskRevision: 1, DefinitionRevision: 1, Digest: claim.PlanDigest})
 	if err != nil {
@@ -212,7 +221,7 @@ func (service Service) readRecurringSlotEvidence(ctx context.Context, scope Task
 	if err != nil {
 		return result, TaskView{}, nil
 	}
-	if err := verifyRecurringChildRecipe(scope, hash, consent.Terms.Definition, TaskPlan{Definition: plan}); err != nil {
+	if err := verifyRecurringChildRecipe(scope, hash, consent.Terms, TaskPlan{Definition: plan}); err != nil {
 		return result, TaskView{}, nil
 	}
 	result.State = "prepared"
@@ -270,11 +279,15 @@ func recurringClaimSlot(consent RecurringScheduleView, index int) (workflow.Recu
 }
 
 // verifyRecurringChildRecipe 只允许变化运行身份；不复制历史进度、不改变已审阅步骤。
-func verifyRecurringChildRecipe(scope TaskScope, hash string, ref WorkflowDefinitionRef, plan TaskPlan) error {
-	source, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, ref)
+func verifyRecurringChildRecipe(scope TaskScope, hash string, terms RecurringScheduleTerms, plan TaskPlan) error {
+	source, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, terms.Definition)
 	if err != nil {
 		return err
 	}
+	if source.MaxModelRequests != 0 {
+		return ErrTaskConflict
+	}
+	source.MaxModelRequests = terms.MaxModelRequestsPerSlot
 	source.ID, source.Revision = plan.Definition.ID, plan.Definition.Revision
 	left, err := json.Marshal(source)
 	if err != nil {
@@ -303,4 +316,32 @@ func encodeRecurringClaim(claim RecurringSlotClaim) ([]byte, string, error) {
 // recurringClaimsDBPath 分离独立领取记录，不能被一次性授权消费。
 func recurringClaimsDBPath(stateDir, hash string) string {
 	return filepath.Join(filepath.Dir(scheduleRegistrationDBPath(stateDir, hash)), "schedule-recurring-claims.db")
+}
+
+// readRecurringClaim 核验领取键与原始规范字节，不用被替换的任务或对账残片推断身份。
+func readRecurringClaim(ctx context.Context, store *workflowsqlite.ScheduleContinuationStore, key string) (RecurringSlotClaim, error) {
+	record, err := store.Read(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RecurringSlotClaim{}, ErrWorkflowNotFound
+	}
+	if err != nil {
+		return RecurringSlotClaim{}, err
+	}
+	var claim RecurringSlotClaim
+	if err := json.Unmarshal(record.Body, &claim); err != nil {
+		return RecurringSlotClaim{}, ErrStateCorrupt
+	}
+	body, digest, err := encodeRecurringClaim(claim)
+	if err != nil || !bytes.Equal(record.Body, body) || record.Digest != digest || record.RevokedAt != nil ||
+		claim.Slot.ClaimKey != key || !claim.ClaimedAt.Equal(record.ConfirmedAt) || !workflow.DefinitionID(claim.TaskID).Valid() ||
+		claim.ClaimedAt.Before(claim.Slot.At) || !claim.ClaimedAt.Before(claim.Slot.ExpiresAt) {
+		return RecurringSlotClaim{}, ErrStateCorrupt
+	}
+	return claim, nil
+}
+
+// recurringClaimMatches 同时核对所属确认、确切槽位及独立新任务。
+func recurringClaimMatches(claim RecurringSlotClaim, consent RecurringScheduleView, index int) bool {
+	slot, err := recurringClaimSlot(consent, index)
+	return err == nil && claim.SeriesID == consent.Terms.Schedule.ID && claim.ConsentDigest == consent.Digest && claim.Slot == slot && claim.TaskID != consent.Terms.TaskID
 }
