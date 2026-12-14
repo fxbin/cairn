@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 任务先记录绑定与可选模型请求上限；限额周期额外验证原领取。工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 限额单次计划核对已审摘要，限额周期核对原领取。工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -210,7 +210,7 @@ func freezeTaskWorkflowWithLimit(scope TaskScope, current task.Task, rework int,
 	return freezeTaskWorkflowDefinition(scope, current, definition, rework)
 }
 
-// freezeTaskWorkflowDefinition 仅保存已验证的任务私有定义；不将限额开放给通用模板或已审计划。
+// freezeTaskWorkflowDefinition 保存已验证的任务私有定义，不写入通用模板目录。
 func freezeTaskWorkflowDefinition(scope TaskScope, current task.Task, definition WorkflowDefinition, rework int) (task.WorkflowBinding, error) {
 	if err := validateWorkflowRuntime(definition, scope.Config); err != nil {
 		return task.WorkflowBinding{}, err
@@ -324,6 +324,16 @@ func validateTaskWorkflowBinding(current task.Task) error {
 	return nil
 }
 
+// limitedReviewedPrefix 保留一次性限额计划身份，不能与自动任务或周期领取互换。
+const limitedReviewedPrefix = "wf_reviewed_limit_"
+
+// limitedReviewedWorkflowID 绑定原审阅摘要、冻结制品、执行配置和限额，不添加第二套预算状态。
+func limitedReviewedWorkflowID(binding task.WorkflowBinding) string {
+	material := fmt.Sprintf("cairn-reviewed-limit-v1\x00%s\x00%s\x00%s\x00%d", binding.ReviewedPlanDigest,
+		binding.DefinitionArtifact.SHA256, binding.ConfigFingerprint, binding.MaxModelRequests)
+	return fmt.Sprintf("%s%x", limitedReviewedPrefix, sha256.Sum256([]byte(material)))
+}
+
 // validTaskWorkflowDefinitionIdentity 区分任务私有自动定义和显式审阅定义。
 func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding) bool {
 	definitionID := WorkflowDefinitionID(binding.DefinitionID)
@@ -333,12 +343,16 @@ func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding
 			return false
 		}
 	}
+	single := strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix)
+	if single && (binding.ReviewedPlanDigest == "" || binding.MaxModelRequests == 0 || binding.WorkflowID != limitedReviewedWorkflowID(binding)) {
+		return false
+	}
 	if binding.ReviewedPlanDigest == "" {
 		return definitionID == taskWorkflowDefinitionID(id)
 	}
 	encoded, ok := strings.CutPrefix(binding.ReviewedPlanDigest, "sha256:")
 	decoded, err := hex.DecodeString(encoded)
-	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 && (binding.MaxModelRequests == 0 || limited) &&
+	return ok && err == nil && len(decoded) == sha256.Size && binding.ReworkAttempts == 0 && (binding.MaxModelRequests == 0 || limited || single) &&
 		definitionID == taskPlanDefinitionID(id)
 }
 
@@ -363,6 +377,12 @@ func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefin
 	if current.WorkflowBinding.ReviewedPlanDigest != "" {
 		if err := validateReviewedTaskExecutionDefinition(current, *definition); err != nil {
 			return fmt.Errorf("%w: reviewed plan definition mismatch: %v", ErrStateCorrupt, err)
+		}
+		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) {
+			plan, err := reviewedTaskPlan(current, binding.AuthorizedRevision, *definition)
+			if err != nil || plan.Digest != binding.ReviewedPlanDigest {
+				return fmt.Errorf("%w: limited task review digest mismatch", ErrStateCorrupt)
+			}
 		}
 		return nil
 	}
@@ -414,7 +434,17 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 	}
 	if !current.WorkflowBinding.Attached {
 		// 准备投影不跨两个库读取。其他进程可以在本次读取后确认并推进实例。
-		return nil, validateTaskWorkflowBinding(current)
+		if err := validateTaskWorkflowBinding(current); err != nil {
+			return nil, err
+		}
+		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) {
+			definition, err := readWorkflowDefinitionArtifact(stateDir, hash, taskWorkflowDefinitionRef(*binding))
+			if err != nil {
+				return nil, err
+			}
+			return nil, validateTaskWorkflowDefinition(current, &definition)
+		}
+		return nil, nil
 	}
 	snapshot, err := readTaskWorkflowSnapshot(ctx, stateDir, hash, current)
 	if errors.Is(err, ErrWorkflowNotFound) {
