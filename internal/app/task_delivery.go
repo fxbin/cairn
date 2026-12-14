@@ -32,6 +32,7 @@ type TaskDeliveryCheck struct {
 	ConfigFingerprint     string       `json:"config_fingerprint"`
 	RecurringSeriesID     string       `json:"recurring_series_id,omitempty"`
 	RecurringSlotIndex    int          `json:"recurring_slot_index,omitempty"`
+	ReworkAttemptsUsed    int          `json:"rework_attempts_used,omitempty"`
 	ReviewedPlanDigest    string       `json:"reviewed_plan_digest"`
 	DefinitionSHA256      string       `json:"definition_sha256"`
 	WorkerRunID           domain.RunID `json:"worker_run_id"`
@@ -84,13 +85,13 @@ func deliveryEvidence(ctx context.Context, scope TaskScope, hash string, view Ta
 	var empty TaskDeliveryCheck
 	b, w := view.WorkflowBinding, view.Workflow
 	if view.WorkspaceHash != hash || view.State != task.Active || view.Completion != nil || len(view.Assignments) != 0 ||
-		b == nil || !b.Attached || b.ReviewedPlanDigest == "" || b.ReworkAttempts != 0 || workflow.IsScheduleDispatchWorkflowID(workflow.ID(b.WorkflowID)) ||
+		b == nil || !b.Attached || workflow.IsScheduleDispatchWorkflowID(workflow.ID(b.WorkflowID)) ||
 		w == nil || w.TaskID != string(view.ID) || w.WorkspaceHash != hash || w.WorkflowID != b.WorkflowID || w.Definition == nil || *w.Definition != taskWorkflowDefinitionRef(*b) ||
 		w.ConfigFingerprint != scope.Config.Fingerprint() || w.ConfigFingerprint != b.ConfigFingerprint {
 		return empty, fmt.Errorf("%w: expected an attached reviewed task in this workspace and configuration", ErrTaskConflict)
 	}
-	if sequence == 0 || w.Sequence != sequence || w.Phase != "waiting_human" || w.Paused || w.Finished || w.PendingApproval != nil || w.PendingReconcile != nil || len(w.RequiresReconcile) != 0 ||
-		len(w.Steps) != 4 || w.ResumeIndex != 3 || w.Steps[3].ID != "accept" || w.Steps[3].State != "pending" || len(w.Steps[3].Attempts) != 0 {
+	if sequence == 0 || w.Sequence != sequence || w.Paused || w.PendingApproval != nil || w.PendingReconcile != nil ||
+		len(w.RequiresReconcile) != 0 || !deliveryAcceptanceGate(b, w) {
 		return empty, fmt.Errorf("%w: expected exact workflow sequence at human acceptance", ErrTaskConflict)
 	}
 	definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, *w.Definition)
@@ -121,11 +122,18 @@ func deliveryEvidence(ctx context.Context, scope TaskScope, hash string, view Ta
 		return empty, ErrTaskUnverified
 	}
 	execution := workflowExecution{stateDir: scope.StateDir, workspaceHash: hash, definition: &definition}
-	digest, err := execution.recheckDeliveryRuns(ctx, w, input)
+	rework := 0
+	if b.ReviewedPlanDigest == "" {
+		rework, err = execution.checkDeliveryRework(w, b.ReworkAttempts)
+		if err != nil {
+			return empty, err
+		}
+	}
+	digest, err := execution.recheckDeliveryRuns(ctx, w, input, rework)
 	if err != nil {
 		return empty, err
 	}
-	check := TaskDeliveryCheck{TaskID: view.ID, TaskRevision: view.Revision, WorkflowID: w.WorkflowID, Sequence: sequence, Phase: w.Phase, WorkspaceHash: hash, ConfigFingerprint: w.ConfigFingerprint, ReviewedPlanDigest: b.ReviewedPlanDigest, RecurringSeriesID: b.RecurringSeriesID, RecurringSlotIndex: b.RecurringSlotIndex, DefinitionSHA256: w.Definition.Artifact.SHA256, WorkerRunID: report.WorkerRunID, ProgramRunID: report.ProgramRunID, ReviewRunID: report.ReviewRunID, ReviewEvidenceSHA256: input.ReviewRef.SHA256, VerificationDigest: digest}
+	check := TaskDeliveryCheck{TaskID: view.ID, TaskRevision: view.Revision, WorkflowID: w.WorkflowID, Sequence: sequence, Phase: w.Phase, WorkspaceHash: hash, ConfigFingerprint: w.ConfigFingerprint, ReviewedPlanDigest: b.ReviewedPlanDigest, RecurringSeriesID: b.RecurringSeriesID, RecurringSlotIndex: b.RecurringSlotIndex, ReworkAttemptsUsed: rework, DefinitionSHA256: w.Definition.Artifact.SHA256, WorkerRunID: report.WorkerRunID, ProgramRunID: report.ProgramRunID, ReviewRunID: report.ReviewRunID, ReviewEvidenceSHA256: input.ReviewRef.SHA256, VerificationDigest: digest}
 	check.Observation = review.Version
 	for _, e := range report.Coverage.Entries {
 		if e.ObjectID == workflowProgramCoverageID {
@@ -136,6 +144,16 @@ func deliveryEvidence(ctx context.Context, scope TaskScope, hash string, view Ta
 		return empty, ErrTaskUnverified
 	}
 	return check, nil
+}
+
+// deliveryAcceptanceGate 区分显式工作流人工门和已通过、但还未获任务验收的自主工作流。
+func deliveryAcceptanceGate(binding *task.WorkflowBinding, w *WorkflowStatusView) bool {
+	if binding.ReviewedPlanDigest == "" {
+		return binding.ReworkAttempts > 0 && w.Finished && w.Phase == workflow.RunStateCompleted &&
+			w.FinishState == workflow.RunStateCompleted && w.ResumeIndex == -1 && len(w.Steps) == 3
+	}
+	return binding.ReworkAttempts == 0 && !w.Finished && w.Phase == "waiting_human" && len(w.Steps) == 4 &&
+		w.ResumeIndex == 3 && w.Steps[3].ID == "accept" && w.Steps[3].State == "pending" && len(w.Steps[3].Attempts) == 0
 }
 
 // validateDeliveryPlan 选择匹配的计划摘要合同；有限额周期的领取与原确认由每次 GetTask 冷读重验。
@@ -153,6 +171,10 @@ func validateDeliveryPlan(current task.Task, definition *WorkflowDefinition) err
 	if b.RecurringSeriesID != "" || b.RecurringSlotIndex != 0 {
 		return ErrStateCorrupt
 	}
+	if b.ReviewedPlanDigest == "" {
+		// 自主任务使用私有定义和原授权版本，不伪造一次性审阅摘要。
+		return nil
+	}
 	plan, err := reviewedTaskPlan(current, b.AuthorizedRevision, *definition)
 	if err != nil || plan.Digest != b.ReviewedPlanDigest {
 		return fmt.Errorf("%w: reviewed task plan changed", ErrStateCorrupt)
@@ -160,8 +182,37 @@ func validateDeliveryPlan(current task.Task, definition *WorkflowDefinition) err
 	return nil
 }
 
+// checkDeliveryRework 仅接纳有界的固定检查失败返工。各尝试的 Run、制品及报告已由 GetTask 重验。
+func (execution workflowExecution) checkDeliveryRework(w *WorkflowStatusView, limit int) (int, error) {
+	workers, programs := w.Steps[workflowVerificationWorker].Attempts, w.Steps[workflowVerificationProgram].Attempts
+	count := len(workers) - 1
+	if count < 1 || count > limit || len(programs) != len(workers) || len(w.Steps[workflowVerificationReview].Attempts) != 1 ||
+		w.LastRetry == nil || w.LastRetry.FromStepID != taskWorkerStepID || w.LastRetry.FailedStepID != taskProgramStepID ||
+		w.LastRetry.FailedAttempt != count {
+		return 0, ErrTaskUnverified
+	}
+	for i := 0; i < count; i++ {
+		worker, check := workers[i], programs[i]
+		if worker.Number != i+1 || check.Number != i+1 || worker.State != workflow.StepSucceeded || check.State != workflow.StepFailed ||
+			worker.RunID == "" || check.RunID == "" || worker.Terminal == nil || check.Terminal == nil ||
+			worker.StartedSeq >= check.StartedSeq || check.StartedSeq >= workers[i+1].StartedSeq || check.Output.Ref == "" {
+			return 0, ErrTaskUnverified
+		}
+		output, err := execution.readWorkflowDependencies([]workflow.Dependency{{Output: check.Output}})
+		if err != nil {
+			return 0, err
+		}
+		report := output[0].Verification
+		if report == nil || report.Evaluation.Verdict != contract.VerdictFailed || report.WorkerRunID != worker.RunID ||
+			report.ProgramRunID != check.RunID || report.ReviewRunID != "" || len(BlockingFindingIDs(report.Findings.Confirmed)) == 0 {
+			return 0, ErrTaskUnverified
+		}
+	}
+	return count, nil
+}
+
 // recheckDeliveryRuns 从各自的终态重新提取程序与独立审查证据，复算报告而非只读取通过标志。
-func (execution workflowExecution) recheckDeliveryRuns(ctx context.Context, w *WorkflowStatusView, input workflowVerificationInputs) (string, error) {
+func (execution workflowExecution) recheckDeliveryRuns(ctx context.Context, w *WorkflowStatusView, input workflowVerificationInputs, rework int) (string, error) {
 	journal, err := openReadOnlyJournalContext(ctx, execution.stateDir, execution.workspaceHash)
 	if err != nil {
 		return "", err
@@ -171,10 +222,19 @@ func (execution workflowExecution) recheckDeliveryRuns(ctx context.Context, w *W
 	for i, id := range []domain.RunID{input.WorkerRunID, input.ProgramRunID, input.ReviewRunID} {
 		step := w.Steps[i]
 		node := execution.definition.Nodes[i]
-		if id == "" || step.ID != node.ID || step.Kind != node.Kind || step.RunID != id || len(step.Attempts) != 1 || step.Attempts[0].RunID != id || step.Attempts[0].State != workflow.StepSucceeded || step.Attempts[0].Terminal == nil || step.Attempts[0].Output.Ref == "" {
+		index := 0
+		if i != workflowVerificationReview {
+			index = rework
+		}
+		if id == "" || step.ID != node.ID || step.Kind != node.Kind || step.RunID != id ||
+			step.State != string(workflow.StepSucceeded) || len(step.Attempts) != index+1 {
 			return "", ErrTaskUnverified
 		}
-		run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, workflowAttemptSession(w.SessionID, step.Kind), step.Attempts[0])
+		attempt := step.Attempts[index]
+		if attempt.Number != index+1 || attempt.RunID != id || attempt.State != workflow.StepSucceeded || attempt.Terminal == nil || attempt.Output.Ref == "" {
+			return "", ErrTaskUnverified
+		}
+		run, events, err := readWorkflowAttempt(ctx, journal, execution.workspaceHash, workflowAttemptSession(w.SessionID, step.Kind), attempt)
 		if err != nil {
 			return "", err
 		}
