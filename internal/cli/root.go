@@ -651,6 +651,8 @@ Usage:
   cairn workflow recurring-slot-prepare <series-id> --index <n> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-slot-status <series-id> --index <n> [scope flags] [--json]
   cairn workflow recurring-run <series-id> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow recurring-continue <series-id> --confirm-digest <sha256:...> --slot <n> [scope flags] [--json]
+    Run one future sequential slot after explicit acceptance of every preceding slot.
   cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
   cairn workflow schedule-watch <schedule-id> --workspace <path> --state-dir <path> --timeout <duration> [--config <path>] [--json]
   cairn workflow schedule-dispatch-status <schedule-id> [scope flags] [--json]

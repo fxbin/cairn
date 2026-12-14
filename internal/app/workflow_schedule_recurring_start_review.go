@@ -56,7 +56,12 @@ type RecurringStartReview struct {
 
 // checkRecurringNoClaims 复用前台首启的禁止接管规则，缺失和损坏不能混为一类。
 func (service Service) checkRecurringNoClaims(ctx context.Context, scope TaskScope, consent RecurringScheduleView) error {
-	for _, slot := range consent.Slots {
+	return service.checkRecurringNoClaimsFrom(ctx, scope, consent, 1)
+}
+
+// checkRecurringNoClaimsFrom 拒绝续跑范围内已有领取或无法核验的历史。
+func (service Service) checkRecurringNoClaimsFrom(ctx context.Context, scope TaskScope, consent RecurringScheduleView, from int) error {
+	for _, slot := range consent.Slots[from-1:] {
 		_, err := service.ReadRecurringSlotPreparation(ctx, scope, consent.Terms.Schedule.ID, slot.Index)
 		if err == nil {
 			return fmt.Errorf("%w: recurring series already has a claim; inspect before continuing", workflow.ErrConflict)
