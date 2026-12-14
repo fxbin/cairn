@@ -107,7 +107,7 @@ func (service Service) PreviewContextSnapshot(ctx context.Context, options Conte
 	if projection.ParentRunID != "" || workflowOwned {
 		return ContextSnapshotView{}, fmt.Errorf("%w: an internal run cannot source a context snapshot", ErrSessionContinuation)
 	}
-	if err := checkSessionRunContract(prefix, options.StateDir, workspaceHash, options.RunID); err != nil {
+	if err := checkSessionRunMode(prefix, options.StateDir, workspaceHash, options.RunID, false); err != nil {
 		return ContextSnapshotView{}, err
 	}
 	if err := ctx.Err(); err != nil {

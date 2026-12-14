@@ -422,8 +422,9 @@ func (service Service) sideSessionPriorContext(ctx context.Context, options RunO
 		return "", err
 	}
 	defer journal.Close()
-	events, err := journal.Load(ctx, root.ID)
-	if err != nil || len(events) == 0 {
+	historyScope := sideSessionHistoryOptions{RunOptions: options, workspaceHash: history.Projection.WorkspaceHash}
+	events, err := loadVerifiedSideSessionRun(ctx, journal, historyScope, root.ID)
+	if err != nil {
 		return "", errors.Join(fmt.Errorf("%w: side session root unavailable", ErrStateCorrupt), err)
 	}
 	var created domain.RunCreatedPayload
