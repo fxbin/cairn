@@ -9,13 +9,10 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fxbin/cairn/internal/config"
-	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 )
@@ -141,16 +138,11 @@ func readContextRecallChain(ctx context.Context, journal ports.Journal, stateDir
 		if err != nil {
 			return nil, false, err
 		}
-		if projection.ID != id || (session != "" && (projection.SessionID != session || !projection.Terminal())) {
+		if session != "" && (projection.SessionID != session || !projection.Terminal()) {
 			return nil, false, fmt.Errorf("%w: context recall ancestor does not match a terminal run in the same session", ErrStateCorrupt)
 		}
-		frozen, err := readFrozenRunConfig(events, stateDir, hash)
-		if err != nil {
+		if err := checkContextRecallRun(events, projection, stateDir, hash, id); err != nil {
 			return nil, false, err
-		}
-		var configView contract.FrozenRunConfig
-		if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || configView.Projection.Preset == config.PresetSideSession {
-			return nil, false, fmt.Errorf("%w: chain recall requires an ordinary session with a supported frozen configuration", ErrSessionContinuation)
 		}
 		session = projection.SessionID
 		chain = append(chain, recallChainSource{id: id, events: events})
