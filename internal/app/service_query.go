@@ -26,6 +26,12 @@ func (service Service) Inspect(ctx context.Context, workspacePath, stateDir stri
 	if err != nil {
 		return InspectResult{}, err
 	}
+	return service.inspectRun(ctx, stateDir, hash, runID, includeEvents, nil)
+}
+
+// inspectRun 可在同一 Journal 快照内校验额外的 Run 归属。不变更原制品与证据检查。
+func (service Service) inspectRun(ctx context.Context, stateDir, hash string, runID domain.RunID, includeEvents bool,
+	check func([]domain.Event, domain.RunProjection) error) (InspectResult, error) {
 	journal, err := openReadOnlyJournalContext(ctx, stateDir, hash)
 	if err != nil {
 		return InspectResult{}, err
@@ -38,11 +44,21 @@ func (service Service) Inspect(ctx context.Context, workspacePath, stateDir stri
 			return err
 		}
 		if len(events) == 0 {
+			if check != nil {
+				if err := check(events, domain.RunProjection{}); err != nil {
+					return err
+				}
+			}
 			return fmt.Errorf("run %s not found", runID)
 		}
 		projection, err := domain.Replay(events)
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+		}
+		if check != nil {
+			if err := check(events, projection); err != nil {
+				return err
+			}
 		}
 		load := func(ctx context.Context, id domain.RunID) ([]domain.Event, error) {
 			if err := ctx.Err(); err != nil {
