@@ -115,7 +115,7 @@ func (service Service) RequestManualCompaction(ctx context.Context, options Manu
 		if err != nil {
 			return 0, err
 		}
-		projection, err := contextPinTarget(events, hash)
+		projection, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID)
 		if err != nil {
 			return 0, err
 		}
@@ -178,6 +178,6 @@ func readManualCompactionTarget(ctx context.Context, options ManualCompactionOpt
 	if err != nil {
 		return nil, domain.RunProjection{}, "", err
 	}
-	projection, err := contextPinTarget(events, hash)
+	projection, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID)
 	return events, projection, hash, err
 }

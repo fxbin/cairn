@@ -127,7 +127,7 @@ func (service Service) RequestManualCompactionRange(ctx context.Context, options
 		if err != nil {
 			return 0, err
 		}
-		projection, err := contextPinTarget(events, hash)
+		projection, err := contextMainRun(events, options.Scope.StateDir, hash, options.RunID)
 		if err != nil {
 			return 0, err
 		}
