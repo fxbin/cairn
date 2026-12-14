@@ -1,0 +1,66 @@
+// [INPUT]: 依赖任务作用域、用户指定的精确 HEAD 和工作流序号。
+// [OUTPUT]: 暴露 task delivery-check 的只读候选一致性观察。
+// [POS]: 不执行 Git 写入，不提交验收，不重新运行任务。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// 本文件提供交付前核对入口。
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/fxbin/cairn/internal/app"
+)
+
+// taskDeliveryCheck 不接受隐式 HEAD、最新序号或重复的锚点参数。
+func (command Command) taskDeliveryCheck(ctx context.Context, arguments []string) int {
+	flags := command.appFlags("task delivery-check", "<task-id> --head <full-sha1> --expect-seq <n>")
+	var head string
+	var seq uint64
+	flags.Func("head", "exact lowercase 40-digit local commit", func(value string) error {
+		if head != "" || len(value) != 40 {
+			return errors.New("one exact full commit is required")
+		}
+		for _, c := range value {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+				return errors.New("expected lowercase Git SHA-1")
+			}
+		}
+		head = value
+		return nil
+	})
+	flags.Func("expect-seq", "reviewed workflow sequence", func(value string) error {
+		n, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || n == 0 || seq != 0 || strconv.FormatUint(n, 10) != value {
+			return errors.New("one positive decimal sequence is required")
+		}
+		seq = n
+		return nil
+	})
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if head == "" || seq == 0 {
+		fmt.Fprintln(command.Stderr, "task delivery-check requires --head and --expect-seq")
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.CheckTaskDelivery(ctx, scope, app.TaskID(flags.Arg(0)), head, seq)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "task delivery-check failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput("task delivery-check", view)
+	}
+	fmt.Fprintf(command.Stdout, "task=%s workflow=%s seq=%d phase=%s\nhead=%s tree=%s parent=%s\nobservation=%s verification=%s\nLocal candidate matches; human acceptance still required.\n", view.TaskID, view.WorkflowID, view.Sequence, view.Phase, view.Head, view.Tree, view.Parent, view.Observation, view.VerificationDigest)
+	return ExitOK
+}
