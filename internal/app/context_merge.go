@@ -277,15 +277,9 @@ func (service Service) contextMergeOrigin(ctx context.Context, scope SideSession
 		visited[selected] = true
 		selected = node.PrevRunID
 	}
-	if err := verifySideSessionRun(ctx, journal, options, root); err != nil {
-		return ContextSnapshot{}, err
-	}
-	events, err := journal.Load(ctx, root)
+	events, err := loadVerifiedSideSessionRun(ctx, journal, options, root)
 	if err != nil {
 		return ContextSnapshot{}, err
-	}
-	if len(events) == 0 {
-		return ContextSnapshot{}, fmt.Errorf("%w: side snapshot root not found", ErrStateCorrupt)
 	}
 	var created domain.RunCreatedPayload
 	var ref contract.Ref
