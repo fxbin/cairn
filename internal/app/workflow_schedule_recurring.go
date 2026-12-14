@@ -1,4 +1,4 @@
-// [INPUT]: 同工作区已审阅且未启动的任务配方、有限 UTC 周期、可选顺序策略及明确确认。
+// [INPUT]: 同工作区已审阅且未启动的任务配方、有限 UTC 周期、可选顺序策略、独立时隙限额及明确确认。
 // [OUTPUT]: 可审阅、可撤销的周期约定，不创建 Task、领取或 Run。
 // [POS]: 与一次性回执分离；同工作区锁内检查锚点后记录。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -27,27 +27,29 @@ const recurringConsentHorizon = 24 * time.Hour
 
 // RecurringScheduleOptions 锚定用户已经审阅的配方，而不是从会话复制指令。
 type RecurringScheduleOptions struct {
-	ID         string
-	TaskID     TaskID
-	Anchor     TaskPlanReviewAnchor
-	Draft      RecurringDraftAnchor
-	FirstAt    time.Time
-	Interval   time.Duration
-	Window     time.Duration
-	Count      int
-	Sequential bool
+	ID                      string
+	TaskID                  TaskID
+	Anchor                  TaskPlanReviewAnchor
+	Draft                   RecurringDraftAnchor
+	FirstAt                 time.Time
+	Interval                time.Duration
+	Window                  time.Duration
+	Count                   int
+	Sequential              bool
+	MaxModelRequestsPerSlot uint64
 }
 
 // RecurringScheduleTerms 冻结模板引用和可重算的有限时隙规则。
 type RecurringScheduleTerms struct {
-	Schedule      workflow.RecurringScheduleSpec `json:"schedule"`
-	TaskID        TaskID                         `json:"task_id"`
-	Anchor        TaskPlanReviewAnchor           `json:"anchor"`
-	Definition    WorkflowDefinitionRef          `json:"definition"`
-	DraftID       string                         `json:"draft_id,omitempty"`
-	DraftRevision uint64                         `json:"draft_revision,omitempty"`
-	DraftDigest   string                         `json:"draft_digest,omitempty"`
-	Sequential    bool                           `json:"sequential,omitempty"`
+	Schedule                workflow.RecurringScheduleSpec `json:"schedule"`
+	TaskID                  TaskID                         `json:"task_id"`
+	Anchor                  TaskPlanReviewAnchor           `json:"anchor"`
+	Definition              WorkflowDefinitionRef          `json:"definition"`
+	DraftID                 string                         `json:"draft_id,omitempty"`
+	DraftRevision           uint64                         `json:"draft_revision,omitempty"`
+	DraftDigest             string                         `json:"draft_digest,omitempty"`
+	Sequential              bool                           `json:"sequential,omitempty"`
+	MaxModelRequestsPerSlot uint64                         `json:"max_model_requests_per_slot,omitempty"`
 }
 
 // RecurringScheduleView 区分只读提议和持久确认，不表示安装或启用。
@@ -66,6 +68,9 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	if err != nil {
 		return RecurringScheduleView{}, err
 	}
+	if opt.MaxModelRequestsPerSlot != 0 && scope.Config.Tools.DelegateAsync {
+		return RecurringScheduleView{}, errors.New("per-slot model request limit does not support asynchronous delegation")
+	}
 	if err := service.checkRecurringDraft(ctx, scope, opt.Draft); err != nil {
 		return RecurringScheduleView{}, err
 	}
@@ -76,7 +81,7 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	terms := RecurringScheduleTerms{
 		Schedule: workflow.RecurringScheduleSpec{ID: opt.ID, Revision: 1, WorkspaceHash: hash, RecipeDigest: ready.Anchor.Digest, ConfigFingerprint: ready.ConfigFingerprint, FirstAt: opt.FirstAt.UTC(), Interval: opt.Interval, Window: opt.Window, Count: opt.Count},
 		TaskID:   ready.TaskID, Anchor: ready.Anchor, Definition: ready.Definition,
-		DraftID: opt.Draft.DraftID, DraftRevision: opt.Draft.Revision, DraftDigest: opt.Draft.Digest, Sequential: opt.Sequential,
+		DraftID: opt.Draft.DraftID, DraftRevision: opt.Draft.Revision, DraftDigest: opt.Draft.Digest, Sequential: opt.Sequential, MaxModelRequestsPerSlot: opt.MaxModelRequestsPerSlot,
 	}
 	view, _, err := buildRecurringScheduleView(terms, time.Now())
 	return view, err

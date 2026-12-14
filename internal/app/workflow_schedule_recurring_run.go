@@ -1,5 +1,5 @@
 // [INPUT]: 显式前台生命周期、精确周期确认、已审阅的独立时隙。
-// [OUTPUT]: 每个新领取生成不同任务、独立检查；完成时保留人工门。
+// [OUTPUT]: 各时隙独立任务、可选独立请求上限与耗尽原因；完成时保留人工门。
 // [POS]: 不安装、不补跑、不接手已有领取；每次尝试绑定都在原锁内重核，并检查显式顺序约定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -106,6 +106,14 @@ func (service Service) runRecurringForeground(ctx context.Context, loadScope fun
 		}
 		if outcome.View.Phase != "waiting_human" || outcome.View.Verification == nil || outcome.View.Finished {
 			result.StoppedIndex, result.Reason = slot.Index, "requires_attention"
+			if consent.Terms.MaxModelRequestsPerSlot != 0 {
+				for _, step := range outcome.View.Steps {
+					if step.ErrorClass == workflow.ModelRequestsExhausted {
+						result.Reason = workflow.ModelRequestsExhausted
+						break
+					}
+				}
+			}
 			return result, nil
 		}
 	}
@@ -160,17 +168,22 @@ func (service Service) runNewRecurringTask(ctx context.Context, scope TaskScope,
 		return WorkflowOutcome{}, ErrTaskConflict
 	}
 	anchor := TaskPlanReviewAnchor{TaskRevision: 1, DefinitionRevision: 1, Digest: claim.PlanDigest}
-	taskView, err := service.PrepareReviewedTaskWorkflow(ctx, scope, claim.TaskID, anchor, scope.Config.Fingerprint())
+	var taskView TaskView
+	if consent.Terms.MaxModelRequestsPerSlot != 0 {
+		taskView, err = service.GetTask(ctx, scope, claim.TaskID)
+	} else {
+		taskView, err = service.PrepareReviewedTaskWorkflow(ctx, scope, claim.TaskID, anchor, scope.Config.Fingerprint())
+	}
 	if err != nil {
 		return WorkflowOutcome{}, err
 	}
 	binding := taskView.WorkflowBinding
-	if binding == nil || binding.Attached {
+	if binding == nil || binding.Attached || binding.MaxModelRequests != consent.Terms.MaxModelRequestsPerSlot || binding.ReviewedPlanDigest != claim.PlanDigest {
 		return WorkflowOutcome{}, ErrTaskConflict
 	}
 	wid := workflow.ID(binding.WorkflowID)
 	taskView, attached, err := service.attachTaskWorkflow(ctx, scope, hash, claim.TaskID, nil, &PreparedTaskFirstStartOptions{
-		Revision: taskView.Revision, WorkflowID: wid, DefinitionRevision: anchor.DefinitionRevision,
+		Revision: taskView.Revision, WorkflowID: wid, DefinitionRevision: anchor.DefinitionRevision, recurringClaim: &claim,
 	})
 	if err != nil {
 		return WorkflowOutcome{}, err
@@ -204,7 +217,7 @@ func (service Service) runNewRecurringTask(ctx context.Context, scope TaskScope,
 			}
 			return execution.requireActiveTaskWorkflow(ctx, snapshot)
 		}
-		if err := execution.startVersionedStepRun(ctx, snapshot, node, configuration, reserve); err != nil {
+		if err := execution.startBoundStepRun(ctx, snapshot, node, configuration, reserve, &claim); err != nil {
 			return execution.versionedWorkflowOutcome(ctx, wid, "", err)
 		}
 		snapshot, err = execution.reload(ctx, wid)
@@ -232,7 +245,7 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	if err != nil {
 		return err
 	}
-	if current.Claim != claim {
+	if current.Claim != claim || (view.Terms.MaxModelRequestsPerSlot != 0 && current.State != "workflow_linked") {
 		return ErrStateCorrupt
 	}
 	if err := service.requireRecurringPredecessors(ctx, scope, view, claim.Slot.Index, claim.TaskID); err != nil {
@@ -248,7 +261,7 @@ func (service Service) guardRecurringAttempt(ctx context.Context, scope TaskScop
 	if ready.Definition != view.Terms.Definition {
 		return ErrTaskConflict
 	}
-	if now := time.Now(); view.Terms.Sequential && (now.Before(claim.Slot.At) || !now.Before(claim.Slot.ExpiresAt)) {
+	if now := time.Now(); (view.Terms.Sequential || view.Terms.MaxModelRequestsPerSlot != 0) && (now.Before(claim.Slot.At) || !now.Before(claim.Slot.ExpiresAt)) {
 		return fmt.Errorf("%w: recurring start window ended during verification", workflow.ErrConflict)
 	}
 	return nil

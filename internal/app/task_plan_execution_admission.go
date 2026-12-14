@@ -1,6 +1,6 @@
 // [INPUT]: 已复核保存定义、所属任务和冻结验收合同。
 // [OUTPUT]: 确认初始执行入口可接收的四阶段计划形状。
-// [POS]: 只验证，不生成绑定、不启动 Provider、不扩大步骤权限。
+// [POS]: 只验证，排除周期限额任务的通用准备入口，不启动 Provider 或扩大步骤权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 显式任务计划的执行准入形状。
@@ -111,7 +111,7 @@ func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope Ta
 		return TaskView{}, err
 	}
 	if prior := view.WorkflowBinding; prior != nil {
-		if prior.DefinitionID != string(taskPlanDefinitionID(id)) || prior.AuthorizedRevision != anchor.TaskRevision ||
+		if prior.MaxModelRequests != 0 || prior.DefinitionID != string(taskPlanDefinitionID(id)) || prior.AuthorizedRevision != anchor.TaskRevision ||
 			prior.DefinitionRevision != anchor.DefinitionRevision || prior.ReviewedPlanDigest != anchor.Digest ||
 			prior.ConfigFingerprint != configFingerprint {
 			return view, ErrTaskConflict

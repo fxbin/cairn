@@ -1,6 +1,6 @@
 // [INPUT]: 依赖实例尝试、冻结模板、Run Journal 与制品库。
 // [OUTPUT]: 在工作区锁下绑定 Run 与请求限额，并按持久事实结算步骤或等待对账。
-// [POS]: 复用 App 已有 Run 入口。工作流链只存运行动作的引用。
+// [POS]: 复用 App 已有 Run 入口，限额周期新步骤须来自原前台领取。工作流链只存运行动作的引用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接版本化步骤与运行边界。
@@ -178,6 +178,14 @@ func requireScheduledFirstAttempt(snapshot *workflow.Snapshot) error {
 
 // startVersionedStepRun 在既有 Run 锁内追加绑定。持久化以前失败不会留下可执行尝试。
 func (execution workflowExecution) startVersionedStepRun(ctx context.Context, snapshot *workflow.Snapshot, node WorkflowNode, configuration config.Config, reserve func(workflow.StepStartedPayload) error) error {
+	return execution.startBoundStepRun(ctx, snapshot, node, configuration, reserve, nil)
+}
+
+// startBoundStepRun 只有持有原前台领取并复核授权的调用才能新派发限额周期步骤。
+func (execution workflowExecution) startBoundStepRun(ctx context.Context, snapshot *workflow.Snapshot, node WorkflowNode, configuration config.Config, reserve func(workflow.StepStartedPayload) error, claim *RecurringSlotClaim) error {
+	if strings.HasPrefix(string(snapshot.WorkflowID), limitedRecurringPrefix) && (reserve == nil || claim == nil || limitedRecurringWorkflowID(claim.PlanDigest) != string(snapshot.WorkflowID) || string(claim.TaskID) != snapshot.TaskID) {
+		return ErrScheduleInitialStartRequired
+	}
 	dependencies, err := snapshot.Dependencies(snapshot.ResumeIndex)
 	if err != nil {
 		return err
