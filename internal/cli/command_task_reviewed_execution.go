@@ -1,5 +1,5 @@
 // [INPUT]: 用户提供的任务修订、定义修订、审阅摘要和经核对的配置。
-// [OUTPUT]: 只读准入结果、已持久准备的绑定或显式推进结果。
+// [OUTPUT]: 只读准入结果、已持久准备的绑定或显式推进结果；只回显原审阅上限。
 // [POS]: 保存或预检不会启动执行；只有明确 run 命令才推进。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -45,7 +45,7 @@ func (command Command) taskReviewedExecution(ctx context.Context, action string,
 	id := app.TaskID(flags.Arg(0))
 	anchor := app.TaskPlanReviewAnchor{TaskRevision: *taskRevision, DefinitionRevision: *definitionRevision, Digest: *digest}
 	if preflight {
-		view, err := command.Service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
+		view, err := command.Service.CheckSingleTaskPlanAdmission(ctx, scope, id, anchor)
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" failed:", err)
 			return exitFor(err)
@@ -53,12 +53,21 @@ func (command Command) taskReviewedExecution(ctx context.Context, action string,
 		if flags.jsonOutput {
 			return command.writeJSONOutput(label, view)
 		}
+		command.printReviewedTaskLimit(view.MaxModelRequests)
 		fmt.Fprintf(command.Stdout, "配置指纹：%s\n已核对当前运行条件，没有创建工作流或模型请求。\n", view.ConfigFingerprint)
 		return ExitOK
 	}
 	view, err := command.Service.PrepareReviewedTaskWorkflow(ctx, scope, id, anchor, fingerprint)
 	if err == nil && action == "run-reviewed-plan" {
+		limit := view.WorkflowBinding.MaxModelRequests
 		view, err = command.Service.ContinueTaskWorkflow(ctx, scope, id, nil)
+		// 仅新限额计划复用执行退出码；保留待审批及耗尽时的机器输出，不改变无上限计划的返回约定。
+		if limit != 0 {
+			if !flags.jsonOutput {
+				command.printReviewedTaskLimit(limit)
+			}
+			return command.reportTaskExecution(label, flags.jsonOutput, view, err)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
@@ -67,6 +76,7 @@ func (command Command) taskReviewedExecution(ctx context.Context, action string,
 	if flags.jsonOutput {
 		return command.writeJSONOutput(label, view)
 	}
+	command.printReviewedTaskLimit(view.WorkflowBinding.MaxModelRequests)
 	if action == "prepare-reviewed-plan" {
 		fmt.Fprintf(command.Stdout, "已保存审阅绑定：%s\n本命令没有推进工作流。\n", view.WorkflowBinding.WorkflowID)
 		return ExitOK

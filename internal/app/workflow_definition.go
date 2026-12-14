@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖定义合同、工作区身份、SQLite 索引与制品库。
  * [OUTPUT]: 提供工作流定义保存、列表、按修订查询和冻结锚点。
- * [POS]: 应用门面验证正文摘要与工作区归属。保存不触发执行。
+ * [POS]: 应用门面验证正文摘要与工作区归属。通用模板和已审计划共用存储，不触发执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 // 本文件连接宿主提交的工作流定义与持久化修订。
@@ -83,6 +83,12 @@ func (Service) saveWorkflowDefinition(ctx context.Context, scope WorkflowScope, 
 	if err != nil {
 		return WorkflowDefinition{}, err
 	}
+	return persistWorkflowDefinition(ctx, scope, definition)
+}
+
+// persistWorkflowDefinition 仅保存已在当前工作区规范化的定义，按其确切前一修订提交索引。
+func persistWorkflowDefinition(ctx context.Context, scope WorkflowScope, definition WorkflowDefinition) (WorkflowDefinition, error) {
+	hash := definition.WorkspaceHash
 	content, err := json.Marshal(definition)
 	if err != nil {
 		return WorkflowDefinition{}, err
@@ -109,7 +115,7 @@ func (Service) saveWorkflowDefinition(ctx context.Context, scope WorkflowScope, 
 		return WorkflowDefinition{}, workflowDefinitionStorageError(err)
 	}
 	defer store.Close()
-	if err := store.SaveDefinition(ctx, hash, reference, expectedRevision); err != nil {
+	if err := store.SaveDefinition(ctx, hash, reference, definition.Revision-1); err != nil {
 		return WorkflowDefinition{}, workflowDefinitionStorageError(err)
 	}
 	return frozen, nil

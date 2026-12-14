@@ -1,6 +1,6 @@
 // [INPUT]: 已复核保存定义、所属任务和冻结验收合同。
 // [OUTPUT]: 确认初始执行入口可接收的四阶段计划形状。
-// [POS]: 只验证，排除周期限额任务的通用准备入口，不启动 Provider 或扩大步骤权限。
+// [POS]: 只验证，区分单次任务限额和独立调度授权，不启动 Provider 或扩大步骤权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 显式任务计划的执行准入形状。
@@ -51,8 +51,17 @@ type ReviewedTaskExecutionAdmission struct {
 	ConfigFingerprint string `json:"config_fingerprint"`
 }
 
-// CheckReviewedTaskExecution 核查已审阅定义能否进入当前隔离运行环境；不创建工作流。
+// CheckReviewedTaskExecution 保留通用审阅与调度边界，不把一次性任务限额作为调度配方。
 func (service Service) CheckReviewedTaskExecution(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor) (ReviewedTaskExecutionAdmission, error) {
+	admission, err := service.CheckSingleTaskPlanAdmission(ctx, scope, id, anchor)
+	if err == nil && admission.MaxModelRequests != 0 {
+		return ReviewedTaskExecutionAdmission{}, fmt.Errorf("%w: a request-limited task plan requires single-task execution", ErrTaskTransition)
+	}
+	return admission, err
+}
+
+// CheckSingleTaskPlanAdmission 只读核查一次性前台计划，不授予启动权限或重试。
+func (service Service) CheckSingleTaskPlanAdmission(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor) (ReviewedTaskExecutionAdmission, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return ReviewedTaskExecutionAdmission{}, err
@@ -74,6 +83,9 @@ func (service Service) CheckReviewedTaskExecution(ctx context.Context, scope Tas
 	}
 	if err := validateReviewedTaskExecutionDefinition(view.Task, exact); err != nil {
 		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if exact.MaxModelRequests != 0 && scope.Config.Tools.DelegateAsync {
+		return ReviewedTaskExecutionAdmission{}, fmt.Errorf("%w: task model request limit does not support asynchronous delegation", ErrTaskTransition)
 	}
 	if err := validateHookConfiguration(scope.Config); err != nil {
 		return ReviewedTaskExecutionAdmission{}, err
@@ -111,14 +123,14 @@ func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope Ta
 		return TaskView{}, err
 	}
 	if prior := view.WorkflowBinding; prior != nil {
-		if prior.MaxModelRequests != 0 || prior.DefinitionID != string(taskPlanDefinitionID(id)) || prior.AuthorizedRevision != anchor.TaskRevision ||
+		if prior.RecurringSeriesID != "" || prior.DefinitionID != string(taskPlanDefinitionID(id)) || prior.AuthorizedRevision != anchor.TaskRevision ||
 			prior.DefinitionRevision != anchor.DefinitionRevision || prior.ReviewedPlanDigest != anchor.Digest ||
 			prior.ConfigFingerprint != configFingerprint {
 			return view, ErrTaskConflict
 		}
 		return view, nil
 	}
-	admission, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
+	admission, err := service.CheckSingleTaskPlanAdmission(ctx, scope, id, anchor)
 	if err != nil {
 		return view, err
 	}
@@ -126,6 +138,10 @@ func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope Ta
 	binding := task.WorkflowBinding{
 		WorkflowID: string(workflow.NewID()), DefinitionID: string(ref.ID), DefinitionRevision: ref.Revision, DefinitionArtifact: ref.Artifact,
 		ConfigFingerprint: admission.ConfigFingerprint, AuthorizedRevision: anchor.TaskRevision, ReviewedPlanDigest: anchor.Digest,
+		MaxModelRequests: admission.MaxModelRequests,
+	}
+	if binding.MaxModelRequests != 0 {
+		binding.WorkflowID = limitedReviewedWorkflowID(binding)
 	}
 	if err := view.PrepareWorkflow(binding); err != nil {
 		return view, err
