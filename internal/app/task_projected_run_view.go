@@ -1,5 +1,5 @@
 // [INPUT]: 未分配任务的冻结审阅锚点、独立代次、物化时的无路径元数据及副本观察。
-// [OUTPUT]: 仅在任务、配置、计划制品、完整投影基线和代次一致时返回绑定摘要。
+// [OUTPUT]: 仅在任务、配置、脱敏入库的计划制品、完整投影基线和代次一致时返回绑定摘要。
 // [POS]: 只核对初始视图；不物化、不执行、不授予权限，不替代目录身份或隔离检查。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/runtime/tools"
 )
 
@@ -64,7 +65,8 @@ func (view ProjectedRunViewMetadata) BindingDigest(current TaskView, ready TaskP
 	if definition.Validate() != nil {
 		return "", ErrTaskConflict
 	}
-	content, err := json.Marshal(definition)
+	// 与制品库 Put 的 JSON 结构脱敏和键序一致，不接受未入库的原始序列化摘要。
+	content, err := contract.EncodeRedactedJSON(definition)
 	if err != nil || int64(len(content)) != ref.Artifact.Bytes || fmt.Sprintf("sha256:%x", sha256.Sum256(content)) != ref.Artifact.SHA256 {
 		return "", ErrTaskConflict
 	}
