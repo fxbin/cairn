@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -592,6 +592,8 @@ Usage:
     No untracked/ignored inputs, links or filters. Projected mode checks that excluded files
     are currently absent and their committed entries unchanged from the specified parent.
     Reports current materialization only; does not prove historical HEAD or grant acceptance.
+  cairn task issue-observe --issue <n> [--json]
+    Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
     Reads public Cairn CI metadata only; never proves the checkout or authorizes a merge.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]

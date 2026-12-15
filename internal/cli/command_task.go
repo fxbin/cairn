@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
-// [OUTPUT]: 暴露任务定义、显式 Issue 来源、会话分配、自主推进、可选请求上限、验收报告和只读候选核对。
+// [OUTPUT]: 暴露任务定义、显式 Issue 来源、公开 Issue 观察、会话分配、自主推进、可选请求上限、验收报告和只读候选核对。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -22,7 +22,7 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, pr-snapshot-check, plan, planner-review, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, pr-ci-observe, pr-snapshot-check, plan, planner-review, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -34,6 +34,8 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskGet(ctx, arguments[1:])
 	case "delivery-check":
 		return command.taskDeliveryCheck(ctx, arguments[1:])
+	case "issue-observe":
+		return command.taskIssueObserve(ctx, arguments[1:])
 	case "pr-ci-observe":
 		return command.taskPRCIObserve(ctx, arguments[1:])
 	case "pr-snapshot-check":

@@ -75,3 +75,4 @@ tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 command_task_pr_snapshot.go: 从标准输入核对有界离线 PR 快照；只取严格本地交付证据，不访问或写入 GitHub。
+command_task_issue_observe.go: `task issue-observe --issue <n> [--json]` 仅匿名读取公开 fxbin/cairn Issue 的身份、时间和状态元数据。摘要不证明正文版本，不绑定任务或授予权限。
