@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -57,6 +58,15 @@ func (workspace Workspace) CheckProjectedGitBaseline(ctx context.Context, base s
 	entries, err := projectedGitTree(ctx, workspace.Root, tree)
 	if err != nil {
 		return empty, err
+	}
+	// 以树中的原路径检查，避免不区分大小写或规范化文件名的文件系统
+	// 经由别名把受保护文件交给后续的可见文件遍历。
+	for path := range entries {
+		if projectedProtected(path) {
+			if _, err := root.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				return empty, errDeliveryLayout
+			}
+		}
 	}
 	digest, err := protectedManifestDigest(entries)
 	if err != nil {
