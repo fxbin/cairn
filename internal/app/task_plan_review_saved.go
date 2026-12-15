@@ -1,4 +1,4 @@
-// [INPUT]: 已观察任务修订和已保存的精确计划修订。
+// [INPUT]: 已观察任务修订、可选 Issue 来源和已保存的精确计划修订。
 // [OUTPUT]: 原草案和当前只读准备状态，不代表允许或已经开始执行。
 // [POS]: App 复用计划完整性和执行前检查，不创建绑定、不启动 Provider。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -32,7 +32,18 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 	if view.Revision != taskRevision {
 		return SavedTaskPlanReview{}, ErrTaskConflict
 	}
-	plan, err := proposeTaskPlan(view, definitionRevision-1)
+	var limit uint64
+	if view.Definition.IssueSource != nil {
+		saved, err := service.ReadWorkflowDefinition(ctx, WorkflowScope(scope), taskPlanDefinitionID(id), definitionRevision)
+		if err != nil {
+			return SavedTaskPlanReview{}, err
+		}
+		if err := validateTaskPlanIssueSource(view.Task, saved); err != nil {
+			return SavedTaskPlanReview{}, err
+		}
+		limit = saved.MaxModelRequests
+	}
+	plan, err := proposeTaskPlanWithLimit(view, definitionRevision-1, limit)
 	if err != nil {
 		return SavedTaskPlanReview{}, err
 	}
