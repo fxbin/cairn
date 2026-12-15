@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Task 合同与 SQLite 驱动。
-// [OUTPUT]: 提供只读快照、按 Run 定位任务、拒绝创建来源降级的版本更新与原子的分配写入。
+// [OUTPUT]: 提供只读快照、无边车冷查、按 Run 定位任务、拒绝创建来源降级的版本更新与原子的分配写入。
 // [POS]: 存储任务自身事实与跨库锚点。Run 事实由应用层读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -28,6 +28,61 @@ const schemaVersion = 1
 // Store 拥有任务数据库连接。
 type Store struct {
 	db *sql.DB
+}
+
+// ReadColdTask 仅供冷查，拒绝日志和可见的文件变化。禁用 SQLite 边车，
+// 不将预读时的回滚格式当作打开数据库时仍然处于同一模式的保证。
+func ReadColdTask(ctx context.Context, path string, id task.ID) (task.Task, []task.Assignment, error) {
+	var zero task.Task
+	before, err := coldTaskFile(path)
+	if err != nil {
+		return zero, nil, err
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(path, "mode=ro&immutable=1"))
+	if err != nil {
+		return zero, nil, err
+	}
+	db.SetMaxOpenConns(1)
+	store := Store{db: db}
+	if err := store.initialize(ctx, true); err != nil {
+		return zero, nil, errors.Join(err, store.Close())
+	}
+	current, assignments, err := store.Read(ctx, id)
+	if err = errors.Join(err, store.Close()); err != nil {
+		return zero, nil, err
+	}
+	after, err := coldTaskFile(path)
+	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() || !before.ModTime().Equal(after.ModTime()) {
+		return zero, nil, errors.New("task database changed")
+	}
+	return current, assignments, nil
+}
+
+// coldTaskFile 只接受标准回滚模式的私有任务库，不接入 WAL 库。
+func coldTaskFile(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !filepath.IsAbs(path) || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		return nil, errors.New("private task database required")
+	}
+
+	// SQLite 文件头第 18、19 字节是写、读格式；1 为回滚日志，2 为 WAL。
+	const rollbackFormat = 1
+	var header [20]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.ReadAt(header[:], 0)
+	if err = errors.Join(err, f.Close()); err != nil || header[18] != rollbackFormat || header[19] != rollbackFormat {
+		return nil, errors.New("rollback-mode task database required")
+	}
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		if _, err := os.Lstat(path + suffix); !os.IsNotExist(err) {
+			return nil, errors.New("cold task database required")
+		}
+	}
+
+	return info, nil
 }
 
 // Open 使用固定工作区路径打开任务库。只读调用不创建文件或迁移。

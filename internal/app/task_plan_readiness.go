@@ -50,6 +50,11 @@ func (service Service) CheckTaskPlanReadiness(ctx context.Context, scope TaskSco
 	if err != nil {
 		return TaskPlanReadiness{}, err
 	}
+	return compareSavedTaskPlan(ctx, scope, view, anchor, saved, reference)
+}
+
+// compareSavedTaskPlan 复用已读取的任务、最新定义和制品核验，不参与选择数据库读取模式。
+func compareSavedTaskPlan(ctx context.Context, scope TaskScope, view TaskView, anchor TaskPlanReviewAnchor, saved WorkflowDefinition, reference WorkflowDefinitionRef) (TaskPlanReadiness, error) {
 	if reference.Revision != anchor.DefinitionRevision {
 		return TaskPlanReadiness{}, fmt.Errorf("%w: saved plan revision changed since review", ErrTaskConflict)
 	}
@@ -78,5 +83,5 @@ func (service Service) CheckTaskPlanReadiness(ctx context.Context, scope TaskSco
 	if !bytes.Equal(savedBody, expectedBody) {
 		return TaskPlanReadiness{}, fmt.Errorf("%w: saved definition differs from reviewed plan", ErrTaskConflict)
 	}
-	return TaskPlanReadiness{Anchor: anchor, TaskID: id, Definition: reference, IssueSourceDigest: saved.IssueSourceDigest, MaxModelRequests: saved.MaxModelRequests, ProjectedBaseline: saved.ProjectedBaseline}, nil
+	return TaskPlanReadiness{Anchor: anchor, TaskID: view.ID, Definition: reference, IssueSourceDigest: saved.IssueSourceDigest, MaxModelRequests: saved.MaxModelRequests, ProjectedBaseline: saved.ProjectedBaseline}, nil
 }

@@ -7,6 +7,7 @@ App 显式选择可写或只读打开，并关闭连接。
 ## 成员
 
 AGENTS.md: 模块职责地图与成员入口。
+cold_definition.go: 仅观察已落盘的最新计划索引，不让 SQLite 新建边车。
 definition.go: 追加定义修订索引。记录正文摘要，校验预期修订。
 schedule_catalog.go: 只读快照分页，复用冻结登记的完整性校验。
 schedule_registration.go: 独立 SQLite 草案库；显式新建、幂等重读、不覆盖。

@@ -1,5 +1,5 @@
 // [INPUT]: 接收任务 ID、预期模板修订、可选单次请求上限、明确 Git 基线及审阅摘要。
-// [OUTPUT]: 输出离线计划或已保存的模板修订，不启动工作流。
+// [OUTPUT]: 输出离线计划、已保存的模板修订或无路径的投影审阅状态，不启动工作流。
 // [POS]: 将计划行为委托给 App，JSON 输出为 NDJSON。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -106,7 +106,8 @@ func (command Command) printReviewedTaskLimit(limit uint64) {
 // taskPlanReady 核对用户提供的精确审阅锚点；只读，不启动工作流。
 func (command Command) taskPlanReady(ctx context.Context, arguments []string) int {
 	const label = "task plan-ready"
-	flags := command.appFlags(label, "<task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...>")
+	flags := command.appFlags(label, "<task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [--projected-status]")
+	projectedStatus := flags.Bool("projected-status", false, "require a frozen projected plan and report local scope, identity and disabled execution only")
 	taskRevision := flags.Uint64("task-revision", 0, "observed task revision")
 	definitionRevision := flags.Uint64("definition-revision", 0, "saved definition revision")
 	digest := flags.String("plan-digest", "", "reviewed plan digest")
@@ -119,12 +120,26 @@ func (command Command) taskPlanReady(ctx context.Context, arguments []string) in
 	}
 	scope, err := command.taskScope(flags)
 	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		if *projectedStatus {
+			fmt.Fprintln(command.Stderr, "projected status: configuration unavailable")
+		} else {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+		}
 		return ExitUsage
 	}
-	view, err := command.Service.CheckTaskPlanReadiness(ctx, scope, app.TaskID(flags.Arg(0)), app.TaskPlanReviewAnchor{
+	id := app.TaskID(flags.Arg(0))
+	anchor := app.TaskPlanReviewAnchor{
 		TaskRevision: *taskRevision, DefinitionRevision: *definitionRevision, Digest: *digest,
-	})
+	}
+	if *projectedStatus {
+		view, err := command.Service.CheckProjectedTaskPlanReadiness(ctx, scope, id, anchor)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "projected status: could not verify the reviewed anchor, cold state, configuration and local baseline")
+			return exitFor(err)
+		}
+		return command.reportProjectedPlanStatus(view, flags.jsonOutput)
+	}
+	view, err := command.Service.CheckTaskPlanReadiness(ctx, scope, id, anchor)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -138,5 +153,62 @@ func (command Command) taskPlanReady(ctx context.Context, arguments []string) in
 	}
 	fmt.Fprintf(command.Stdout, "审阅锚点与已保存模板一致：%s · rev %d\n仅核对，没有绑定工作流或启动运行。\n",
 		view.Definition.ID, view.Definition.Revision)
+	return ExitOK
+}
+
+// projectedPlanStatus 只描述已核对的本地审阅身份；不把来源摘要当作远端背书或运行证据。
+type projectedPlanStatus struct {
+	TaskID               app.TaskID               `json:"task_id"`
+	Anchor               app.TaskPlanReviewAnchor `json:"anchor"`
+	DefinitionID         app.WorkflowDefinitionID `json:"definition_id"`
+	DefinitionDigest     string                   `json:"definition_digest"`
+	IssueSourceDigest    string                   `json:"issue_source_digest"`
+	MaxModelRequests     uint64                   `json:"max_model_requests,omitempty"`
+	Base                 string                   `json:"base"`
+	Tree                 string                   `json:"tree"`
+	Projection           string                   `json:"projection"`
+	Files                int                      `json:"files"`
+	Bytes                int64                    `json:"bytes"`
+	Omitted              int                      `json:"omitted_tracked_files"`
+	WorkspaceObservation string                   `json:"workspace_observation"`
+	ProtectedDigest      string                   `json:"protected_digest"`
+	ConfigFingerprint    string                   `json:"config_fingerprint"`
+	LocalReview          string                   `json:"local_review"`
+	RemoteIdentity       string                   `json:"remote_identity"`
+	RunView              string                   `json:"run_view"`
+	ExecutionEnabled     bool                     `json:"execution_enabled"`
+	ExecutionBlocker     string                   `json:"execution_blocker"`
+}
+
+// reportProjectedPlanStatus 只接收刚由 App 复核的快照。普通计划不能被解释为投影计划。
+func (command Command) reportProjectedPlanStatus(view app.TaskPlanReadiness, jsonOutput bool) int {
+	base := view.ProjectedBaseline
+	if base == nil {
+		fmt.Fprintln(command.Stderr, "projected status: a saved projected plan is required")
+		return ExitFailed
+	}
+	if jsonOutput {
+		return command.writeJSONOutput("task plan-ready", projectedPlanStatus{
+			TaskID: view.TaskID, Anchor: view.Anchor,
+			DefinitionID: view.Definition.ID, DefinitionDigest: view.Definition.Artifact.SHA256,
+			IssueSourceDigest: view.IssueSourceDigest, MaxModelRequests: view.MaxModelRequests,
+			Base: base.Base, Tree: base.Tree, Projection: base.Projection,
+			Files: base.Files, Bytes: base.Bytes, Omitted: base.Omitted,
+			WorkspaceObservation: base.Observation, ProtectedDigest: base.ProtectedDigest,
+			ConfigFingerprint: base.ConfigFingerprint,
+			LocalReview:       "anchor_config_scope_matched",
+			RemoteIdentity:    "not_verified",
+			RunView:           "not_checked",
+			ExecutionEnabled:  false,
+			ExecutionBlocker:  "projected_plans_review_only",
+		})
+	}
+	fmt.Fprintf(command.Stdout, "本地审阅锚点、配置与投影范围一致：任务 %s · rev %d，模板 %s · rev %d\n计划摘要：%s\n",
+		view.TaskID, view.Anchor.TaskRevision, view.Definition.ID, view.Definition.Revision, view.Anchor.Digest)
+	fmt.Fprintf(command.Stdout, "投影规则：%s · 可见 %d 个文件（%d 字节），省略 %d 个受保护的已跟踪文件\n基线：%s\n树：%s\n",
+		base.Projection, base.Files, base.Bytes, base.Omitted, base.Base, base.Tree)
+	fmt.Fprintf(command.Stdout, "Issue 来源摘要：%s（未核实远端身份）\n", view.IssueSourceDigest)
+	command.printReviewedTaskLimit(view.MaxModelRequests)
+	fmt.Fprintln(command.Stdout, "执行已禁用：投影计划仅供审阅。本次未创建或核验运行副本，未启动工作流。")
 	return ExitOK
 }

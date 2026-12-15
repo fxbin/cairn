@@ -43,6 +43,8 @@ type IssueMetadataObservation struct {
 	MetadataSHA256 string `json:"metadata_sha256,omitempty"`
 }
 
+var errIssueMetadataChanged = errors.New("GitHub issue metadata changed; retry explicitly")
+
 // ObserveCairnIssue 只允许固定仓库的正整数编号，不继承代理、凭据、重定向或 Cookie。
 func ObserveCairnIssue(ctx context.Context, number uint64) (IssueMetadataObservation, error) {
 	var zero IssueMetadataObservation
@@ -73,7 +75,7 @@ func ObserveCairnIssue(ctx context.Context, number uint64) (IssueMetadataObserva
 			return zero, err
 		}
 		if observed.Number != 0 && current != observed {
-			return zero, errors.New("GitHub issue metadata changed; retry explicitly")
+			return zero, errIssueMetadataChanged
 		}
 		observed = current
 	}
