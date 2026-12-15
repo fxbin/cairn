@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖工作流步骤种类、验收合同与制品引用。
- * [OUTPUT]: 提供定义草案、不可变修订、节点和制品锚点。
+ * [OUTPUT]: 提供定义草案、不可变修订、节点、任务来源摘要和制品锚点。
  * [POS]: 能力层冻结线性依赖、验证节点、返工与可选请求上限。应用层核对执行权限。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -55,14 +55,15 @@ type DefinitionDraft struct {
 
 // Definition 是不可变模板修订。工作区哈希与版本随正文进入内容摘要。
 type Definition struct {
-	SchemaVersion    int                          `json:"schema_version"`
-	WorkspaceHash    string                       `json:"workspace_hash"`
-	ID               DefinitionID                 `json:"id"`
-	Revision         uint64                       `json:"revision"`
-	MaxModelRequests uint64                       `json:"max_model_requests,omitempty"`
-	Name             string                       `json:"name"`
-	Nodes            []Node                       `json:"nodes"`
-	Verification     *contract.AcceptanceContract `json:"verification,omitempty"`
+	SchemaVersion     int                          `json:"schema_version"`
+	WorkspaceHash     string                       `json:"workspace_hash"`
+	ID                DefinitionID                 `json:"id"`
+	Revision          uint64                       `json:"revision"`
+	IssueSourceDigest string                       `json:"issue_source_digest,omitempty"`
+	MaxModelRequests  uint64                       `json:"max_model_requests,omitempty"`
+	Name              string                       `json:"name"`
+	Nodes             []Node                       `json:"nodes"`
+	Verification      *contract.AcceptanceContract `json:"verification,omitempty"`
 }
 
 // DefinitionRef 锚定工作流运行采用的模板修订及其正文制品。
@@ -139,6 +140,9 @@ func (definition Definition) Validate() error {
 	if !validDefinitionDigest(definition.WorkspaceHash) || !definition.ID.Valid() ||
 		definition.Revision == 0 || definition.Revision > math.MaxInt64 {
 		return errors.New("invalid workflow definition identity")
+	}
+	if definition.IssueSourceDigest != "" && !validDefinitionDigest(definition.IssueSourceDigest) {
+		return errors.New("invalid reviewed issue source digest")
 	}
 	if strings.TrimSpace(definition.Name) == "" || !validDefinitionText(definition.Name, maxNameBytes) {
 		return errors.New("invalid workflow name")

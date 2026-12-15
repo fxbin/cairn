@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
-// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、公开 Issue 观察、离线检出观测和只读候选核对。
+// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察、离线检出观测和只读候选核对。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -89,9 +89,11 @@ func modelRequestLimit(flags *appCommandFlags, name, help string) *uint64 {
 	return &limit
 }
 
-// taskCreate 保存用户提供的目标、验收条件和可选的结构化检查绑定。
+// taskCreate 保存用户提供的目标、验收条件和可选的结构化检查绑定。显式 Issue 来源仅供创建，不自动启动。
 func (command Command) taskCreate(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("task create", "<goal> --accept <condition> [--accept <condition> ...] [--check <ids> ... | --coding] [--criterion-id <id> ...] [--autonomous [--rework-attempts <n>] [--max-model-requests <n>]]")
+	flags := command.appFlags("task create", "<goal> --accept <condition> [--accept <condition> ...] [--check <ids> ... | --coding] [--criterion-id <id> ...] [--autonomous [--rework-attempts <n>] [--max-model-requests <n>] | --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <number> --issue-id <id> --issue-revision <sha256:...>]")
+	var origin taskCreateSourceFlags
+	origin.register(flags)
 	maxRequests := taskRequestLimit(flags)
 	autonomous := flags.Bool("autonomous", false, "create and start a persistent verification workflow")
 	attempts := flags.Int("rework-attempts", 0, "explicit maximum automatic rework attempts")
@@ -107,6 +109,15 @@ func (command Command) taskCreate(ctx context.Context, arguments []string) int {
 	}
 	if len(acceptance) == 0 {
 		flags.Usage()
+		return ExitUsage
+	}
+	source, err := origin.source()
+	if err != nil {
+		fmt.Fprintln(command.Stderr, err)
+		return ExitUsage
+	}
+	if source != nil && *autonomous {
+		fmt.Fprintln(command.Stderr, "issue source cannot be combined with --autonomous")
 		return ExitUsage
 	}
 	selectedChecks := []string(checks)
@@ -144,7 +155,7 @@ func (command Command) taskCreate(ctx context.Context, arguments []string) int {
 		fmt.Fprintln(command.Stderr, "--max-model-requests is incompatible with asynchronous delegation")
 		return ExitUsage
 	}
-	definition := app.TaskDefinition{Goal: flags.Arg(0), Acceptance: acceptance}
+	definition := app.TaskDefinition{Goal: flags.Arg(0), Acceptance: acceptance, IssueSource: source}
 	if len(criteria) != 0 {
 		definition.Criteria = criteria
 	}

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 限额单次计划核对已审摘要，限额周期核对原领取。工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -378,13 +378,16 @@ func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefin
 		if err := validateReviewedTaskExecutionDefinition(current, *definition); err != nil {
 			return fmt.Errorf("%w: reviewed plan definition mismatch: %v", ErrStateCorrupt, err)
 		}
-		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) {
+		if binding := current.WorkflowBinding; current.Definition.IssueSource != nil || strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) {
 			plan, err := reviewedTaskPlan(current, binding.AuthorizedRevision, *definition)
 			if err != nil || plan.Digest != binding.ReviewedPlanDigest {
-				return fmt.Errorf("%w: limited task review digest mismatch", ErrStateCorrupt)
+				return fmt.Errorf("%w: task review digest mismatch", ErrStateCorrupt)
 			}
 		}
 		return nil
+	}
+	if definition.IssueSourceDigest != "" {
+		return fmt.Errorf("%w: unreviewed task workflow has reviewed issue source", ErrStateCorrupt)
 	}
 	acceptance, found, err := current.Definition.Contract()
 	if err != nil {
@@ -437,7 +440,8 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 		if err := validateTaskWorkflowBinding(current); err != nil {
 			return nil, err
 		}
-		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) {
+		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) ||
+			binding.ReviewedPlanDigest != "" && current.Definition.IssueSource != nil {
 			definition, err := readWorkflowDefinitionArtifact(stateDir, hash, taskWorkflowDefinitionRef(*binding))
 			if err != nil {
 				return nil, err
