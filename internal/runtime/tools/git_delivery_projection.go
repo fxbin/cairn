@@ -164,8 +164,9 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 // projectedCheckout 在读取可见文件前拒绝物化的受保护路径，并核对完整索引和两棵树的排除范围。
 func (workspace Workspace) projectedCheckout(ctx context.Context, root *os.Root, before, after map[string]projectedTreeEntry, verified *deliveryInventory) (LocalGitDelivery, error) {
 	var empty LocalGitDelivery
-	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 24 << 20, index: map[string]string{}, objects: map[string]deliveryObject{}, allowed: after}
+	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 24 << 20, index: map[string]string{}, objects: map[string]deliveryObject{}}
 	if verified != nil {
+		inv.allowed = after
 		inv.modes = make(map[string]os.FileMode)
 	}
 	if _, err := inv.directory(ctx, "."); err != nil {

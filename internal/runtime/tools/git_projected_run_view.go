@@ -73,7 +73,12 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	parent, err := openProjectedViewParent(workspace.Root, privateParent)
+	canonical, source, err := projectedViewSource(workspace.Root)
+	if err != nil {
+		return nil, err
+	}
+	workspace.Root = canonical
+	parent, err := openProjectedViewParent(canonical, privateParent, source)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +89,8 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 		}
 	}()
 
-	var files deliveryInventory
-	baseline, err := workspace.checkProjectedGitBaseline(ctx, expected.Base, &files)
+	capture := projectedBaselineCapture{source: source}
+	baseline, err := workspace.checkProjectedGitBaseline(ctx, expected.Base, &capture)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +104,14 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 	if err := parent.Mkdir(name, 0700); err != nil {
 		return nil, errProjectedViewWrite
 	}
-	var viewInfo os.FileInfo
+	viewInfo, statErr := parent.Lstat(name)
+	if statErr != nil || !viewInfo.IsDir() {
+		return nil, errors.Join(errProjectedViewWrite, errProjectedViewCleanup)
+	}
 	defer func() {
 		if !keepParent {
 			current, statErr := parent.Lstat(name)
-			if statErr != nil || viewInfo != nil && !os.SameFile(viewInfo, current) || parent.RemoveAll(name) != nil {
+			if statErr != nil || !os.SameFile(viewInfo, current) || parent.RemoveAll(name) != nil {
 				err = errors.Join(err, errProjectedViewCleanup)
 			}
 		}
@@ -114,11 +122,11 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 		return nil, errProjectedViewWrite
 	}
 	defer root.Close()
-	viewInfo, err = root.Stat(".")
-	if err != nil || viewInfo.Mode().Perm() != 0700 {
+	info, err := root.Stat(".")
+	if err != nil || !os.SameFile(viewInfo, info) || info.Mode().Perm() != 0700 {
 		return nil, errProjectedViewWrite
 	}
-	if err := writeProjectedView(ctx, root, files); err != nil {
+	if err := writeProjectedView(ctx, root, capture.inventory); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(parent.Name(), name)
@@ -139,13 +147,36 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if current, err := os.Lstat(workspace.Root); err != nil || !os.SameFile(source, current) {
+		return nil, errDeliveryLayout
+	}
 	keepParent = true
 	return &ProjectedRunView{path: path, parent: parent, name: name, info: viewInfo}, nil
 }
 
+// projectedViewSource 重新规范化传入的源，并保留供打开时复核的目录身份。
+func projectedViewSource(path string) (string, os.FileInfo, error) {
+	if !filepath.IsAbs(path) {
+		return "", nil, errDeliveryLayout
+	}
+	raw, err := os.Lstat(path)
+	if err != nil || !raw.IsDir() {
+		return "", nil, errDeliveryLayout
+	}
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", nil, errDeliveryLayout
+	}
+	actual, err := os.Lstat(canonical)
+	if err != nil || !os.SameFile(raw, actual) {
+		return "", nil, errDeliveryLayout
+	}
+	return canonical, actual, nil
+}
+
 // openProjectedViewParent 校验目录身份、Unix 权限和与源目录双向不相交。
-func openProjectedViewParent(workspaceRoot, parentPath string) (*os.Root, error) {
-	if !filepath.IsAbs(parentPath) || !filepath.IsAbs(workspaceRoot) {
+func openProjectedViewParent(workspaceRoot, parentPath string, source os.FileInfo) (*os.Root, error) {
+	if !filepath.IsAbs(parentPath) {
 		return nil, errProjectedViewParent
 	}
 	raw, err := os.Lstat(parentPath)
@@ -165,8 +196,7 @@ func openProjectedViewParent(workspaceRoot, parentPath string) (*os.Root, error)
 		return nil, errProjectedViewParent
 	}
 	actual, err := parent.Stat(".")
-	source, sourceErr := os.Stat(workspaceRoot)
-	if err != nil || sourceErr != nil || !source.IsDir() || !os.SameFile(raw, actual) ||
+	if err != nil || !os.SameFile(raw, actual) ||
 		!projectedViewDisjoint(canonical, source) || !projectedViewDisjoint(workspaceRoot, actual) {
 		_ = parent.Close()
 		return nil, errProjectedViewParent
@@ -201,7 +231,7 @@ func writeProjectedView(ctx context.Context, root *os.Root, inv deliveryInventor
 			return err
 		}
 		entry, ok := inv.allowed[name]
-		if !ok || !filepath.IsLocal(name) || filepath.Clean(name) != name || projectedProtected(name) || inv.workspace.Ignore(name) {
+		if !ok || !filepath.IsLocal(name) || filepath.Clean(name) != name || inv.workspace.excludedFromProjectedView(name) || inv.workspace.Ignore(name) {
 			return errProjectedViewWrite
 		}
 		mode := inv.modes[name]

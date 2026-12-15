@@ -34,8 +34,14 @@ func (workspace Workspace) CheckProjectedGitBaseline(ctx context.Context, base s
 	return workspace.checkProjectedGitBaseline(ctx, base, nil)
 }
 
-// checkProjectedGitBaseline 可带回同一轮核对的可见库存；调用方只在完整基线匹配后使用。
-func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base string, verified *deliveryInventory) (ProjectedGitBaseline, error) {
+// projectedBaselineCapture 把私有材料化所用的源身份与同一轮已验文件绑定。
+type projectedBaselineCapture struct {
+	source    os.FileInfo
+	inventory deliveryInventory
+}
+
+// checkProjectedGitBaseline 默认沿用 v1；私有物化另收紧路径，核对后才带回可见库存。
+func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base string, capture *projectedBaselineCapture) (ProjectedGitBaseline, error) {
 	var empty ProjectedGitBaseline
 	if !deliveryOID.MatchString(base) || strings.Trim(base, "0") == "" {
 		return empty, errDeliveryMismatch
@@ -45,6 +51,12 @@ func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base s
 		return empty, errDeliveryLayout
 	}
 	defer root.Close()
+	if capture != nil {
+		actual, err := root.Stat(".")
+		if err != nil || !os.SameFile(capture.source, actual) {
+			return empty, errDeliveryLayout
+		}
+	}
 	if err := deliveryMetadata(root, base); err != nil {
 		return empty, err
 	}
@@ -67,7 +79,11 @@ func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base s
 	// 以树中的原路径检查，避免不区分大小写或规范化文件名的文件系统
 	// 经由别名把受保护文件交给后续的可见文件遍历。
 	for path := range entries {
-		if projectedProtected(path) {
+		protected := projectedProtected(path)
+		if capture != nil && !protected && workspace.excludedFromProjectedView(path) {
+			return empty, errDeliveryLayout
+		}
+		if protected {
 			if _, err := root.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 				return empty, errDeliveryLayout
 			}
@@ -76,6 +92,10 @@ func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base s
 	digest, err := protectedManifestDigest(entries)
 	if err != nil {
 		return empty, err
+	}
+	var verified *deliveryInventory
+	if capture != nil {
+		verified = &capture.inventory
 	}
 	check, err := workspace.projectedCheckout(ctx, root, entries, entries, verified)
 	if err != nil {
@@ -113,4 +133,27 @@ func protectedManifestDigest(entries map[string]projectedTreeEntry) (string, err
 		h.Write([]byte(path + "\x00" + entry.mode + "\x00" + entry.oid + "\x00"))
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// excludedFromProjectedView 仅供材料化使用；拒绝敏感名和内部忽略名的大小写别名，
+// 但不把普通的 dotfile 一概当作敏感内容。
+func (workspace Workspace) excludedFromProjectedView(path string) bool {
+	if projectedProtected(strings.ToLower(path)) {
+		return true
+	}
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		for _, sensitive := range []string{".ssh", ".aws", ".gnupg", ".git"} {
+			if strings.EqualFold(part, sensitive) {
+				return true
+			}
+		}
+		current := strings.Join(parts[:i+1], "/")
+		for ignored := range workspace.ignored {
+			if strings.EqualFold(current, ignored) {
+				return true
+			}
+		}
+	}
+	return false
 }
