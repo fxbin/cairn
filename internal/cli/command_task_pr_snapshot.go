@@ -15,8 +15,10 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/canonicaljson"
 )
 
 type pullSnapshotInput struct {
@@ -27,8 +29,39 @@ type pullSnapshotInput struct {
 
 // taskPRSnapshotCheck 只从 Cairn 现查严格交付证据，外部输入不能提供任务回执。
 func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) int {
+	return command.taskPRSnapshotCheckWithEvidence(ctx, args, os.Stdin, command.Service.GetTask, command.Service.CheckTaskDelivery)
+}
+
+func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args []string, stdin io.Reader,
+	getTask func(context.Context, app.TaskScope, app.TaskID) (app.TaskView, error),
+	checkDelivery func(context.Context, app.TaskScope, app.TaskID, string, uint64) (app.TaskDeliveryCheck, error),
+) int {
 	const label = "task pr-snapshot-check"
-	flags := command.appFlags(label, "<task-id> --head <full-sha1> --expect-seq <n>")
+	flags := command.appFlags(label, "<task-id> --head <full-sha1> --expect-seq <n> [independent frozen-Issue/PR/CI anchor flags]")
+	var sourceFlags taskCreateSourceFlags
+	sourceFlags.register(flags)
+	var expected app.PRAuditAnchor
+	positive := func(name string, dst *uint64) {
+		flags.Func(name, "independently verified positive decimal identifier", func(value string) error {
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil || n == 0 || *dst != 0 || strconv.FormatUint(n, 10) != value {
+				return errors.New("one positive decimal identifier is required")
+			}
+			*dst = n
+			return nil
+		})
+	}
+	positive("expect-pull", &expected.Pull)
+	positive("expect-workflow", &expected.WorkflowID)
+	positive("expect-run", &expected.Run)
+	positive("expect-attempt", &expected.Attempt)
+	flags.Func("expect-integration", "independently verified integration SHA-1", func(value string) error {
+		if expected.ExpectedIntegration != "" || !validDeliveryOID(value) {
+			return errors.New("one exact lowercase integration SHA-1 is required")
+		}
+		expected.ExpectedIntegration = value
+		return nil
+	})
 	var head string
 	var seq uint64
 	flags.Func("head", "exact local commit", func(value string) error {
@@ -53,7 +86,18 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 		fmt.Fprintln(command.Stderr, label+" requires --head and --expect-seq")
 		return ExitUsage
 	}
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, 64<<10+1))
+	observed, err := sourceFlags.source()
+	explicitAnchor := expected.Pull != 0 || expected.WorkflowID != 0 || expected.Run != 0 || expected.Attempt != 0 || expected.ExpectedIntegration != ""
+	if err != nil || (observed != nil || explicitAnchor) && (observed == nil || expected.Pull == 0 ||
+		expected.WorkflowID == 0 || expected.Run == 0 || expected.Attempt == 0 || expected.ExpectedIntegration == "") {
+		fmt.Fprintln(command.Stderr, label+" strict mode requires all five Issue source flags and --expect-pull, --expect-workflow, --expect-run, --expect-attempt, --expect-integration")
+		return ExitUsage
+	}
+	if observed != nil && !uniqueSnapshotFlags(args, flags) {
+		fmt.Fprintln(command.Stderr, label+" strict mode forbids repeated flags")
+		return ExitUsage
+	}
+	data, err := io.ReadAll(io.LimitReader(stdin, 64<<10+1))
 	if err != nil || len(data) > 64<<10 {
 		fmt.Fprintln(command.Stderr, "invalid or oversized PR snapshot")
 		return ExitUsage
@@ -65,18 +109,49 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 		fmt.Fprintln(command.Stderr, "invalid or mismatched PR snapshot")
 		return ExitUsage
 	}
+	if observed != nil {
+		// Require exact field names without rejecting whitespace or object-key order.
+		wire, wireErr := canonicaljson.Marshal(json.RawMessage(data))
+		typed, typedErr := canonicaljson.Marshal(input)
+		if wireErr != nil || typedErr != nil || !bytes.Equal(wire, typed) {
+			fmt.Fprintln(command.Stderr, "noncanonical or ambiguous PR snapshot fields")
+			return ExitUsage
+		}
+		if input.Anchor.Pull != expected.Pull || input.Anchor.WorkflowID != expected.WorkflowID ||
+			input.Anchor.Run != expected.Run || input.Anchor.Attempt != expected.Attempt ||
+			input.Anchor.ExpectedIntegration != expected.ExpectedIntegration {
+			fmt.Fprintln(command.Stderr, "PR snapshot differs from independent operator anchors")
+			return ExitUsage
+		}
+	}
 	scope, err := command.taskScope(flags)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	local, err := command.Service.CheckTaskDelivery(ctx, scope, app.TaskID(flags.Arg(0)), head, seq)
+	id := app.TaskID(flags.Arg(0))
+	local, err := checkDelivery(ctx, scope, id, head, seq)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}
 	// CheckTaskDelivery 已前后采样比较。离线输入在取证开始前已完整冻结于内存。
-	report, err := app.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
+	var report app.PRAuditReport
+	if observed == nil {
+		report, err = app.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
+	} else {
+		view, readErr := getTask(ctx, scope, id)
+		if readErr != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", readErr)
+			return exitFor(readErr)
+		}
+		frozen := view.Definition.IssueSource
+		if frozen == nil || !sameSnapshotHumanGate(view, local) {
+			fmt.Fprintln(command.Stderr, label+" failed: frozen Issue source or current human gate does not match delivery evidence")
+			return ExitFailed
+		}
+		report, err = app.ReviewFrozenIssuePullEvidence(*frozen, *observed, input.Anchor, local, local, input.Pull, input.Run)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
@@ -86,6 +161,49 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 	}
 	fmt.Fprintln(command.Stdout, report.Status, "(offline inputs, no GitHub authority)")
 	return ExitOK
+}
+
+// sameSnapshotHumanGate checks the later read: a workflow can append without
+// changing the Task revision observed by the delivery check.
+func sameSnapshotHumanGate(view app.TaskView, local app.TaskDeliveryCheck) bool {
+	binding, workflow := view.WorkflowBinding, view.Workflow
+	if view.ID != local.TaskID || view.Revision != local.TaskRevision || view.WorkspaceHash != local.WorkspaceHash ||
+		view.State != "active" || view.Completion != nil || len(view.Assignments) != 0 ||
+		binding == nil || !binding.Attached || binding.WorkflowID != local.WorkflowID || binding.ReviewedPlanDigest != local.ReviewedPlanDigest ||
+		binding.ReworkAttempts != 0 || workflow == nil || workflow.WorkflowID != local.WorkflowID ||
+		workflow.TaskID != string(local.TaskID) || workflow.WorkspaceHash != local.WorkspaceHash ||
+		workflow.Sequence != local.Sequence || local.Phase != "waiting_human" || workflow.Phase != local.Phase ||
+		workflow.Finished || workflow.Paused || workflow.PendingApproval != nil || workflow.PendingReconcile != nil ||
+		len(workflow.RequiresReconcile) != 0 || workflow.ResumeIndex != 3 || len(workflow.Steps) != 4 {
+		return false
+	}
+	gate := workflow.Steps[3]
+	return gate.ID == "accept" && gate.State == "pending" && len(gate.Attempts) == 0
+}
+
+// uniqueSnapshotFlags is only used after normal argument parsing succeeds.
+func uniqueSnapshotFlags(args []string, flags *appCommandFlags) bool {
+	seen := make(map[string]bool)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, _, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		option := flags.Lookup(name)
+		if option == nil || seen[name] {
+			return false
+		}
+		seen[name] = true
+		boolean, ok := option.Value.(interface{ IsBoolFlag() bool })
+		if !inline && (!ok || !boolean.IsBoolFlag()) {
+			i++
+		}
+	}
+	return true
 }
 
 // taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
