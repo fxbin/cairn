@@ -7,6 +7,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 ## 成员
 
 AGENTS.md: 模块职责地图与文件成员入口。
+task_pr_evidence.go: 将离线 PR/CI 快照与严格任务回执核对，只返回人工复核提示。
 workflow_evidence.go: 复用冷查入口，将版本化实例、数据回执和模型尝试投影为统一只读节点证据。
 workflow_isolated_rehearsal.go: 离线排练绑定单次审批、合成工作树与冻结定义；可显式保留核验一致的独立合成提交。
 workflow_isolated_candidate.go: 在人工门前原子保存合成候选锚点；冷查复核首轮提交、冻结批准与实际验收证据，不补写或授权。
