@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,6 +24,35 @@ import (
 const projectedReadMaxBytes int64 = 64 << 10
 
 var errProjectedRead = errors.New("projected approved file read unavailable")
+
+// ProjectedApprovedFile 是调用者从独立公开来源预先冻结的单文件身份，不包含授权声明。
+type ProjectedApprovedFile struct {
+	Base   string
+	Path   string
+	SHA256 [sha256.Size]byte
+	Mode   os.FileMode
+	Bytes  int64
+}
+
+// MaterializeProjectedRunViewForApprovedFile 只给独占的物化视图安装一次性读取绑定。
+func (workspace Workspace) MaterializeProjectedRunViewForApprovedFile(ctx context.Context, privateParent string, expected ProjectedGitBaseline, approved ProjectedApprovedFile) (*ProjectedRunView, error) {
+	if approved.Base == "" || approved.Base != expected.Base || approved.SHA256 == ([sha256.Size]byte{}) ||
+		approved.Bytes <= 0 || approved.Bytes > projectedReadMaxBytes || !approved.Mode.IsRegular() ||
+		!filepath.IsLocal(approved.Path) || filepath.Clean(approved.Path) != approved.Path {
+		return nil, errProjectedRead
+	}
+	pin := projectedReadIdentity{path: approved.Path, digest: approved.SHA256, mode: approved.Mode, size: approved.Bytes}
+	return workspace.materializeProjectedRunView(ctx, privateParent, expected, &pin)
+}
+
+// ObserveApprovedFile 消费当前绑定，只返回实际观察的摘要与字节数。
+func (view *ProjectedRunView) ObserveApprovedFile(ctx context.Context) (digest string, size int64, err error) {
+	observation, err := view.readApprovedFile(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	return fmt.Sprintf("sha256:%x", observation.digest), observation.size, nil
+}
 
 // projectedReadIdentity 由上层预先独立选定；材料化不从当前文件反向补全身份。
 type projectedReadIdentity struct {

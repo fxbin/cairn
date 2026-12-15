@@ -235,7 +235,7 @@ task_issue_github.go: 匿名复读 Cairn 公开 Issue 身份与状态摘要，�
 task_pr_checkout.go: 有界核对同次四门检出制品的声明，不认证来源、不授予权限。
 task_pr_checkout_v2.go: 仅离线核对 v2 检查编号、工作流提交与独立观测的上传步骤，不回退或签发权限。
 task_projected_run_view.go: 纯核对初始投影视图元数据、审阅计划和独立代次，不接入执行。
-task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。
+task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。 仅显式批准的身份可额外核对单个可见文件，结果不包含路径或正文。
 task_projected_receipts.go: 核对投影阶段的独立前后观测及冻结锚，纯离线且不验证来源或授权。
 
 task_projected_event_ref.go: 仅离线核对绑定独立事件位置及视图的六份投影回执引用，不注册或写入事件。
