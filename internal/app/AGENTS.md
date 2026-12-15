@@ -132,13 +132,13 @@ subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不�
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
 task_issue_binding.go: 只读核对手动选定的 Issue 元数据和严格交付证据。候选摘要仅供独立留存、复查，不能证明创建时的关联或授予权限。
-task_delivery.go: 一次性已审任务及有独立领取证据的请求限额周期任务，以及经固定检查失败后有界返工的自主任务，在显式任务验收前按精确序号复核独立报告、冻结计划及本地提交。前后观察须一致；不签发历史证明，不代替人工验收。
+task_delivery.go: 一次性已审任务及有独立领取证据的请求限额周期任务，以及经固定检查失败后有界返工的自主任务，在显式任务验收前按精确序号复核独立报告、冻结计划及本地提交，按制品返回可选来源摘要。前后观察须一致；不签发历史证明，不代替人工验收。
 
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
 task_plan_first_start.go: 在工作区锁下确认精确的未消费准备绑定，首次开始不兼作继续、定时派发或重跑。
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
-task_plan.go: 离线预览和显式保存 Task 专属计划，单次可选请求上限纳入审阅摘要和模板修订。通用 Workflow 入口限制其列出、保存和启动。
+task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来源与单次请求上限纳入审阅摘要和冻结模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
 workflow_builder_named_source.go: 核验明确启用的候选预设和准入，并阻止重定向。
@@ -161,7 +161,7 @@ workflow_builder_data_receipt.go: 可选本地冷读回执，仅含实际节点�
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。
-task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
+task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配，返回已核验的可选 Issue 来源摘要。
 task_plan_execution_admission.go: 核验结构化验收和人工终审，单次限额只可绑定前台任务，不能作为调度配方。
 
 
@@ -170,7 +170,7 @@ task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。�
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
 task_handoff_test.go: 回归交接摘要进入新会话的手工分配与返工 Worker 的模型输入，默认关闭与调用方自带前驱时不注入。
 task_run.go: 在创建 Run 前持久化分配与验收制品。恢复复用历史制品或经锚点核验的旧分配。
-task_workflow.go: 先固定实例身份，再确认创建。单次限额按冻结定义重算原审阅摘要；显式验收绑定审查报告。
+task_workflow.go: 先固定实例身份，再确认创建。单次限额或绑定 Issue 的计划按冻结定义重算原审阅摘要；显式验收绑定审查报告。
 task_workflow_test.go: 回归冷恢复、重复授权、显式验收与有界返工。
 workflow_task_rework.go: 从已确认的程序检查失败推进冻结额度内的返工。
 workflow_program_finding.go: 核对冻结检查与实际退出制品。无法核验时保留待定。
@@ -196,7 +196,7 @@ workflow_schedule_authorization_preview.go: 只读复核并按确切时隙和截
 workflow_schedule_tail_opt_in.go: 首启前独立续跑的预览、确认、查询和撤销，不接执行。
 workflow_schedule_foreground_tail.go: 单次显式前台串接成功首步和两步续跑，不接后台服务。
 workflow_schedule_foreground_host.go: 审阅后在一个前台进程中串接有限独立调度，不授予新权限。
-workflow_schedule_recurring.go: 审阅并记录有限周期配方，可显式冻结顺序策略及每时隙的逻辑模型请求上限；不领取或执行。
+workflow_schedule_recurring.go: 审阅并记录有限周期配方，预览、确认与执行前一致拒绝绑定 Issue 的配方，可显式冻结顺序策略及每时隙的逻辑模型请求上限；不领取或执行。
 workflow_schedule_recurring_budget.go: 只派生精确四段限额子计划，首次持久化即绑定。按同工作区、确认与时隙校验领取、Task、定义、配置及请求上限；冷查不等于允许新派发。
 workflow_schedule_recurring_draft.go: 冻结草案与已审核固定配方的有界线性对照；确认、领取与启动核对来源，不执行草案文字。
 workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/计划。顺序模式在原工作区锁内核对前序归属和已验收终态；不启动执行。

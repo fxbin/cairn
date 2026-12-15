@@ -1,5 +1,5 @@
 // [INPUT]: 依赖跨会话任务合同、SQLite 存储与工作区排他锁。
-// [OUTPUT]: 提供任务创建、查询、进度、暂停、恢复、取消与显式验收。
+// [OUTPUT]: 提供可选显式 Issue 来源的任务创建、查询、进度、暂停、恢复、取消与显式验收。
 // [POS]: 应用门面核验关联运行或工作流报告。最小配置不打开任务库。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -44,7 +44,10 @@ type TaskScope struct {
 // TaskID 标识工作区内的持久任务。
 type TaskID = task.ID
 
-// TaskDefinition 指定冻结的目标和验收条件。
+// TaskIssueSource 是用户显式给出的创建来源，不从任务正文推断，也不触发联网。
+type TaskIssueSource = task.IssueSource
+
+// TaskDefinition 指定冻结的目标、验收条件和可选来源。
 type TaskDefinition = task.Definition
 
 // TaskProgress 表示用户确认的进度和剩余事项。

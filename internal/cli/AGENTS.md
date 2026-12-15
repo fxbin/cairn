@@ -14,6 +14,7 @@ command_memory_store.go: 记忆捕获、检索与派生检查。
 command_workflow_memory.go: 已人工验收的 Agent 工作流单节点记忆来源预览及显式捕获。
 command_resume_run.go: resume / run 子命令、参数规范化与显式新建可续跑会话。
 command_app_scope.go: 集中持久任务和工作流的作用域参数。
+command_task_issue_source.go: `task create` 可选整组 `--issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <编号> --issue-id <数据库 ID> --issue-revision <sha256:...>`，五项各一次，数字为无前导零的正十进制，摘要为非零 64 位小写十六进制。只登记操作者提供的来源，不取远程正文，不核实归属，不与 `--autonomous` 合用，不代替计划审阅和人工验收。省略整组保留旧任务格式。
 command_task_issue_binding.go: delivery-check 可选整组 --issue-repository、--issue、--issue-revision、--task-revision 和 --plan-digest，另可用 --expect-binding 比对既有候选摘要。不接收远程正文，不用于投影模式或授权。
 command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --expect-seq <workflow-sequence>` 对照本地单父候选与待人工验收的已审任务（含有独立领取证据的请求限额周期任务，以及固定检查失败后完成有界返工的自主任务）。只接受显式锚点，`--json` 返回当前观察和原证据摘要。`--projected-base` 仅用于受保护文件未物化的独立检出；不改变默认全仓校验。
 

@@ -1,4 +1,4 @@
-// [INPUT]: 读取任务修订、冻结验收条件、已确认进度和显式单次模型请求上限。
+// [INPUT]: 读取任务修订、可选 Issue 来源、冻结验收条件、已确认进度和显式单次模型请求上限。
 // [OUTPUT]: 生成只读计划，或显式保存经审阅的工作流定义。
 // [POS]: 复用工作流定义验证和存储。不创建绑定、实例或 Run。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -28,6 +28,7 @@ type TaskPlan struct {
 	TaskID                     TaskID             `json:"task_id"`
 	TaskRevision               uint64             `json:"task_revision"`
 	ExpectedDefinitionRevision uint64             `json:"expected_definition_revision"`
+	IssueSource                *TaskIssueSource   `json:"issue_source,omitempty"`
 	Acceptance                 []string           `json:"acceptance"`
 	Definition                 WorkflowDefinition `json:"definition"`
 	Digest                     string             `json:"digest"`
@@ -81,7 +82,7 @@ func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScop
 		return WorkflowDefinition{}, fmt.Errorf("%w: plan digest does not match the reviewed plan", ErrTaskConflict)
 	}
 	d := plan.Definition
-	if d.MaxModelRequests != 0 {
+	if d.MaxModelRequests != 0 || d.IssueSourceDigest != "" {
 		return persistWorkflowDefinition(ctx, WorkflowScope(scope), d)
 	}
 	return service.saveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{
@@ -150,6 +151,10 @@ func proposeTaskPlanWithLimit(view TaskView, expected, maxRequests uint64) (Task
 	if err != nil {
 		return TaskPlan{}, err
 	}
+	definition.IssueSourceDigest, err = taskPlanIssueDigest(view.Definition.IssueSource)
+	if err != nil {
+		return TaskPlan{}, err
+	}
 	if maxRequests != 0 {
 		definition.MaxModelRequests = maxRequests
 		if err := validateReviewedTaskExecutionDefinition(view.Task, definition); err != nil {
@@ -159,10 +164,38 @@ func proposeTaskPlanWithLimit(view TaskView, expected, maxRequests uint64) (Task
 	return reviewedTaskPlan(view.Task, view.Revision, definition)
 }
 
+// taskPlanIssueDigest 仅绑定任务创建时的结构化来源，不读取 Issue 正文或补查当前远端。
+func taskPlanIssueDigest(source *TaskIssueSource) (string, error) {
+	if source == nil {
+		return "", nil
+	}
+	if err := source.Validate(); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(source)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(append([]byte("cairn-task-plan-issue-v1\x00"), body...))), nil
+}
+
+// validateTaskPlanIssueSource 拒绝在旧定义上追认来源，也不允许丢弃已冻结的来源。
+func validateTaskPlanIssueSource(current task.Task, definition WorkflowDefinition) error {
+	digest, err := taskPlanIssueDigest(current.Definition.IssueSource)
+	if err != nil || digest != definition.IssueSourceDigest {
+		return fmt.Errorf("%w: reviewed task issue source mismatch", ErrTaskConflict)
+	}
+	return nil
+}
+
 // reviewedTaskPlan 使用冻结定义中的原始提示，不把后续的进度更新算进授权时的摘要。
 func reviewedTaskPlan(current task.Task, revision uint64, definition WorkflowDefinition) (TaskPlan, error) {
+	if err := validateTaskPlanIssueSource(current, definition); err != nil {
+		return TaskPlan{}, err
+	}
 	plan := TaskPlan{
-		TaskID: current.ID, TaskRevision: revision, ExpectedDefinitionRevision: definition.Revision - 1,
+		IssueSource: current.Definition.IssueSource.Clone(),
+		TaskID:      current.ID, TaskRevision: revision, ExpectedDefinitionRevision: definition.Revision - 1,
 		Acceptance: slices.Clone(current.Definition.Acceptance), Definition: definition,
 	}
 	body, err := json.Marshal(plan)
