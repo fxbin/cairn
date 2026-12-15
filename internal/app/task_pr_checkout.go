@@ -1,4 +1,4 @@
-// [INPUT]: 外部冻结的 PR 检出锚点和同次尝试的四份 GitHub 制品。
+// [INPUT]: 外部冻结的 PR 检出锚点和同次尝试的四份 GitHub 制品；共享两版的锚点、声明和归档检查。
 // [OUTPUT]: 仅返回未认证的检出元数据一致性观测或稳定错误码。
 // [POS]: 纯内存比对，不联网、不落地、不认证来源、不授予验收或合并权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -40,13 +40,59 @@ type PRCheckoutObservation struct {
 	ClaimedCommit      string
 }
 
-// InspectPRCheckoutArtifacts 只比对锚点中的检出字段；不检查任务、工作流来源、门禁结果或时效。
+// validPRCheckoutAnchor 只检查检出身份；工作流可信度、任务和审查留给其他独立检查。
+func validPRCheckoutAnchor(anchor PRAuditAnchor) bool {
+	return anchor.Repository == prAuditProject && anchor.BaseBranch == "main" && anchor.Policy == prAuditPolicy &&
+		anchor.Pull != 0 && anchor.Run != 0 && anchor.Attempt != 0 &&
+		validPRAuditObject(anchor.Base) && validPRAuditObject(anchor.Head) && validPRAuditObject(anchor.ExpectedIntegration) &&
+		anchor.Base != anchor.Head && anchor.Base != anchor.ExpectedIntegration && anchor.Head != anchor.ExpectedIntegration
+}
+
+// prCheckoutReceipt 按生产端 sort_keys=True 的字典序排列；仅 v2 含检查编号与工作流提交。
+type prCheckoutReceipt struct {
+	Attempt      uint64 `json:"attempt"`
+	CheckRunID   uint64 `json:"check_run_id,omitempty"`
+	Event        string `json:"event"`
+	Job          string `json:"job"`
+	Pull         uint64 `json:"pull"`
+	Repository   string `json:"repository"`
+	Run          uint64 `json:"run"`
+	Schema       string `json:"schema"`
+	TestedBase   string `json:"tested_base"`
+	TestedCommit string `json:"tested_commit"`
+	TestedHead   string `json:"tested_head"`
+	TestedRef    string `json:"tested_ref"`
+	Workflow     string `json:"workflow"`
+	WorkflowSHA  string `json:"workflow_sha,omitempty"`
+}
+
+// expectedPRCheckoutReceipt 从锚点生成共有字段，绝不从制品正文推导预期值。
+func expectedPRCheckoutReceipt(anchor PRAuditAnchor, job, schema string) prCheckoutReceipt {
+	return prCheckoutReceipt{
+		Schema: schema, Repository: prAuditProject, Workflow: prAuditWorkflow, Event: "pull_request",
+		Pull: anchor.Pull, Run: anchor.Run, Attempt: anchor.Attempt, Job: job,
+		TestedRef: fmt.Sprintf("refs/pull/%d/merge", anchor.Pull), TestedCommit: anchor.ExpectedIntegration,
+		TestedBase: anchor.Base, TestedHead: anchor.Head,
+	}
+}
+
+// checkPRCheckoutReceipt 逐字节比较紧凑 ASCII 声明，拒绝重复键、别名和额外字段。
+func checkPRCheckoutReceipt(artifact PRCheckoutArtifact, receipt prCheckoutReceipt) error {
+	body, ok := readPRCheckoutReceipt(artifact)
+	if !ok {
+		return errors.New("invalid_checkout_archive")
+	}
+	expected, err := json.Marshal(receipt)
+	if err != nil || !bytes.Equal(body, expected) {
+		return errors.New("checkout_receipt_mismatch")
+	}
+	return nil
+}
+
+// InspectPRCheckoutArtifacts 仅比对 v1 检出字段；不检查任务、工作流来源、门禁结果或时效。
 func InspectPRCheckoutArtifacts(anchor PRAuditAnchor, artifacts []PRCheckoutArtifact) (PRCheckoutObservation, error) {
 	var zero PRCheckoutObservation
-	if anchor.Repository != prAuditProject || anchor.BaseBranch != "main" || anchor.Policy != prAuditPolicy ||
-		anchor.Pull == 0 || anchor.Run == 0 || anchor.Attempt == 0 ||
-		!validPRAuditObject(anchor.Base) || !validPRAuditObject(anchor.Head) || !validPRAuditObject(anchor.ExpectedIntegration) ||
-		anchor.Base == anchor.Head || anchor.Base == anchor.ExpectedIntegration || anchor.Head == anchor.ExpectedIntegration {
+	if !validPRCheckoutAnchor(anchor) {
 		return zero, errors.New("invalid_checkout_anchor")
 	}
 	jobs := make(map[string]string, 4)
@@ -65,19 +111,8 @@ func InspectPRCheckoutArtifacts(anchor PRAuditAnchor, artifacts []PRCheckoutArti
 			return zero, errors.New("unexpected_checkout_artifact")
 		}
 		delete(jobs, artifact.Name)
-		body, ok := readPRCheckoutReceipt(artifact)
-		if !ok {
-			return zero, errors.New("invalid_checkout_archive")
-		}
-		// 与生产端 sort_keys=True 的紧凑 ASCII 格式逐字节比较，拒绝重复键、别名和额外字段。
-		expected, err := json.Marshal(map[string]any{
-			"schema": prCheckoutSchema, "repository": prAuditProject, "workflow": prAuditWorkflow,
-			"event": "pull_request", "pull": anchor.Pull, "run": anchor.Run, "attempt": anchor.Attempt, "job": job,
-			"tested_ref": fmt.Sprintf("refs/pull/%d/merge", anchor.Pull), "tested_commit": anchor.ExpectedIntegration,
-			"tested_base": anchor.Base, "tested_head": anchor.Head,
-		})
-		if err != nil || !bytes.Equal(body, expected) {
-			return zero, errors.New("checkout_receipt_mismatch")
+		if err := checkPRCheckoutReceipt(artifact, expectedPRCheckoutReceipt(anchor, job, prCheckoutSchema)); err != nil {
+			return zero, err
 		}
 	}
 	return PRCheckoutObservation{

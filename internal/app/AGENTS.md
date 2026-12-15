@@ -9,6 +9,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 AGENTS.md: 模块职责地图与文件成员入口。
 task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行与尝试，不授权合并。
 task_pr_evidence.go: 将离线 PR/CI 快照与严格任务回执核对，只返回人工复核提示。
+task_pr_recovery.go: 核对同轮任务、PR 和 CI 记录，丢弃不匹配回包，仅给出只读复核状态。
 workflow_evidence.go: 复用冷查入口，将版本化实例、数据回执和模型尝试投影为统一只读节点证据。
 workflow_isolated_rehearsal.go: 离线排练绑定单次审批、合成工作树与冻结定义；可显式保留核验一致的独立合成提交。
 workflow_isolated_candidate.go: 在人工门前原子保存合成候选锚点；冷查复核首轮提交、冻结批准与实际验收证据，不补写或授权。
@@ -231,3 +232,4 @@ workflow_verification_report_test.go: 回归缺失证据和独立发现不会产
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 task_issue_github.go: 匿名复读 Cairn 公开 Issue 身份与状态摘要，不证明正文、创建任务或授权。
 task_pr_checkout.go: 有界核对同次四门检出制品的声明，不认证来源、不授予权限。
+task_pr_checkout_v2.go: 仅离线核对 v2 检查编号、工作流提交与独立观测的上传步骤，不回退或签发权限。
