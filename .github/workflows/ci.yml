@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # 仅为本仓库指向 main 的 PR 记录检出时点；不读取PR 正文、代码、密钥或日志。
       # 浅克隆的 rev-list 会隐藏父提交，故直接核对提交对象头。不要执行候选分支的采集脚本。
       - &checkout_identity
@@ -172,7 +172,7 @@ jobs:
       run:
         working-directory: studio/frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - *checkout_identity
       - *upload_checkout_identity
       - *bind_checkout_identity
@@ -223,7 +223,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - *checkout_identity
       - *upload_checkout_identity
       - *bind_checkout_identity
@@ -266,7 +266,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -291,7 +291,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - *checkout_identity
       - *upload_checkout_identity
       - *bind_checkout_identity
