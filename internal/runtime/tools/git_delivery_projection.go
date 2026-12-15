@@ -3,6 +3,9 @@
 // [POS]: Local read-only evidence; does not authorize delivery or read excluded blobs.
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
+// 本文件以 Git 元数据核对未物化的受保护内容。
+// Author: fxbin
+
 package tools
 
 import (
@@ -137,6 +140,7 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 		return empty, err
 	}
 	omitted, visible := 0, 0
+	var omittedIDs []string
 	protected := func(path string) bool {
 		for {
 			if sensitivePath(path) {
@@ -167,6 +171,7 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 			}
 			if entry.mode != "40000" {
 				omitted++
+				omittedIDs = append(omittedIDs, entry.oid)
 			}
 			continue
 		}
@@ -180,6 +185,9 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 	}
 	if len(inv.index) != visible {
 		return empty, errDeliveryMismatch
+	}
+	if err := projectedCheckBlobHeaders(ctx, workspace.Root, omittedIDs); err != nil {
+		return empty, err
 	}
 	for path, entry := range after {
 		if protected(path) && entry.mode != "40000" {
@@ -205,4 +213,26 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 		}
 	}
 	return LocalGitDelivery{Head: head, Tree: tree, Parent: base, Observation: observationDigest(inv.entries), Files: visible, Bytes: inv.size, Projection: "protected-absent-v1", Omitted: omitted}, nil
+}
+
+// projectedCheckBlobHeaders 仅确认受保护对象可用且为 blob，不输出文件内容。
+func projectedCheckBlobHeaders(ctx context.Context, root string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	out, err := deliveryGitQuery(ctx, root, strings.Join(ids, "\n")+"\n", len(ids)*64, "--batch-check=%(objectname) %(objecttype)")
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		line, rest, ok := bytes.Cut(out, []byte{'\n'})
+		if !ok || string(line) != id+" blob" {
+			return errDeliveryMismatch
+		}
+		out = rest
+	}
+	if len(out) != 0 {
+		return errDeliveryLayout
+	}
+	return nil
 }
