@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付核对、隔离候选核验、审阅计划、投影状态与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -581,7 +581,9 @@ Usage:
   cairn task planner-review <task-id> <proposal.json> --task-revision <n> [scope flags] [--json]
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
   cairn task save-plan <task-id> --task-revision <n> --plan-digest <sha256:...> [--expected-revision <n>] [--max-model-requests <n>] [--projected-base <sha>] [scope flags] [--json]
-  cairn task plan-ready <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [scope flags] [--json]
+  cairn task plan-ready <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [--projected-status] [scope flags] [--json]
+    --projected-status: require a saved projected plan. Success means a local match only;
+    no remote identity verification, run view creation or execution. Projected plans are review-only.
   cairn task plan-admission <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> [scope flags] [--json]
   cairn task prepare-reviewed-plan <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> [scope flags] [--json]
   cairn task run-reviewed-plan <task-id> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --config-fingerprint <sha256:...> [scope flags] [--json]

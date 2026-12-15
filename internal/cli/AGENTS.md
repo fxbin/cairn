@@ -19,7 +19,7 @@ command_task_issue_binding.go: delivery-check 可选整组 --issue-repository、
 command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --expect-seq <workflow-sequence>` 对照本地单父候选与待人工验收的已审任务（含有独立领取证据的请求限额周期任务，以及固定检查失败后完成有界返工的自主任务）。只接受显式锚点，`--json` 返回当前观察和原证据摘要。`--projected-base` 仅用于受保护文件未物化的独立检出；不改变默认全仓校验。
 
 command_task.go: 持久任务分页、分配与自主推进。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
-command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。
+command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、独立候选冷核验、证据绑定的人审及终态收尾；不接收外部工作区。

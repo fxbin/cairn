@@ -139,7 +139,12 @@ func acquireWorkspaceLock(stateDir, workspaceHash string) (*lock.Lock, error) {
 	if stateDir == "" {
 		stateDir = DefaultStateDir()
 	}
-	return lock.Acquire(filepath.Join(stateDir, "workspaces", safeWorkspaceDir(workspaceHash), "run.lock"))
+	return lock.Acquire(workspaceLockPath(stateDir, workspaceHash))
+}
+
+// workspaceLockPath 统一常规运行和只读预览使用的排他锁路径。
+func workspaceLockPath(stateDir, workspaceHash string) string {
+	return filepath.Join(stateDir, "workspaces", safeWorkspaceDir(workspaceHash), "run.lock")
 }
 
 // DefaultStateDir 返回平台默认的 Cairn 状态目录；空 stateDir 参数的装配路径

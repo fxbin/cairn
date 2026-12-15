@@ -132,6 +132,7 @@ subagent_start_test.go: 回归 SubagentStart 校验先有委派事实再启动�
 subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不能扩大父权限。
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
+task_issue_plan.go: 在两次只读核对已保存计划之间匿名复读指定 Issue 的元数据，不执行或授权。
 task_issue_binding.go: 只读核对手动选定的 Issue 元数据和严格交付证据。候选摘要仅供独立留存、复查，不能证明创建时的关联或授予权限。
 task_delivery.go: 一次性已审任务及有独立领取证据的请求限额周期任务，以及经固定检查失败后有界返工的自主任务，在显式任务验收前按精确序号复核独立报告、冻结计划及本地提交，按制品返回可选来源摘要。前后观察须一致；不签发历史证明，不代替人工验收。
 
@@ -234,4 +235,5 @@ task_issue_github.go: 匿名复读 Cairn 公开 Issue 身份与状态摘要，�
 task_pr_checkout.go: 有界核对同次四门检出制品的声明，不认证来源、不授予权限。
 task_pr_checkout_v2.go: 仅离线核对 v2 检查编号、工作流提交与独立观测的上传步骤，不回退或签发权限。
 task_projected_run_view.go: 纯核对初始投影视图元数据、审阅计划和独立代次，不接入执行。
+task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。
 task_projected_receipts.go: 核对投影阶段的独立前后观测及冻结锚，纯离线且不验证来源或授权。
