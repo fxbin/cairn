@@ -161,7 +161,7 @@ workflow_builder_data_receipt.go: 可选本地冷读回执，仅含实际节点�
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。
-task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配。
+task_plan_readiness.go: 只读复核审阅锚点、当前任务修订和保存模板的完整匹配，返回已核验的可选 Issue 来源摘要。
 task_plan_execution_admission.go: 核验结构化验收和人工终审，单次限额只可绑定前台任务，不能作为调度配方。
 
 
@@ -196,7 +196,7 @@ workflow_schedule_authorization_preview.go: 只读复核并按确切时隙和截
 workflow_schedule_tail_opt_in.go: 首启前独立续跑的预览、确认、查询和撤销，不接执行。
 workflow_schedule_foreground_tail.go: 单次显式前台串接成功首步和两步续跑，不接后台服务。
 workflow_schedule_foreground_host.go: 审阅后在一个前台进程中串接有限独立调度，不授予新权限。
-workflow_schedule_recurring.go: 审阅并记录有限周期配方，可显式冻结顺序策略及每时隙的逻辑模型请求上限；不领取或执行。
+workflow_schedule_recurring.go: 审阅并记录有限周期配方，预览、确认与执行前一致拒绝绑定 Issue 的配方，可显式冻结顺序策略及每时隙的逻辑模型请求上限；不领取或执行。
 workflow_schedule_recurring_budget.go: 只派生精确四段限额子计划，首次持久化即绑定。按同工作区、确认与时隙校验领取、Task、定义、配置及请求上限；冷查不等于允许新派发。
 workflow_schedule_recurring_draft.go: 冻结草案与已审核固定配方的有界线性对照；确认、领取与启动核对来源，不执行草案文字。
 workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/计划。顺序模式在原工作区锁内核对前序归属和已验收终态；不启动执行。

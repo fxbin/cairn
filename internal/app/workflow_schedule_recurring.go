@@ -1,6 +1,6 @@
 // [INPUT]: 同工作区已审阅且未启动的任务配方、有限 UTC 周期、可选顺序策略、独立时隙限额及明确确认。
 // [OUTPUT]: 可审阅、可撤销的周期约定，不创建 Task、领取或 Run。
-// [POS]: 与一次性回执分离；同工作区锁内检查锚点后记录。
+// [POS]: 与一次性回执分离；不接受绑定 Issue 的计划。同工作区锁内检查锚点后记录。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -71,10 +71,7 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	if opt.MaxModelRequestsPerSlot != 0 && scope.Config.Tools.DelegateAsync {
 		return RecurringScheduleView{}, errors.New("per-slot model request limit does not support asynchronous delegation")
 	}
-	if err := service.checkRecurringDraft(ctx, scope, opt.Draft); err != nil {
-		return RecurringScheduleView{}, err
-	}
-	ready, err := service.CheckReviewedTaskExecution(ctx, scope, opt.TaskID, opt.Anchor)
+	ready, err := service.checkRecurringRecipe(ctx, scope, opt.TaskID, opt.Anchor, opt.Draft)
 	if err != nil {
 		return RecurringScheduleView{}, err
 	}
@@ -85,6 +82,21 @@ func (service Service) PreviewRecurringSchedule(ctx context.Context, scope TaskS
 	}
 	view, _, err := buildRecurringScheduleView(terms, time.Now())
 	return view, err
+}
+
+// checkRecurringRecipe 在预览、确认和执行前共用同一只读检查。独立子任务不能继承或抹去已审来源。
+func (service Service) checkRecurringRecipe(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor, draft RecurringDraftAnchor) (ReviewedTaskExecutionAdmission, error) {
+	if err := service.checkRecurringDraft(ctx, scope, draft); err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	ready, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
+	if err != nil {
+		return ReviewedTaskExecutionAdmission{}, err
+	}
+	if ready.IssueSourceDigest != "" {
+		return ReviewedTaskExecutionAdmission{}, fmt.Errorf("%w: a task plan bound to an issue cannot be a recurring recipe", ErrTaskTransition)
+	}
+	return ready, nil
 }
 
 // buildRecurringScheduleView 从冻结范围和观察时间重算独立版本摘要。

@@ -1,6 +1,6 @@
 // [INPUT]: 已确认系列的精确摘要、所属任务和当前工作区配置。
 // [OUTPUT]: 首启前只读核验、顺序与限额约定及两段模型的数据范围，不返回领取键。
-// [POS]: 核验不启动 Provider、Task、Run，不授予权限。
+// [POS]: 按预览时同一规则排除绑定 Issue 的配方。不启动 Provider、Task、Run，不授予权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -75,10 +75,7 @@ func (service Service) checkRecurringNoClaimsFrom(ctx context.Context, scope Tas
 
 // checkRecurringSource 重验原草案及任务配方。只读检查不绑定或启动任务。
 func (service Service) checkRecurringSource(ctx context.Context, scope TaskScope, terms RecurringScheduleTerms) (ReviewedTaskExecutionAdmission, error) {
-	if err := service.checkRecurringDraft(ctx, scope, terms.recurringDraftAnchor()); err != nil {
-		return ReviewedTaskExecutionAdmission{}, err
-	}
-	ready, err := service.CheckReviewedTaskExecution(ctx, scope, terms.TaskID, terms.Anchor)
+	ready, err := service.checkRecurringRecipe(ctx, scope, terms.TaskID, terms.Anchor, terms.recurringDraftAnchor())
 	if err != nil {
 		return ReviewedTaskExecutionAdmission{}, err
 	}
