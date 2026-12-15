@@ -1,5 +1,5 @@
 // [INPUT]: 依赖运行标识与共享脱敏合同。
-// [OUTPUT]: 提供任务生命周期、可选 Issue 创建来源、分配、工作流绑定与完成证据锚点。
+// [OUTPUT]: 提供任务生命周期、独立版本的可选 Issue 创建来源、分配、工作流绑定与完成证据锚点。
 // [POS]: 定义任务事实。应用层交叉核验 Run Journal 与工作流证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,10 +21,12 @@ import (
 )
 
 const (
-	// SchemaVersion 标识当前任务持久化合同。
+	// SchemaVersion 保留普通任务的原始持久化合同。
 	SchemaVersion = 1
-	maxTextBytes  = 8 << 10
-	maxItems      = 16
+	// issueSourceSchemaVersion 让不理解来源的旧客户端拒读，而非忽略后覆盖。
+	issueSourceSchemaVersion = 2
+	maxTextBytes             = 8 << 10
+	maxItems                 = 16
 )
 
 var (
@@ -63,6 +65,22 @@ type IssueSource struct {
 const cairnRepositoryID = 1339594836
 
 var issueRevisionDigest = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
+
+// taskSchemaVersion 只为显式带来源的任务选择新信封，不改变旧任务的序列化结果。
+func (source *IssueSource) taskSchemaVersion() int {
+	if source == nil {
+		return SchemaVersion
+	}
+	return issueSourceSchemaVersion
+}
+
+// ValidateSchema 严格检查任务版本及来源，拒绝新版本缺锚、旧版本夹带锚和未知版本。
+func (current Task) ValidateSchema() error {
+	if current.SchemaVersion != current.Definition.IssueSource.taskSchemaVersion() {
+		return errors.New("task schema version does not match issue source")
+	}
+	return current.Definition.IssueSource.Validate()
+}
 
 // Validate 保留无来源的旧任务；有来源时只接受指定仓库、确切身份和规范的非零摘要。
 func (source *IssueSource) Validate() error {
@@ -162,7 +180,7 @@ func New(workspaceHash string, definition Definition, now time.Time) (Task, erro
 		return Task{}, err
 	}
 	return Task{
-		SchemaVersion: SchemaVersion, ID: ID(domain.NewID("task")), WorkspaceHash: workspaceHash,
+		SchemaVersion: source.taskSchemaVersion(), ID: ID(domain.NewID("task")), WorkspaceHash: workspaceHash,
 		Definition: Definition{Goal: goal, Acceptance: acceptance, Criteria: criteria, AcceptanceDigest: digest, IssueSource: source},
 		Revision:   1, State: Active,
 		Progress:  Progress{Remaining: append([]string(nil), acceptance...)},

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Task 合同与 SQLite 驱动。
-// [OUTPUT]: 提供只读快照、按 Run 定位任务、保留创建来源的版本更新与原子的分配写入。
+// [OUTPUT]: 提供只读快照、按 Run 定位任务、拒绝创建来源降级的版本更新与原子的分配写入。
 // [POS]: 存储任务自身事实与跨库锚点。Run 事实由应用层读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -116,24 +116,54 @@ func (store *Store) initialize(ctx context.Context, readOnly bool) error {
 	return tx.Commit()
 }
 
+// guardIssueSource 仅阻止旧写入方降级带来源的任务或丢失其来源。
+// 历史写入方只按版本更新，不一定先读；与首条带来源的记录在同一事务中建立保护。
+// JSON 以文本字节存入 BLOB，显式转成文本，避免被 SQLite 当作 JSONB。
+const guardIssueSource = `
+ CREATE TRIGGER IF NOT EXISTS tasks_guard_issue_source_v2
+ BEFORE UPDATE OF body ON tasks
+ WHEN json_extract(CAST(OLD.body AS TEXT), '$.schema_version') = 2 AND (
+  json_extract(CAST(NEW.body AS TEXT), '$.schema_version') IS NOT 2 OR
+  json_extract(CAST(NEW.body AS TEXT), '$.definition.issue_source') IS NOT
+  json_extract(CAST(OLD.body AS TEXT), '$.definition.issue_source')
+ )
+ BEGIN
+  SELECT RAISE(ABORT, 'task issue source is immutable');
+ END;`
+
 // Create 插入初始任务版本，禁止覆盖已有任务。
 func (store *Store) Create(ctx context.Context, current task.Task) error {
-	if source := current.Definition.IssueSource.Clone(); source != nil {
-		if err := source.Validate(); err != nil {
-			return err
-		}
+	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
+	if err := current.ValidateSchema(); err != nil {
+		return err
+	}
+	if current.Definition.IssueSource != nil {
 		// 有限额周期任务允许以已绑定的修订首次写入，但不能携带独立任务的来源。
 		if current.Revision != 1 || current.WorkflowBinding != nil || current.Completion != nil || current.State != task.Active {
 			return task.ErrConflict
 		}
-		current.Definition.IssueSource = source
 	}
 	body, err := json.Marshal(current)
 	if err != nil {
 		return err
 	}
-	_, err = store.db.ExecContext(ctx, "INSERT INTO tasks (id, revision, body) VALUES (?, ?, ?)", current.ID, current.Revision, body)
-	return err
+	const insert = "INSERT INTO tasks (id, revision, body) VALUES (?, ?, ?)"
+	if current.Definition.IssueSource == nil {
+		_, err = store.db.ExecContext(ctx, insert, current.ID, current.Revision, body)
+		return err
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, guardIssueSource); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, insert, current.ID, current.Revision, body); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // decodeTask 冷读和推进修订前共用同一组身份与来源检查。
@@ -142,10 +172,10 @@ func decodeTask(body []byte, id task.ID, revision uint64) (task.Task, error) {
 	if err := json.Unmarshal(body, &current); err != nil {
 		return task.Task{}, err
 	}
-	if current.ID != id || current.Revision != revision || current.SchemaVersion != task.SchemaVersion {
+	if current.ID != id || current.Revision != revision {
 		return task.Task{}, errors.New("invalid task identity or revision in storage")
 	}
-	if err := current.Definition.IssueSource.Validate(); err != nil {
+	if err := current.ValidateSchema(); err != nil {
 		return task.Task{}, err
 	}
 	return current, nil
@@ -256,7 +286,7 @@ func (store *Store) Commit(ctx context.Context, current task.Task, assignment *t
 	if err != nil {
 		return err
 	}
-	if !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
+	if saved.SchemaVersion != current.SchemaVersion || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
 		return task.ErrConflict
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE tasks SET revision = ?, body = ? WHERE id = ? AND revision = ?", current.Revision, body, current.ID, previous)
