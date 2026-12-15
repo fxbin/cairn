@@ -46,6 +46,65 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      # 仅为本仓库指向 main 的 PR 记录检出时点；不读取PR 正文、代码、密钥或日志。
+      # 浅克隆的 rev-list 会隐藏父提交，故直接核对提交对象头。不要执行候选分支的采集脚本。
+      - &checkout_identity
+        name: 核对 PR 实际检出身份
+        if: &checkout_scope github.event_name == 'pull_request' && github.repository == 'fxbin/cairn' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main'
+        working-directory: .
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -I -S - <<'PY'
+          import json, os, pathlib, re, subprocess
+
+          def require(ok):
+              if not ok:
+                  raise SystemExit("checkout_identity_mismatch")
+
+          def git(*args):
+              return subprocess.check_output(["git", "--no-replace-objects", *args])
+
+          env = os.environ
+          pull, run, attempt = (env[k] for k in ("PR_NUMBER", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+          require(all(re.fullmatch(r"[1-9][0-9]{0,19}", v) for v in (pull, run, attempt)))
+          job = env["GITHUB_JOB"]
+          require(job in ("gate", "frontend", "desktop", "bwrap-e2e"))
+          require(env["GITHUB_EVENT_NAME"] == "pull_request" and env["GITHUB_REPOSITORY"] == "fxbin/cairn")
+          ref = "refs/pull/" + pull + "/merge"
+          require(env["GITHUB_REF"] == ref and env["GITHUB_BASE_REF"] == "main")
+          require(env["GITHUB_WORKFLOW_REF"] == "fxbin/cairn/.github/workflows/ci.yml@" + ref)
+          base, head, sha = env["PR_BASE"], env["PR_HEAD"], env["GITHUB_SHA"]
+          require(all(re.fullmatch("[a-f0-9]{40}", v) and v != "0"*40 for v in (base, head, sha)))
+          require(len({base, head, sha}) == 3)
+          actual = git("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
+          require(actual == sha)
+          require(int(git("cat-file", "-s", actual)) <= 65536)
+          header = git("cat-file", "commit", actual).split(b"\n\n", 1)[0]
+          parents = [line[7:].decode("ascii") for line in header.split(b"\n") if line.startswith(b"parent ")]
+          require(parents == [base, head])
+
+          receipt = dict(schema="cairn-checkout-v1", repository="fxbin/cairn",
+                         workflow=".github/workflows/ci.yml", event="pull_request",
+                         pull=int(pull), run=int(run), attempt=int(attempt), job=job,
+                         tested_ref=ref, tested_commit=actual, tested_base=parents[0], tested_head=parents[1])
+          with (pathlib.Path(env["RUNNER_TEMP"]) / "cairn-checkout.json").open("x", encoding="ascii") as out:
+              json.dump(receipt, out, sort_keys=True, separators=(",", ":"))
+          PY
+      # 输入是检出观测而非授权；消费端仍须独立核实工作流、四门、同次尝试和产物来源。
+      - &upload_checkout_identity
+        name: 保存 PR 检出身份
+        if: *checkout_scope
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-checkout-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: ${{ runner.temp }}/cairn-checkout.json
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -87,6 +146,8 @@ jobs:
         working-directory: studio/frontend
     steps:
       - uses: actions/checkout@v5
+      - *checkout_identity
+      - *upload_checkout_identity
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -135,6 +196,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - *checkout_identity
+      - *upload_checkout_identity
       - uses: actions/setup-node@v6
         with:
           # Node 主版本与 frontend job 同口径（24）：studio/frontend/package.json 无
@@ -200,6 +263,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - *checkout_identity
+      - *upload_checkout_identity
       - name: 构建带 bubblewrap 的运行镜像
         run: docker build -f .github/docker/bwrap-e2e.Dockerfile -t cairn-bwrap-e2e:ci .
       # privileged 只用于在容器内建立 bwrap 命名空间与挂载；仓库目录以工作区
