@@ -17,13 +17,12 @@ import (
 	"strconv"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/deliverypr"
 )
 
 type pullSnapshotInput struct {
-	Anchor deliverypr.Anchor
-	Pull   deliverypr.PullSnapshot
-	Run    deliverypr.RunSnapshot
+	Anchor app.PRAuditAnchor
+	Pull   app.PRAuditPullSnapshot
+	Run    app.PRAuditRunSnapshot
 }
 
 // taskPRSnapshotCheck 只从 Cairn 现查严格交付证据，外部输入不能提供任务回执。
@@ -77,7 +76,7 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 		return exitFor(err)
 	}
 	// CheckTaskDelivery 已前后采样比较。离线输入在取证开始前已完整冻结于内存。
-	report, err := deliverypr.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
+	report, err := app.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed

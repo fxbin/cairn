@@ -3,9 +3,9 @@
 // [POS]: 独立候选规范；不是远端事实源，不签发合并或发布权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-// Package deliverypr 核对不可信的离线 PR 快照，不签发验收或授权。
+// 本文件核对不可信的离线 PR 快照，不签发验收或授权。
 // Author: fxbin
-package deliverypr
+package app
 
 import (
 	"crypto/sha256"
@@ -15,59 +15,57 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/fxbin/cairn/internal/app"
 )
 
 const (
-	project    = "fxbin/cairn"
-	policy     = "cairn-pr-v1"
-	ciWorkflow = ".github/workflows/ci.yml"
-	manualOnly = "offline_snapshot_consistent_human_review_required"
+	prAuditProject    = "fxbin/cairn"
+	prAuditPolicy     = "cairn-pr-v1"
+	prAuditWorkflow   = ".github/workflows/ci.yml"
+	prAuditManualOnly = "offline_snapshot_consistent_human_review_required"
 )
 
 var (
-	gitID  = regexp.MustCompile("^[a-f0-9]{40}$")
-	digest = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
+	prAuditGitID  = regexp.MustCompile("^[a-f0-9]{40}$")
+	prAuditDigest = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
 )
 
-// Anchor 由外部控制器从已授权的任务绑定和二次确认的 PR 选择构建，不能从证据包自行生成。
-type Anchor struct {
+// PRAuditAnchor 由外部控制器从已授权的任务绑定和二次确认的 PR 选择构建，不能从证据包自行生成。
+type PRAuditAnchor struct {
 	Repository, BaseBranch, Policy, IssueRevision, TaskDigest, Base, Head, Tree string
 	ExpectedIntegration                                                         string
 	Issue, Pull, WorkflowID, Run, Attempt                                       uint64
 }
 
-// PullSnapshot 只表示一次外部读取；不得接收请求正文、指令、令牌或任意回调地址。
-type PullSnapshot struct {
+// PRAuditPullSnapshot 只表示一次外部读取；不得接收请求正文、指令、令牌或任意回调地址。
+type PRAuditPullSnapshot struct {
 	Repository, HeadRepository, BaseBranch, IssueRevision, Base, Head, Tree                     string
 	Issue, LinkedIssue, Pull                                                                    uint64
 	IssueOpen, PullOpen, NonDraft, Unmerged, NoBlockingReview, Mergeable, CurrentBase, Complete bool
 }
 
-// JobSnapshot 按同一工作流执行的同一尝试归档，不从其他尝试补齐证据。
-type JobSnapshot struct {
+// PRAuditJobSnapshot 按同一工作流执行的同一尝试归档，不从其他尝试补齐证据。
+type PRAuditJobSnapshot struct {
 	ID, Run, Attempt         uint64
 	Name, Status, Conclusion string
 }
 
-// RunSnapshot 的 Head 是 PR 源提交，绝不把临时合并提交当作已核对的本地提交。
-type RunSnapshot struct {
+// PRAuditRunSnapshot 的 Head 是 PR 源提交，绝不把临时合并提交当作已核对的本地提交。
+type PRAuditRunSnapshot struct {
 	Repository, Base, Head, Workflow, Event, Status, Conclusion string
 	TestedCommit, TestedRef, TestedBase, TestedHead             string
 	Pull, WorkflowID, Run, Attempt                              uint64
 	Latest, Complete                                            bool
-	Jobs                                                        []JobSnapshot
+	Jobs                                                        []PRAuditJobSnapshot
 }
 
-// Report 不拥有“已验收”或“可合并”标志，不参与任何写操作。
-type Report struct {
+// PRAuditReport 不拥有“已验收”或“可合并”标志，不参与任何写操作。
+type PRAuditReport struct {
 	Status, Policy, TaskDigest string
 	Issue, Pull, Run, Attempt  uint64
 }
 
-// TaskDigest 把任务、工作区、检查与审查、完整或投影范围一起绑定；不证明输入的来源真实性。
-func TaskDigest(check app.TaskDeliveryCheck) (string, error) {
+// PRTaskDigest 把任务、工作区、检查与审查、完整或投影范围一起绑定；不证明输入的来源真实性。
+func PRTaskDigest(check TaskDeliveryCheck) (string, error) {
 	b, err := json.Marshal(check)
 	if err != nil {
 		return "", err
@@ -76,13 +74,13 @@ func TaskDigest(check app.TaskDeliveryCheck) (string, error) {
 	return "sha256:" + hex.EncodeToString(h[:]), nil
 }
 
-// validObject 排除空锚和全零占位。
-func validObject(value string) bool {
-	return gitID.MatchString(value) && strings.Trim(value, "0") != ""
+// validPRAuditObject 排除空锚和全零占位。
+func validPRAuditObject(value string) bool {
+	return prAuditGitID.MatchString(value) && strings.Trim(value, "0") != ""
 }
 
-// checkedJobs 仅允许精确四门及可选的计划任务，拒绝重复、跳过、跨次拼接或未覆盖的新增门禁。
-func checkedJobs(run RunSnapshot) bool {
+// checkedPRAuditJobs 仅允许精确四门及可选的计划任务，拒绝重复、跳过、跨次拼接或未覆盖的新增门禁。
+func checkedPRAuditJobs(run PRAuditRunSnapshot) bool {
 	required := map[string]bool{"gate": true, "desktop": true, "frontend": true, "bwrap-e2e": true}
 	if len(run.Jobs) < len(required) || len(run.Jobs) > len(required)+1 {
 		return false
@@ -107,14 +105,14 @@ func checkedJobs(run RunSnapshot) bool {
 }
 
 // ReviewPullEvidence 比较两次现查 M1 证据和冻结锚点。仅支持普通一次性待人工验收任务。
-func ReviewPullEvidence(anchor Anchor, first, last app.TaskDeliveryCheck, pr PullSnapshot, run RunSnapshot) (Report, error) {
-	var empty Report
-	if anchor.Repository != project || anchor.Policy != policy || anchor.BaseBranch != "main" ||
+func ReviewPullEvidence(anchor PRAuditAnchor, first, last TaskDeliveryCheck, pr PRAuditPullSnapshot, run PRAuditRunSnapshot) (PRAuditReport, error) {
+	var empty PRAuditReport
+	if anchor.Repository != prAuditProject || anchor.Policy != prAuditPolicy || anchor.BaseBranch != "main" ||
 		anchor.Issue == 0 || anchor.Pull == 0 || anchor.Pull == anchor.Issue || anchor.WorkflowID == 0 || anchor.Run == 0 || anchor.Attempt == 0 ||
-		!digest.MatchString(anchor.IssueRevision) || strings.Trim(strings.TrimPrefix(anchor.IssueRevision, "sha256:"), "0") == "" || !validObject(anchor.Base) || !validObject(anchor.Head) || !validObject(anchor.Tree) || anchor.Base == anchor.Head || !validObject(anchor.ExpectedIntegration) || anchor.ExpectedIntegration == anchor.Base || anchor.ExpectedIntegration == anchor.Head {
+		!prAuditDigest.MatchString(anchor.IssueRevision) || strings.Trim(strings.TrimPrefix(anchor.IssueRevision, "sha256:"), "0") == "" || !validPRAuditObject(anchor.Base) || !validPRAuditObject(anchor.Head) || !validPRAuditObject(anchor.Tree) || anchor.Base == anchor.Head || !validPRAuditObject(anchor.ExpectedIntegration) || anchor.ExpectedIntegration == anchor.Base || anchor.ExpectedIntegration == anchor.Head {
 		return empty, errors.New("invalid_anchor")
 	}
-	hash, err := TaskDigest(first)
+	hash, err := PRTaskDigest(first)
 	if err != nil || hash != anchor.TaskDigest || first != last || first.Phase != "waiting_human" ||
 		first.Projection != "" || first.Omitted != 0 || first.TaskID == "" || first.TaskRevision == 0 || first.WorkflowID == "" || first.Sequence == 0 || first.ReviewedPlanDigest == "" ||
 		first.RecurringSeriesID != "" || first.RecurringSlotIndex != 0 || first.ReworkAttemptsUsed != 0 ||
@@ -122,7 +120,7 @@ func ReviewPullEvidence(anchor Anchor, first, last app.TaskDeliveryCheck, pr Pul
 		first.Head != anchor.Head || first.Parent != anchor.Base || first.Tree != anchor.Tree {
 		return empty, errors.New("local_evidence_mismatch")
 	}
-	if !pr.Complete || pr.Repository != project || pr.HeadRepository != project || pr.BaseBranch != anchor.BaseBranch || pr.Issue != anchor.Issue ||
+	if !pr.Complete || pr.Repository != prAuditProject || pr.HeadRepository != prAuditProject || pr.BaseBranch != anchor.BaseBranch || pr.Issue != anchor.Issue ||
 		pr.LinkedIssue != anchor.Issue || pr.IssueRevision != anchor.IssueRevision || pr.Pull != anchor.Pull ||
 		pr.Head != anchor.Head || pr.Base != anchor.Base || pr.Tree != anchor.Tree ||
 		!pr.IssueOpen || !pr.PullOpen || !pr.NonDraft || !pr.Unmerged || !pr.NoBlockingReview || !pr.Mergeable || !pr.CurrentBase {
@@ -132,10 +130,10 @@ func ReviewPullEvidence(anchor Anchor, first, last app.TaskDeliveryCheck, pr Pul
 	if run.TestedCommit != anchor.ExpectedIntegration || run.TestedRef != expectedRef || run.TestedBase != anchor.Base || run.TestedHead != anchor.Head {
 		return empty, errors.New("ci_integration_identity_unverified")
 	}
-	if !run.Complete || !run.Latest || run.Repository != project || run.Base != anchor.Base || run.Head != anchor.Head ||
-		run.Workflow != ciWorkflow || run.WorkflowID != anchor.WorkflowID || run.Event != "pull_request" || run.Pull != anchor.Pull ||
-		run.Run != anchor.Run || run.Attempt != anchor.Attempt || run.Status != "completed" || run.Conclusion != "success" || !checkedJobs(run) {
+	if !run.Complete || !run.Latest || run.Repository != prAuditProject || run.Base != anchor.Base || run.Head != anchor.Head ||
+		run.Workflow != prAuditWorkflow || run.WorkflowID != anchor.WorkflowID || run.Event != "pull_request" || run.Pull != anchor.Pull ||
+		run.Run != anchor.Run || run.Attempt != anchor.Attempt || run.Status != "completed" || run.Conclusion != "success" || !checkedPRAuditJobs(run) {
 		return empty, errors.New("ci_evidence_mismatch")
 	}
-	return Report{Status: manualOnly, Policy: policy, TaskDigest: hash, Issue: anchor.Issue, Pull: anchor.Pull, Run: anchor.Run, Attempt: anchor.Attempt}, nil
+	return PRAuditReport{Status: prAuditManualOnly, Policy: prAuditPolicy, TaskDigest: hash, Issue: anchor.Issue, Pull: anchor.Pull, Run: anchor.Run, Attempt: anchor.Attempt}, nil
 }
