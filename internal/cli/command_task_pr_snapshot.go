@@ -110,6 +110,6 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	if flags.jsonOutput {
 		return command.writeJSONOutput(label, obs)
 	}
-	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %s/%s; tested checkout unverified; no merge authorization\n", obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion)
+	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %s/%s; PR association verified=%t; tested checkout unverified; no merge authorization\n", obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion, obs.RunAssociationVerified)
 	return ExitOK
 }

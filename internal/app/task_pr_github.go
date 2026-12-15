@@ -30,10 +30,12 @@ type PRCIObservation struct {
 	Status                 string             `json:"status"`
 	Conclusion             string             `json:"conclusion"`
 	Jobs                   []JobCIObservation `json:"jobs"`
+	RunAssociationVerified bool               `json:"run_association_verified"`
 	TestedCheckoutVerified bool               `json:"tested_checkout_verified"`
 }
 
 type JobCIObservation struct {
+	Head       string `json:"head_sha"`
 	ID         uint64 `json:"id"`
 	Name       string `json:"name"`
 	Status     string `json:"status"`
@@ -126,7 +128,7 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 	}
 	found := map[uint64]bool{}
 	for _, j := range page.Jobs {
-		if j.ID == 0 || found[j.ID] || j.Run != run || j.Attempt != rr.Attempt || !knownAuditJob(j.Name) {
+		if j.ID == 0 || found[j.ID] || j.Run != run || j.Attempt != rr.Attempt || j.Head != head || !knownAuditJob(j.Name) {
 			return zero, errors.New("unverified GitHub job identity")
 		}
 		found[j.ID] = true
@@ -140,10 +142,10 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 	if err := validateAuditRun(afterPR, afterRun, pull, run, head); err != nil {
 		return zero, err
 	}
-	if pr != afterPR || rr.Attempt != afterRun.Attempt || rr.Status != afterRun.Status || rr.Conclusion != afterRun.Conclusion {
+	if pr != afterPR || rr.Attempt != afterRun.Attempt || rr.Status != afterRun.Status || rr.Conclusion != afterRun.Conclusion || (len(rr.Pulls) > 0) != (len(afterRun.Pulls) > 0) {
 		return zero, errors.New("GitHub observation changed; retry explicitly")
 	}
-	return PRCIObservation{Repository: prAuditProject, Pull: pull, Head: head, Base: pr.Base.SHA, Workflow: rr.Workflow, Run: run, Attempt: rr.Attempt, Status: rr.Status, Conclusion: rr.Conclusion, Jobs: page.Jobs}, nil
+	return PRCIObservation{Repository: prAuditProject, Pull: pull, Head: head, Base: pr.Base.SHA, Workflow: rr.Workflow, Run: run, Attempt: rr.Attempt, Status: rr.Status, Conclusion: rr.Conclusion, Jobs: page.Jobs, RunAssociationVerified: len(rr.Pulls) > 0}, nil
 }
 
 func knownAuditJob(name string) bool {
@@ -159,6 +161,10 @@ func validateAuditRun(pr auditPullRef, rr auditActionsRun, pull, run uint64, hea
 	if pr.Number != pull || pr.Head.SHA != head || !validPRAuditObject(pr.Base.SHA) || pr.Head.Repo.FullName != prAuditProject || pr.Base.Repo.FullName != prAuditProject ||
 		rr.ID != run || rr.Attempt == 0 || rr.Workflow != 399372773 || rr.Head != head || rr.Event != "pull_request" || rr.Path != prAuditWorkflow || rr.Repository.FullName != prAuditProject {
 		return errors.New("PR or Actions identity does not match")
+	}
+	if len(rr.Pulls) == 0 {
+		// GitHub may omit association history; expose only partial observations.
+		return nil
 	}
 	for _, association := range rr.Pulls {
 		if association.Number == pull && association.Head.SHA == head && association.Base.SHA == pr.Base.SHA {
