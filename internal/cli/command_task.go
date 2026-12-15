@@ -34,6 +34,8 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskGet(ctx, arguments[1:])
 	case "delivery-check":
 		return command.taskDeliveryCheck(ctx, arguments[1:])
+	case "pr-ci-observe":
+		return command.taskPRCIObserve(ctx, arguments[1:])
 	case "pr-snapshot-check":
 		return command.taskPRSnapshotCheck(ctx, arguments[1:])
 	case "context":
