@@ -61,6 +61,7 @@ type Definition struct {
 	Revision          uint64                       `json:"revision"`
 	IssueSourceDigest string                       `json:"issue_source_digest,omitempty"`
 	MaxModelRequests  uint64                       `json:"max_model_requests,omitempty"`
+	ProjectedBaseline *ProjectedPlanBaseline       `json:"projected_baseline,omitempty"`
 	Name              string                       `json:"name"`
 	Nodes             []Node                       `json:"nodes"`
 	Verification      *contract.AcceptanceContract `json:"verification,omitempty"`
@@ -143,6 +144,14 @@ func (definition Definition) Validate() error {
 	}
 	if definition.IssueSourceDigest != "" && !validDefinitionDigest(definition.IssueSourceDigest) {
 		return errors.New("invalid reviewed issue source digest")
+	}
+	if definition.ProjectedBaseline != nil {
+		if definition.IssueSourceDigest == "" || definition.Verification == nil {
+			return errors.New("projected baseline requires a frozen Issue source and acceptance contract")
+		}
+		if err := definition.ProjectedBaseline.validate(); err != nil {
+			return err
+		}
 	}
 	if strings.TrimSpace(definition.Name) == "" || !validDefinitionText(definition.Name, maxNameBytes) {
 		return errors.New("invalid workflow name")

@@ -19,6 +19,9 @@ import (
 // validateReviewedTaskExecutionDefinition 拒绝缺少结构化验收、人工终审或包含隐式重试的模板。
 // 不接受通用定义或其它任务的快照；调用者还须核对明确审阅锚点。
 func validateReviewedTaskExecutionDefinition(current task.Task, definition WorkflowDefinition) error {
+	if definition.ProjectedBaseline != nil {
+		return fmt.Errorf("%w: projected task plan execution is not enabled", ErrTaskTransition)
+	}
 	if definition.ID != taskPlanDefinitionID(current.ID) || definition.WorkspaceHash != current.WorkspaceHash {
 		return fmt.Errorf("%w: reviewed workflow must belong to the selected task and workspace", ErrTaskConflict)
 	}
