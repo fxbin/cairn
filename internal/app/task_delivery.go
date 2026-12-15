@@ -45,6 +45,18 @@ type TaskDeliveryCheck struct {
 
 // CheckTaskDelivery 前后重读任务与候选，任一观察不同即拒绝；这是本地采样而非排他锁或签发。
 func (service Service) CheckTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head string, sequence uint64) (TaskDeliveryCheck, error) {
+	return service.checkTaskDelivery(ctx, scope, id, head, "", sequence)
+}
+
+// CheckProjectedTaskDelivery 核对未物化受保护文件的独立副本，不读取这些文件。
+func (service Service) CheckProjectedTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head, base string, sequence uint64) (TaskDeliveryCheck, error) {
+	if base == "" {
+		return TaskDeliveryCheck{}, ErrVerifierTarget
+	}
+	return service.checkTaskDelivery(ctx, scope, id, head, base, sequence)
+}
+
+func (service Service) checkTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head, base string, sequence uint64) (TaskDeliveryCheck, error) {
 	var first, empty TaskDeliveryCheck
 	scope, hash, err := scope.resolve()
 	if err != nil {
@@ -64,7 +76,12 @@ func (service Service) CheckTaskDelivery(ctx context.Context, scope TaskScope, i
 		if err != nil {
 			return empty, err
 		}
-		candidate, err := ws.CheckGitDelivery(ctx, head)
+		var candidate tools.LocalGitDelivery
+		if base == "" {
+			candidate, err = ws.CheckGitDelivery(ctx, head)
+		} else {
+			candidate, err = ws.CheckProjectedGitDelivery(ctx, head, base)
+		}
 		if err != nil {
 			return empty, err
 		}
