@@ -139,7 +139,7 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 	omitted, visible := 0, 0
 	protected := func(path string) bool {
 		for {
-			if workspace.Ignore(path) {
+			if sensitivePath(path) {
 				return true
 			}
 			i := strings.LastIndexByte(path, '/')
@@ -150,11 +150,17 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 		}
 	}
 	for path, entry := range before {
+		if workspace.Ignore(path) && !protected(path) {
+			return empty, errDeliveryLayout
+		}
 		if protected(path) && after[path] != entry {
 			return empty, errDeliveryMismatch
 		}
 	}
 	for path, entry := range after {
+		if workspace.Ignore(path) && !protected(path) {
+			return empty, errDeliveryLayout
+		}
 		if protected(path) {
 			if before[path] != entry {
 				return empty, errDeliveryMismatch
