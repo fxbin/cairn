@@ -30,6 +30,8 @@ type LocalGitDelivery struct {
 	Observation string `json:"workspace_observation"`
 	Files       int    `json:"files"`
 	Bytes       int64  `json:"bytes"`
+	Projection  string `json:"projection,omitempty"`
+	Omitted     int    `json:"omitted_tracked_files,omitempty"`
 }
 
 // deliveryObject 保留核对原始 Git 对象所需的类型和字节。
@@ -44,6 +46,7 @@ type deliveryInventory struct {
 	workspace Workspace
 	remaining int
 	size      int64
+	byteLimit int64
 	entries   []string
 	index     map[string]string
 	objects   map[string]deliveryObject
@@ -100,7 +103,7 @@ func (inv *deliveryInventory) directory(ctx context.Context, dir string) (string
 				return "", err
 			}
 		case info.Mode().IsRegular():
-			b, err := deliveryRead(inv.root, rel, min(4<<20, (16<<20)-inv.size))
+			b, err := deliveryRead(inv.root, rel, min(4<<20, inv.byteLimit-inv.size))
 			if err != nil {
 				return "", err
 			}
@@ -207,7 +210,7 @@ func (workspace Workspace) CheckGitDelivery(ctx context.Context, head string) (L
 	if err := deliveryMetadata(root, head); err != nil {
 		return empty, err
 	}
-	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, index: make(map[string]string), objects: make(map[string]deliveryObject)}
+	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 16 << 20, index: make(map[string]string), objects: make(map[string]deliveryObject)}
 	tree, err := inv.directory(ctx, ".")
 	if err != nil {
 		return empty, err
