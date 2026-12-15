@@ -87,3 +87,29 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 	fmt.Fprintln(command.Stdout, report.Status, "(offline inputs, no GitHub authority)")
 	return ExitOK
 }
+
+// taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
+func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
+	const label = "task pr-ci-observe"
+	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1>")
+	pull := flags.Uint64("pr", 0, "exact Cairn PR number")
+	run := flags.Uint64("run", 0, "exact Actions run ID")
+	head := flags.String("expect-head", "", "expected source SHA-1")
+	if !flags.parse(args, 0) {
+		return ExitUsage
+	}
+	if *pull == 0 || *run == 0 || !validDeliveryOID(*head) {
+		fmt.Fprintln(command.Stderr, label+" requires all three exact anchors")
+		return ExitUsage
+	}
+	obs, err := app.ObserveCairnPRCI(ctx, *pull, *run, *head)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitFailed
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, obs)
+	}
+	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %s/%s; PR association verified=%t; tested checkout unverified; no merge authorization\n", obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion, obs.RunAssociationVerified)
+	return ExitOK
+}
