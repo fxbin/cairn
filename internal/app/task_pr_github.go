@@ -1,5 +1,5 @@
 // [INPUT]: Cairn 仓库的显式 PR、Actions 运行编号与源提交。
-// [OUTPUT]: GitHub 只读 CI 元数据与可分类的错误。不会代填 CI 实际检出提交。
+// [OUTPUT]: GitHub 只读 CI 元数据、可选检查关联与可分类的错误。不会代填 CI 实际检出提交。
 // [POS]: 不执行写请求，不读取授权令牌或签发合并资格。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -108,6 +108,7 @@ type auditPullRef struct {
 
 // auditActionsRun 限定在公开工作流的运行与关联元数据。
 type auditActionsRun struct {
+	CheckSuite                      uint64 `json:"check_suite_id"`
 	ID                              uint64 `json:"id"`
 	Workflow                        uint64 `json:"workflow_id"`
 	Attempt                         uint64 `json:"run_attempt"`
@@ -121,6 +122,17 @@ type auditActionsRun struct {
 
 // ObserveCairnPRCI 只读取固定公开仓库和固定工作流的最少元数据。
 func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIObservation, error) {
+	return observeCairnPRCI(ctx, pull, run, head, nil)
+}
+
+// auditActionsJob 将传输层检查链接与原有观察输出分开。
+type auditActionsJob struct {
+	JobCIObservation
+	CheckRunURL string `json:"check_run_url"`
+}
+
+// observeCairnPRCI 在前后身份核对之间运行可选检查观测。
+func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
 	var zero PRCIObservation
 	if pull == 0 || run == 0 || !validPRAuditObject(head) {
 		return zero, prCIError{ErrPRCIUnverified, "invalid PR, run, or expected head"}
@@ -172,7 +184,7 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 	}
 	var page struct {
 		Total int `json:"total_count"`
-		Jobs  []JobCIObservation
+		Jobs  []auditActionsJob
 	}
 	if err := get(fmt.Sprintf("%s/attempts/%d/jobs?per_page=20", runURL, rr.Attempt), &page); err != nil {
 		return zero, err
@@ -181,6 +193,7 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 		return zero, prCIError{ErrPRCIUnverified, "incomplete GitHub jobs"}
 	}
 	found := map[uint64]bool{}
+	jobs := make([]JobCIObservation, 0, len(page.Jobs))
 	for _, j := range page.Jobs {
 		if j.ID == 0 || found[j.ID] || j.Run == 0 || j.Attempt == 0 || !validPRAuditObject(j.Head) || !knownAuditJob(j.Name) {
 			return zero, prCIError{ErrPRCIUnverified, "unverified GitHub job identity"}
@@ -189,6 +202,12 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 			return zero, prCIError{ErrPRCIStale, "unverified GitHub job identity"}
 		}
 		found[j.ID] = true
+		jobs = append(jobs, j.JobCIObservation)
+	}
+	if checkRuns != nil {
+		if err := checkRuns(get, pr, rr, page.Jobs); err != nil {
+			return zero, err
+		}
 	}
 	if err := get(runURL, &afterRun); err != nil {
 		return zero, err
@@ -200,7 +219,7 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 		return zero, err
 	}
 	const changed = "GitHub observation changed; retry explicitly"
-	if pr != afterPR || rr.Attempt != afterRun.Attempt {
+	if pr != afterPR || rr.Attempt != afterRun.Attempt || (checkRuns != nil && rr.CheckSuite != afterRun.CheckSuite) {
 		return zero, prCIError{ErrPRCIStale, changed}
 	}
 	if (len(rr.Pulls) > 0) != (len(afterRun.Pulls) > 0) {
@@ -212,7 +231,7 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 		}
 		return zero, prCIError{ErrPRCIStale, changed}
 	}
-	return PRCIObservation{Repository: prAuditProject, Pull: pull, Head: head, Base: pr.Base.SHA, Workflow: rr.Workflow, Run: run, Attempt: rr.Attempt, Status: rr.Status, Conclusion: rr.Conclusion, Jobs: page.Jobs, RunAssociationVerified: len(rr.Pulls) > 0}, nil
+	return PRCIObservation{Repository: prAuditProject, Pull: pull, Head: head, Base: pr.Base.SHA, Workflow: rr.Workflow, Run: run, Attempt: rr.Attempt, Status: rr.Status, Conclusion: rr.Conclusion, Jobs: jobs, RunAssociationVerified: len(rr.Pulls) > 0}, nil
 }
 
 // knownAuditJob 只认可已知工作流的作业名称。
