@@ -230,3 +230,4 @@ workflow_verification_report_test.go: 回归缺失证据和独立发现不会产
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 task_issue_github.go: 匿名复读 Cairn 公开 Issue 身份与状态摘要，不证明正文、创建任务或授权。
 task_pr_checkout.go: 有界核对同次四门检出制品的声明，不认证来源、不授予权限。
+task_pr_checkout_v2.go: 仅离线核对 v2 检查编号、工作流提交与独立观测的上传步骤，不回退或签发权限。
