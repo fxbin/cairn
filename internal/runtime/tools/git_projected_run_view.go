@@ -2,7 +2,7 @@
 
 // [INPUT]: 已冻结的投影基线，以及调用方专用、与控制工作区不相交的临时父目录。
 // [OUTPUT]: 全新、独立、无 Git 元数据的已验可见文件视图。
-// [POS]: 仅物化本地内容，不构成进程隔离、执行准入或历史证据。
+// [POS]: 仅物化本地内容与可选的内部只读文件身份，不构成进程隔离、执行准入或历史证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -23,20 +23,22 @@ import (
 // ProjectedRunView 拥有一份全新的可见副本及其清理句柄。调用方须保持临时父目录专用，
 // 保证只有自身能写入（包括 ACL、挂载和同一身份的其它进程），视图不是沙箱或自动验收凭证。
 type ProjectedRunView struct {
-	path   string
-	parent *os.Root
-	name   string
-	info   os.FileInfo
-	mu     sync.Mutex
+	path    string
+	parent  *os.Root
+	name    string
+	info    os.FileInfo
+	mu      sync.Mutex
+	readPin *projectedReadIdentity
 }
 
 // Path 返回物化的可见根，不包含控制工作区或 Git 对象目录。
 func (view *ProjectedRunView) Path() string { return view.path }
 
-// Close 清理当前视图；拒绝清理同名但不是原视图的目录。
+// Close 先撤销未消费的读取绑定，再按目录身份清理；清理失败仍可重试删除。
 func (view *ProjectedRunView) Close() error {
 	view.mu.Lock()
 	defer view.mu.Unlock()
+	view.readPin = nil
 	if view.parent == nil {
 		return nil
 	}
@@ -66,7 +68,12 @@ var (
 // MaterializeProjectedRunView 在调用方专用父目录中物化一份可见副本。必须传入已经冻结的完整
 // 基线；源工作区需由调用方独占并持有其锁。文件仅取自同一次核对的内存字节，不再次读源；
 // 受保护条目只核对 Git 元数据。失败时不返回路径，也不会回退到控制工作区。
-func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, privateParent string, expected ProjectedGitBaseline) (_ *ProjectedRunView, err error) {
+func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, privateParent string, expected ProjectedGitBaseline) (*ProjectedRunView, error) {
+	return workspace.materializeProjectedRunView(ctx, privateParent, expected, nil)
+}
+
+// materializeProjectedRunView 可在同一冻结库存中绑定一条独立选定的只读文件身份。
+func (workspace Workspace) materializeProjectedRunView(ctx context.Context, privateParent string, expected ProjectedGitBaseline, approved *projectedReadIdentity) (_ *ProjectedRunView, err error) {
 	if expected.Projection != "protected-absent-v1" || expected.Observation == "" || expected.ProtectedDigest == "" {
 		return nil, errDeliveryMismatch
 	}
@@ -96,6 +103,14 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 	}
 	if baseline != expected {
 		return nil, errDeliveryMismatch
+	}
+	var pin *projectedReadIdentity
+	if approved != nil {
+		identity := *approved
+		if !capture.inventory.matchesProjectedRead(identity) {
+			return nil, errProjectedRead
+		}
+		pin = &identity
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -151,7 +166,7 @@ func (workspace Workspace) MaterializeProjectedRunView(ctx context.Context, priv
 		return nil, errDeliveryLayout
 	}
 	keepParent = true
-	return &ProjectedRunView{path: path, parent: parent, name: name, info: viewInfo}, nil
+	return &ProjectedRunView{path: path, parent: parent, name: name, info: viewInfo, readPin: pin}, nil
 }
 
 // projectedViewSource 重新规范化传入的源，并保留供打开时复核的目录身份。
