@@ -237,3 +237,6 @@ task_pr_checkout_v2.go: 仅离线核对 v2 检查编号、工作流提交与独�
 task_projected_run_view.go: 纯核对初始投影视图元数据、审阅计划和独立代次，不接入执行。
 task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。
 task_projected_receipts.go: 核对投影阶段的独立前后观测及冻结锚，纯离线且不验证来源或授权。
+
+task_projected_event_ref.go: 仅离线核对绑定独立事件位置及视图的六份投影回执引用，不注册或写入事件。
+task_projected_receipt_artifact.go: 核对六份规范投影回执制品与预先确认的链，不证明来源或授权。
