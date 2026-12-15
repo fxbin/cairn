@@ -585,7 +585,9 @@ Usage:
   cairn task delivery-check <task-id> --head <full-sha1> --expect-seq <workflow-sequence> [--projected-base <full-sha1>] [scope flags] [--json]
     Read-only: compare a reviewed task at human acceptance with a clean, local single-parent candidate.
     Requires /usr/bin/git with --no-lazy-fetch, a standard SHA-1 clone and a v2 index.
-    Up to 2048 entries, 4 MiB per file, 16 MiB total. No untracked/ignored inputs, links or filters.
+    Up to 2048 workspace entries, 4 MiB per file, 16 MiB total (24 MiB with --projected-base).
+    No untracked/ignored inputs, links or filters. Projected mode checks that excluded files
+    are currently absent and their committed entries unchanged from the specified parent.
     Reports current materialization only; does not prove historical HEAD or grant acceptance.
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]

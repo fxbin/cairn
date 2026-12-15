@@ -21,21 +21,16 @@ func (command Command) taskDeliveryCheck(ctx context.Context, arguments []string
 	flags := command.appFlags("task delivery-check", "<task-id> --head <full-sha1> --expect-seq <n>")
 	var head, projectedBase string
 	flags.Func("projected-base", "opt in to an isolated checkout without protected files; requires exact parent", func(value string) error {
-		if projectedBase != "" || len(value) != 40 {
-			return errors.New("one exact projected base is required")
+		if projectedBase != "" || !validDeliveryOID(value) {
+			return errors.New("one exact lowercase Git SHA-1 projected base is required")
 		}
 		projectedBase = value
 		return nil
 	})
 	var seq uint64
 	flags.Func("head", "exact lowercase 40-digit local commit", func(value string) error {
-		if head != "" || len(value) != 40 {
-			return errors.New("one exact full commit is required")
-		}
-		for _, c := range value {
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-				return errors.New("expected lowercase Git SHA-1")
-			}
+		if head != "" || !validDeliveryOID(value) {
+			return errors.New("one exact lowercase Git SHA-1 commit is required")
 		}
 		head = value
 		return nil
@@ -78,4 +73,16 @@ func (command Command) taskDeliveryCheck(ctx context.Context, arguments []string
 	}
 	fmt.Fprintf(command.Stdout, "task=%s workflow=%s seq=%d phase=%s\nhead=%s tree=%s parent=%s\nobservation=%s verification=%s\nLocal candidate matches; human acceptance still required.\n", view.TaskID, view.WorkflowID, view.Sequence, view.Phase, view.Head, view.Tree, view.Parent, view.Observation, view.VerificationDigest)
 	return ExitOK
+}
+
+func validDeliveryOID(value string) bool {
+	if len(value) != 40 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
