@@ -209,9 +209,18 @@ func uniqueSnapshotFlags(args []string, flags *appCommandFlags) bool {
 // taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
 func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	const label = "task pr-ci-observe"
-	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1>")
-	var pull, run uint64
-	var head string
+	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n>]")
+	var checkRuns, seenCheckRuns bool
+	flags.BoolFunc("check-runs", "match only public Actions job and check-run metadata; no checkout or approval proof", func(value string) error {
+		enabled, err := strconv.ParseBool(value)
+		if seenCheckRuns || err != nil {
+			return errors.New("specify --check-runs at most once with a valid boolean value")
+		}
+		checkRuns, seenCheckRuns = enabled, true
+		return nil
+	})
+	var pull, run, attempt uint64
+	var head, base string
 	number := func(dst *uint64) func(string) error {
 		return func(value string) error {
 			n, err := strconv.ParseUint(value, 10, 64)
@@ -224,6 +233,14 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	}
 	flags.Func("pr", "exact Cairn PR number", number(&pull))
 	flags.Func("run", "exact Actions run ID", number(&run))
+	flags.Func("expect-attempt", "exact Actions run attempt for --check-runs", number(&attempt))
+	flags.Func("expect-base", "expected base SHA-1 for --check-runs", func(value string) error {
+		if base != "" || !validDeliveryOID(value) {
+			return errors.New("one exact lowercase Git SHA-1 commit is required")
+		}
+		base = value
+		return nil
+	})
 	flags.Func("expect-head", "expected source SHA-1", func(value string) error {
 		if head != "" || !validDeliveryOID(value) {
 			return errors.New("one exact lowercase Git SHA-1 commit is required")
@@ -236,6 +253,27 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	}
 	if pull == 0 || run == 0 || head == "" {
 		fmt.Fprintln(command.Stderr, label+" requires all three exact anchors")
+		return ExitUsage
+	}
+	if checkRuns {
+		if base == "" || base == head || attempt == 0 {
+			fmt.Fprintln(command.Stderr, label+" --check-runs requires a distinct --expect-base and --expect-attempt")
+			return ExitUsage
+		}
+		obs, err := app.ObserveCairnPRCheckRuns(ctx, pull, run, attempt, head, base)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" check-runs failed:", err)
+			return ExitFailed
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, obs)
+		}
+		fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %d public job/check-run links matched; PR association verified=%t; tested checkout unverified; no approval or merge authorization\n",
+			obs.Pull, obs.Run, obs.Attempt, len(obs.Checks), obs.RunAssociationVerified)
+		return ExitOK
+	}
+	if base != "" || attempt != 0 {
+		fmt.Fprintln(command.Stderr, label+" --expect-base and --expect-attempt are only valid with --check-runs")
 		return ExitUsage
 	}
 	obs, err := app.ObserveCairnPRCI(ctx, pull, run, head)

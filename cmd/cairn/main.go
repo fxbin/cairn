@@ -1,5 +1,5 @@
 // Package main 提供 Cairn CLI 进程入口：建立可取消根上下文，并将两次中断
-// 分别映射为优雅取消和强制退出；离线检出核对不加载本地凭据。
+// 分别映射为优雅取消和强制退出；只读公开观察与离线检出核对不加载本地凭据。
 //
 // Author: fxbin
 package main
@@ -19,8 +19,9 @@ func main() {
 	if handled, code := app.LaunchTrustedEvaluationChild(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	// 两个只读命令不加载本机凭据，其余保持原顺序。
-	if len(os.Args) < 3 || os.Args[1] != "task" || (os.Args[2] != "issue-observe" && os.Args[2] != "pr-checkout-inspect") {
+	// 公开观察与离线检出核对不加载本机凭据，其余保持原顺序。
+	if len(os.Args) < 3 || os.Args[1] != "task" ||
+		(os.Args[2] != "issue-observe" && os.Args[2] != "pr-checkout-inspect" && os.Args[2] != "pr-ci-observe") {
 		app.LoadLocalCredentials()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
