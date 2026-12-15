@@ -42,6 +42,9 @@ type workflowRunOutput struct {
 
 // validateWorkflowRuntime 验证宿主支持及每个节点使用的执行配置。
 func validateWorkflowRuntime(definition WorkflowDefinition, configuration config.Config) error {
+	if definition.ProjectedBaseline != nil {
+		return fmt.Errorf("%w: projected task plan execution is not enabled", ErrTaskTransition)
+	}
 	if err := config.Validate(configuration); err != nil {
 		return err
 	}

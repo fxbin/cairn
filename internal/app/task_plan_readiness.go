@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // TaskPlanReviewAnchor 绑定调用方持有的确切审阅版本，不以最新版本静默替换。
@@ -24,11 +26,12 @@ type TaskPlanReviewAnchor struct {
 
 // TaskPlanReadiness 返回当前可核验的版本和模板制品。
 type TaskPlanReadiness struct {
-	Anchor            TaskPlanReviewAnchor  `json:"anchor"`
-	TaskID            TaskID                `json:"task_id"`
-	IssueSourceDigest string                `json:"issue_source_digest,omitempty"`
-	MaxModelRequests  uint64                `json:"max_model_requests,omitempty"`
-	Definition        WorkflowDefinitionRef `json:"definition"`
+	Anchor            TaskPlanReviewAnchor            `json:"anchor"`
+	TaskID            TaskID                          `json:"task_id"`
+	IssueSourceDigest string                          `json:"issue_source_digest,omitempty"`
+	MaxModelRequests  uint64                          `json:"max_model_requests,omitempty"`
+	ProjectedBaseline *workflow.ProjectedPlanBaseline `json:"projected_baseline,omitempty"`
+	Definition        WorkflowDefinitionRef           `json:"definition"`
 }
 
 // CheckTaskPlanReadiness 只读核对 Task、最新保存模板与用户给定的审阅版本。
@@ -50,7 +53,14 @@ func (service Service) CheckTaskPlanReadiness(ctx context.Context, scope TaskSco
 	if reference.Revision != anchor.DefinitionRevision {
 		return TaskPlanReadiness{}, fmt.Errorf("%w: saved plan revision changed since review", ErrTaskConflict)
 	}
-	expected, err := proposeTaskPlanWithLimit(view, anchor.DefinitionRevision-1, saved.MaxModelRequests)
+	var base string
+	if saved.ProjectedBaseline != nil {
+		if saved.ProjectedBaseline.ConfigFingerprint != scope.Config.Fingerprint() {
+			return TaskPlanReadiness{}, ErrConfigDrift
+		}
+		base = saved.ProjectedBaseline.Base
+	}
+	expected, err := observeTaskPlan(ctx, scope, view, anchor.DefinitionRevision-1, saved.MaxModelRequests, base)
 	if err != nil {
 		return TaskPlanReadiness{}, err
 	}
@@ -68,5 +78,5 @@ func (service Service) CheckTaskPlanReadiness(ctx context.Context, scope TaskSco
 	if !bytes.Equal(savedBody, expectedBody) {
 		return TaskPlanReadiness{}, fmt.Errorf("%w: saved definition differs from reviewed plan", ErrTaskConflict)
 	}
-	return TaskPlanReadiness{Anchor: anchor, TaskID: id, Definition: reference, IssueSourceDigest: saved.IssueSourceDigest, MaxModelRequests: saved.MaxModelRequests}, nil
+	return TaskPlanReadiness{Anchor: anchor, TaskID: id, Definition: reference, IssueSourceDigest: saved.IssueSourceDigest, MaxModelRequests: saved.MaxModelRequests, ProjectedBaseline: saved.ProjectedBaseline}, nil
 }
