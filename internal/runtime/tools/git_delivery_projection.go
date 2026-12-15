@@ -153,7 +153,7 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 	if err != nil {
 		return empty, err
 	}
-	check, err := workspace.projectedCheckout(ctx, root, before, after)
+	check, err := workspace.projectedCheckout(ctx, root, before, after, nil)
 	if err != nil {
 		return empty, err
 	}
@@ -162,9 +162,12 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 }
 
 // projectedCheckout 在读取可见文件前拒绝物化的受保护路径，并核对完整索引和两棵树的排除范围。
-func (workspace Workspace) projectedCheckout(ctx context.Context, root *os.Root, before, after map[string]projectedTreeEntry) (LocalGitDelivery, error) {
+func (workspace Workspace) projectedCheckout(ctx context.Context, root *os.Root, before, after map[string]projectedTreeEntry, verified *deliveryInventory) (LocalGitDelivery, error) {
 	var empty LocalGitDelivery
-	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 24 << 20, index: map[string]string{}, objects: map[string]deliveryObject{}}
+	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 24 << 20, index: map[string]string{}, objects: map[string]deliveryObject{}, allowed: after}
+	if verified != nil {
+		inv.modes = make(map[string]os.FileMode)
+	}
 	if _, err := inv.directory(ctx, "."); err != nil {
 		return empty, err
 	}
@@ -228,6 +231,9 @@ func (workspace Workspace) projectedCheckout(ctx context.Context, root *os.Root,
 		if materialized[i].kind != "blob" || !bytes.Equal(materialized[i].body, inv.objects[id].body) {
 			return empty, errDeliveryMismatch
 		}
+	}
+	if verified != nil {
+		*verified = inv
 	}
 	return LocalGitDelivery{Observation: observationDigest(inv.entries), Files: visible, Bytes: inv.size, Projection: "protected-absent-v1", Omitted: omitted}, nil
 }

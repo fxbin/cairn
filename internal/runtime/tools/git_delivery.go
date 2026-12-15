@@ -50,6 +50,8 @@ type deliveryInventory struct {
 	entries   []string
 	index     map[string]string
 	objects   map[string]deliveryObject
+	allowed   map[string]projectedTreeEntry
+	modes     map[string]os.FileMode
 }
 
 // deliveryHash 按 Git 原始对象格式计算地址，不读取额外过滤器或属性。
@@ -90,9 +92,18 @@ func (inv *deliveryInventory) directory(ctx context.Context, dir string) (string
 		if len(rel) > 1024 || strings.Count(rel, "/") > 32 || inv.workspace.Ignore(rel) {
 			return "", errDeliveryLayout
 		}
+		if inv.allowed != nil {
+			entry, ok := inv.allowed[rel]
+			if !ok || projectedProtected(rel) || item.IsDir() != (entry.mode == "40000") {
+				return "", errDeliveryLayout
+			}
+		}
 		info, err := inv.root.Lstat(rel)
 		if err != nil || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
 			return "", errDeliveryLayout
+		}
+		if inv.modes != nil {
+			inv.modes[rel] = info.Mode().Perm()
 		}
 		mode, oid := "40000", ""
 		switch {

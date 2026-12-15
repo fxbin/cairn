@@ -31,6 +31,11 @@ type ProjectedGitBaseline struct {
 
 // CheckProjectedGitBaseline 只核对指定的当前基线；不接受缩写、自动选择 HEAD 或放宽普通交付规则。
 func (workspace Workspace) CheckProjectedGitBaseline(ctx context.Context, base string) (ProjectedGitBaseline, error) {
+	return workspace.checkProjectedGitBaseline(ctx, base, nil)
+}
+
+// checkProjectedGitBaseline 可带回同一轮核对的可见库存；调用方只在完整基线匹配后使用。
+func (workspace Workspace) checkProjectedGitBaseline(ctx context.Context, base string, verified *deliveryInventory) (ProjectedGitBaseline, error) {
 	var empty ProjectedGitBaseline
 	if !deliveryOID.MatchString(base) || strings.Trim(base, "0") == "" {
 		return empty, errDeliveryMismatch
@@ -72,7 +77,7 @@ func (workspace Workspace) CheckProjectedGitBaseline(ctx context.Context, base s
 	if err != nil {
 		return empty, err
 	}
-	check, err := workspace.projectedCheckout(ctx, root, entries, entries)
+	check, err := workspace.projectedCheckout(ctx, root, entries, entries, verified)
 	if err != nil {
 		return empty, err
 	}
