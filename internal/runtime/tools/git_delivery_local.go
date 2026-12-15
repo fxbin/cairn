@@ -206,10 +206,15 @@ func deliveryMetadata(root *os.Root, expected string) error {
 
 // deliveryGit 在固定环境只运行本地对象查询，不走模型工具的清洗或部分输出协议。
 func deliveryGit(ctx context.Context, root, input string, limit int) ([]byte, error) {
+	return deliveryGitQuery(ctx, root, input, limit, "--batch")
+}
+
+// deliveryGitQuery 复用固定 Git 环境，不允许替换对象、补抓或联网。
+func deliveryGitQuery(ctx context.Context, root, input string, limit int, format string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitReadTimeout)
 	defer cancel()
 	flags := []string{"--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects", "--git-dir=" + filepath.Join(root, ".git"), "--work-tree=" + root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"}
-	cmd := exec.CommandContext(ctx, "/usr/bin/git", append(flags, "cat-file", "--batch")...)
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", append(flags, "cat-file", format)...)
 	cmd.Dir = root
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C"}
 	cmd.Stdin = strings.NewReader(input)

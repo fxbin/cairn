@@ -33,6 +33,7 @@ exec_workspace_boundary_test.go: 验证进程只能写入工作区与合法临�
 git_delivery.go: 从有界本地普通文件同时重建 Git 树与 verifier 工作区观察，核对普通 v2 索引和本地对象。只报告本次物化的文件与权限，不代表其他检出结果。
 
 git_delivery_local.go: 仅允许常规 SHA-1 克隆；拒绝链接、外部对象、部分克隆、替换和不支持的配置。使用固定环境的系统 Git 读取原始对象，不运行模型工具或写 Git。
+git_delivery_projection.go: 独立工作区显式绑定父提交，核对完整索引和可见文件证据。被排除的跟踪文件须未物化，父与候选树的条目须一致。
 
 git_read.go: GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
 git_read_test.go: 回归 GitStatus 与 GitDiff 只执行只读子命令。路径通过工作区解析。
