@@ -1,5 +1,5 @@
 // [INPUT]: 当前有效的独立周期确认、显式槽位与仍未运行的原配方。
-// [OUTPUT]: 唯一持久领取、独立 Task 和计划；限额任务首写即绑定，不暴露未授权中间态。
+// [OUTPUT]: 唯一持久领取、不继承 Issue 来源的独立 Task 和计划；限额任务首写即绑定，不暴露未授权中间态。
 // [POS]: 同工作区锁内复核顺序策略并先领取，再写 Task；中断后仅冷读，不重领。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -79,7 +79,10 @@ func (service Service) PrepareRecurringSlot(ctx context.Context, scope TaskScope
 	if err != nil {
 		return RecurringSlotPreparation{}, err
 	}
-	child, err := task.New(hash, source.Definition, time.Now().UTC())
+	// 新时隙只复用已审阅的配方，原任务的 Issue 来源不能作为新任务的创建声明。
+	recipe := source.Definition
+	recipe.IssueSource = nil
+	child, err := task.New(hash, recipe, time.Now().UTC())
 	if err != nil {
 		return RecurringSlotPreparation{}, err
 	}

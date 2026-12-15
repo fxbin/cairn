@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含公开 Issue 观察、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -571,6 +571,9 @@ Usage:
   cairn session side merge <side-id> <side-run> <target-run> --source-event-hash <hash> --excerpt <text> [--excerpt <text>] [scope flags] [--json]
   cairn session side merge-status <target-run> <receipt-id> [scope flags] [--json]
   cairn task create <goal> --accept <condition> [--check <id>] [--autonomous --rework-attempts <n>] [scope flags] [--json]
+    Instead of --autonomous, optionally supply all five source flags exactly once:
+    --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <number> --issue-id <id> --issue-revision <sha256:...>
+    Operator-provided metadata only; no fetch, execution, verification or authorization.
   cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
   cairn task get <task-id> [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]

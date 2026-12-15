@@ -1,5 +1,5 @@
 // [INPUT]: 依赖运行标识与共享脱敏合同。
-// [OUTPUT]: 提供任务生命周期、分配、工作流绑定与完成证据锚点。
+// [OUTPUT]: 提供任务生命周期、独立版本的可选 Issue 创建来源、分配、工作流绑定与完成证据锚点。
 // [POS]: 定义任务事实。应用层交叉核验 Run Journal 与工作流证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -10,6 +10,7 @@ package task
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,10 +21,12 @@ import (
 )
 
 const (
-	// SchemaVersion 标识当前任务持久化合同。
+	// SchemaVersion 保留普通任务的原始持久化合同。
 	SchemaVersion = 1
-	maxTextBytes  = 8 << 10
-	maxItems      = 16
+	// issueSourceSchemaVersion 让不理解来源的旧客户端拒读，而非忽略后覆盖。
+	issueSourceSchemaVersion = 2
+	maxTextBytes             = 8 << 10
+	maxItems                 = 16
 )
 
 var (
@@ -50,6 +53,65 @@ const (
 	Completed State = "completed"
 )
 
+// IssueSource 只记录显式提供的仓库、Issue 身份和修订摘要；不代表远端已核验或授权。
+type IssueSource struct {
+	Repository    string `json:"repository"`
+	RepositoryID  uint64 `json:"repository_id"`
+	Issue         uint64 `json:"issue"`
+	IssueID       uint64 `json:"issue_id"`
+	IssueRevision string `json:"issue_revision"`
+}
+
+const cairnRepositoryID = 1339594836
+
+var issueRevisionDigest = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
+
+// taskSchemaVersion 只为显式带来源的任务选择新信封，不改变旧任务的序列化结果。
+func (source *IssueSource) taskSchemaVersion() int {
+	if source == nil {
+		return SchemaVersion
+	}
+	return issueSourceSchemaVersion
+}
+
+// ValidateSchema 严格检查任务版本及来源，拒绝新版本缺锚、旧版本夹带锚和未知版本。
+func (current Task) ValidateSchema() error {
+	if current.SchemaVersion != current.Definition.IssueSource.taskSchemaVersion() {
+		return errors.New("task schema version does not match issue source")
+	}
+	return current.Definition.IssueSource.Validate()
+}
+
+// Validate 保留无来源的旧任务；有来源时只接受指定仓库、确切身份和规范的非零摘要。
+func (source *IssueSource) Validate() error {
+	if source == nil {
+		return nil
+	}
+	if source.Repository != "fxbin/cairn" || source.RepositoryID != cairnRepositoryID ||
+		source.Issue == 0 || source.IssueID == 0 || !issueRevisionDigest.MatchString(source.IssueRevision) ||
+		strings.Trim(strings.TrimPrefix(source.IssueRevision, "sha256:"), "0") == "" {
+		return errors.New("invalid task issue source")
+	}
+	return nil
+}
+
+// Clone 隔离调用方持有的指针，避免后续修改影响被冻结的身份。
+func (source *IssueSource) Clone() *IssueSource {
+	if source == nil {
+		return nil
+	}
+	copy := *source
+	return &copy
+}
+
+// Equal 按值比较两次修订的来源；缺失与空结构不等价。
+func (source *IssueSource) Equal(other *IssueSource) bool {
+	if source == nil || other == nil {
+		return source == other
+	}
+	return *source == *other
+}
+
 // Definition 保存冻结的目标和用户提供的验收条件。Criteria 是新版结构化
 // 合同；为空表示旧任务，完成时按既有可信验证规则兼容评估。
 type Definition struct {
@@ -57,6 +119,7 @@ type Definition struct {
 	Acceptance       []string                       `json:"acceptance"`
 	Criteria         []contract.AcceptanceCriterion `json:"criteria,omitempty"`
 	AcceptanceDigest string                         `json:"acceptance_digest,omitempty"`
+	IssueSource      *IssueSource                   `json:"issue_source,omitempty"`
 }
 
 // Progress 保存用户确认的当前进度与待办。
@@ -104,6 +167,10 @@ type Assignment struct {
 
 // New 创建版本 1 的任务。验收条件在整个生命周期内保持冻结。
 func New(workspaceHash string, definition Definition, now time.Time) (Task, error) {
+	source := definition.IssueSource.Clone()
+	if err := source.Validate(); err != nil {
+		return Task{}, err
+	}
 	goal, err := cleanText(definition.Goal, false)
 	if err != nil {
 		return Task{}, fmt.Errorf("task goal: %w", err)
@@ -113,8 +180,9 @@ func New(workspaceHash string, definition Definition, now time.Time) (Task, erro
 		return Task{}, err
 	}
 	return Task{
-		SchemaVersion: SchemaVersion, ID: ID(domain.NewID("task")), WorkspaceHash: workspaceHash,
-		Definition: Definition{Goal: goal, Acceptance: acceptance, Criteria: criteria, AcceptanceDigest: digest}, Revision: 1, State: Active,
+		SchemaVersion: source.taskSchemaVersion(), ID: ID(domain.NewID("task")), WorkspaceHash: workspaceHash,
+		Definition: Definition{Goal: goal, Acceptance: acceptance, Criteria: criteria, AcceptanceDigest: digest, IssueSource: source},
+		Revision:   1, State: Active,
 		Progress:  Progress{Remaining: append([]string(nil), acceptance...)},
 		CreatedAt: now, UpdatedAt: now,
 	}, nil

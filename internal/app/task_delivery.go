@@ -1,5 +1,5 @@
 // [INPUT]: 依赖同工作区任务、冻结定义、工作流尝试、原始检查证据和本地 Git 观察。
-// [OUTPUT]: 暴露人工门前的只读候选核对，绑定精确工作流序号及提交。
+// [OUTPUT]: 暴露人工门前的只读候选核对，绑定精确工作流序号、可选已审 Issue 来源摘要及提交。
 // [POS]: 不创建验收、授权或新制品，也不替调用者制作候选。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -33,6 +33,7 @@ type TaskDeliveryCheck struct {
 	RecurringSeriesID     string       `json:"recurring_series_id,omitempty"`
 	RecurringSlotIndex    int          `json:"recurring_slot_index,omitempty"`
 	ReworkAttemptsUsed    int          `json:"rework_attempts_used,omitempty"`
+	IssueSourceDigest     string       `json:"issue_source_digest,omitempty"`
 	ReviewedPlanDigest    string       `json:"reviewed_plan_digest"`
 	DefinitionSHA256      string       `json:"definition_sha256"`
 	WorkerRunID           domain.RunID `json:"worker_run_id"`
@@ -151,6 +152,7 @@ func deliveryEvidence(ctx context.Context, scope TaskScope, hash string, view Ta
 		return empty, err
 	}
 	check := TaskDeliveryCheck{TaskID: view.ID, TaskRevision: view.Revision, WorkflowID: w.WorkflowID, Sequence: sequence, Phase: w.Phase, WorkspaceHash: hash, ConfigFingerprint: w.ConfigFingerprint, ReviewedPlanDigest: b.ReviewedPlanDigest, RecurringSeriesID: b.RecurringSeriesID, RecurringSlotIndex: b.RecurringSlotIndex, ReworkAttemptsUsed: rework, DefinitionSHA256: w.Definition.Artifact.SHA256, WorkerRunID: report.WorkerRunID, ProgramRunID: report.ProgramRunID, ReviewRunID: report.ReviewRunID, ReviewEvidenceSHA256: input.ReviewRef.SHA256, VerificationDigest: digest}
+	check.IssueSourceDigest = definition.IssueSourceDigest
 	check.Observation = review.Version
 	for _, e := range report.Coverage.Entries {
 		if e.ObjectID == workflowProgramCoverageID {

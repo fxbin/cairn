@@ -1,5 +1,5 @@
 // [INPUT]: 明确审阅的 Task 修订、模板修订与计划摘要。
-// [OUTPUT]: 当前任务、保存模板及一次性请求上限与审阅锚点一致的只读证据。
+// [OUTPUT]: 当前任务、保存模板、可选 Issue 来源摘要及一次性请求上限与审阅锚点一致的只读证据。
 // [POS]: 不绑定工作流、不启动模型或 Run，不宣称授权执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -24,10 +24,11 @@ type TaskPlanReviewAnchor struct {
 
 // TaskPlanReadiness 返回当前可核验的版本和模板制品。
 type TaskPlanReadiness struct {
-	Anchor           TaskPlanReviewAnchor  `json:"anchor"`
-	TaskID           TaskID                `json:"task_id"`
-	MaxModelRequests uint64                `json:"max_model_requests,omitempty"`
-	Definition       WorkflowDefinitionRef `json:"definition"`
+	Anchor            TaskPlanReviewAnchor  `json:"anchor"`
+	TaskID            TaskID                `json:"task_id"`
+	IssueSourceDigest string                `json:"issue_source_digest,omitempty"`
+	MaxModelRequests  uint64                `json:"max_model_requests,omitempty"`
+	Definition        WorkflowDefinitionRef `json:"definition"`
 }
 
 // CheckTaskPlanReadiness 只读核对 Task、最新保存模板与用户给定的审阅版本。
@@ -67,5 +68,5 @@ func (service Service) CheckTaskPlanReadiness(ctx context.Context, scope TaskSco
 	if !bytes.Equal(savedBody, expectedBody) {
 		return TaskPlanReadiness{}, fmt.Errorf("%w: saved definition differs from reviewed plan", ErrTaskConflict)
 	}
-	return TaskPlanReadiness{Anchor: anchor, TaskID: id, Definition: reference, MaxModelRequests: saved.MaxModelRequests}, nil
+	return TaskPlanReadiness{Anchor: anchor, TaskID: id, Definition: reference, IssueSourceDigest: saved.IssueSourceDigest, MaxModelRequests: saved.MaxModelRequests}, nil
 }
