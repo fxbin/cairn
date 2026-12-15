@@ -71,3 +71,5 @@ template.go: 用户文本模板命令。渲染不执行脚本或读取秘密。
 tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+command_task_pr_snapshot.go: 从标准输入核对有界离线 PR 快照；只取严格本地交付证据，不访问或写入 GitHub。

@@ -589,6 +589,8 @@ Usage:
     No untracked/ignored inputs, links or filters. Projected mode checks that excluded files
     are currently absent and their committed entries unchanged from the specified parent.
     Reports current materialization only; does not prove historical HEAD or grant acceptance.
+  cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
+    Reads one bounded offline JSON snapshot on stdin; performs no remote action and grants no approval.
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]
