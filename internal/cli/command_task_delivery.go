@@ -1,5 +1,5 @@
-// [INPUT]: 依赖任务作用域、用户指定的精确 HEAD 和工作流序号。
-// [OUTPUT]: 暴露 task delivery-check 的只读候选一致性观察。
+// [INPUT]: 依赖任务作用域、用户指定的精确 HEAD、工作流序号和可选 Issue 锚点。
+// [OUTPUT]: 暴露 task delivery-check 的只读候选一致性观察或独立 Issue 绑定候选。
 // [POS]: 不执行 Git 写入，不提交验收，不重新运行任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -19,6 +19,8 @@ import (
 // taskDeliveryCheck 不接受隐式 HEAD、最新序号或重复的锚点参数。
 func (command Command) taskDeliveryCheck(ctx context.Context, arguments []string) int {
 	flags := command.appFlags("task delivery-check", "<task-id> --head <full-sha1> --expect-seq <n>")
+	var issue taskIssueFlags
+	issue.register(flags)
 	var head, projectedBase string
 	flags.Func("projected-base", "opt in to an isolated checkout without protected files; requires exact parent", func(value string) error {
 		if projectedBase != "" || !validDeliveryOID(value) {
@@ -50,10 +52,17 @@ func (command Command) taskDeliveryCheck(ctx context.Context, arguments []string
 		fmt.Fprintln(command.Stderr, "task delivery-check requires --head and --expect-seq")
 		return ExitUsage
 	}
+	if issue.enabled && (projectedBase != "" || !issue.complete()) {
+		fmt.Fprintln(command.Stderr, "offline binding requires one each of --issue-repository, --issue, --issue-revision, --task-revision and --plan-digest, without --projected-base")
+		return ExitUsage
+	}
 	scope, err := command.taskScope(flags)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
+	}
+	if issue.enabled {
+		return command.reportIssueBinding(ctx, scope, flags, head, seq, issue)
 	}
 	var view app.TaskDeliveryCheck
 	if projectedBase == "" {
