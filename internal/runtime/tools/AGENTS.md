@@ -59,6 +59,7 @@ parallel_readonly.go: ReadonlyToolNames 只分类固定只读工具。动态目�
 parallel_readonly_test.go: 回归 ReadonlyToolNames 只分类固定只读工具。动态目录不自动加入并行集合。
 projected_program.go: 纯数据核对已冻结的只读投影验证档位及唯一命令。声明匹配仍不支持执行。
 projected_worker_fixture.go: 在冻结的 Git-free 单文件合成视图中完成固定读写，只返回清理后的诊断摘要。
+projected_visible_read.go: 从当前冻结库存绑定一个已独立选定的文件，只在对应私有视图内尝试一次有界摘要读取。
 project_instructions.go: ProjectInstructions 从受限来源读取并脱敏规约。快照由合同层绑定和校验。
 project_instructions_local_material_test.go: 验证规约发现排除 Git 忽略与运行时材料。
 project_instructions_test.go: 回归 ProjectInstructions 从受限来源读取并脱敏规约。快照由合同层绑定和校验。
