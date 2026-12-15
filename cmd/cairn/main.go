@@ -19,7 +19,10 @@ func main() {
 	if handled, code := app.LaunchTrustedEvaluationChild(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	app.LoadLocalCredentials()
+	// 公开 Issue 查询仅按精确子命令免装载本机凭据；其他入口保持原有启动顺序。
+	if len(os.Args) < 3 || os.Args[1] != "task" || os.Args[2] != "issue-observe" {
+		app.LoadLocalCredentials()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := make(chan os.Signal, 2)
