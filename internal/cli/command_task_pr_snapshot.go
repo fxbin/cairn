@@ -1,6 +1,6 @@
-// [INPUT]: 显式本地候选、任务序号与标准输入的离线 PR 快照。
-// [OUTPUT]: 本地任务证据和外部快照一致性的人工复核提示。
-// [POS]: 不访问 GitHub，不提交或签发授权。
+// [INPUT]: 本地候选与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
+// [OUTPUT]: 离线一致性复核提示或只读 CI 观测结果。
+// [POS]: 仅显式 CI 观测访问 GitHub，不提交或签发授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -92,17 +92,35 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	const label = "task pr-ci-observe"
 	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1>")
-	pull := flags.Uint64("pr", 0, "exact Cairn PR number")
-	run := flags.Uint64("run", 0, "exact Actions run ID")
-	head := flags.String("expect-head", "", "expected source SHA-1")
+	var pull, run uint64
+	var head string
+	number := func(dst *uint64) func(string) error {
+		return func(value string) error {
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil || n == 0 || *dst != 0 || strconv.FormatUint(n, 10) != value {
+				return errors.New("one positive decimal number is required")
+			}
+			*dst = n
+			return nil
+		}
+	}
+	flags.Func("pr", "exact Cairn PR number", number(&pull))
+	flags.Func("run", "exact Actions run ID", number(&run))
+	flags.Func("expect-head", "expected source SHA-1", func(value string) error {
+		if head != "" || !validDeliveryOID(value) {
+			return errors.New("one exact lowercase Git SHA-1 commit is required")
+		}
+		head = value
+		return nil
+	})
 	if !flags.parse(args, 0) {
 		return ExitUsage
 	}
-	if *pull == 0 || *run == 0 || !validDeliveryOID(*head) {
+	if pull == 0 || run == 0 || head == "" {
 		fmt.Fprintln(command.Stderr, label+" requires all three exact anchors")
 		return ExitUsage
 	}
-	obs, err := app.ObserveCairnPRCI(ctx, *pull, *run, *head)
+	obs, err := app.ObserveCairnPRCI(ctx, pull, run, head)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
