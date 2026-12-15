@@ -1,4 +1,4 @@
-// [INPUT]: 接收任务 ID、预期模板修订、可选单次请求上限及显式审阅摘要。
+// [INPUT]: 接收任务 ID、预期模板修订、可选单次请求上限、明确 Git 基线及审阅摘要。
 // [OUTPUT]: 输出离线计划或已保存的模板修订，不启动工作流。
 // [POS]: 将计划行为委托给 App，JSON 输出为 NDJSON。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -10,6 +10,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -19,12 +20,13 @@ import (
 func (command Command) taskPlan(ctx context.Context, subcommand string, arguments []string) int {
 	save := subcommand == "save-plan"
 	label := "task " + subcommand
-	signature := "<task-id> [--expected-revision <n>] [--max-model-requests <n>]"
+	signature := "<task-id> [--expected-revision <n>] [--max-model-requests <n>] [--projected-base <sha>]"
 	if save {
 		signature += " --task-revision <n> --plan-digest <sha256:...>"
 	}
 	flags := command.appFlags(label, signature)
 	limit := modelRequestLimit(flags, "max-model-requests", "repeat the same positive decimal limit at plan and save-plan; shared by Worker and Reviewer, not HTTP retries, tokens or fees; disables delegation")
+	projectedBase := flags.String("projected-base", "", "exact trusted Git base commit; saves scope only, no execution")
 	expected := flags.Uint64("expected-revision", 0, "expected workflow definition revision (0 creates)")
 	var revision uint64
 	var digest string
@@ -35,7 +37,13 @@ func (command Command) taskPlan(ctx context.Context, subcommand string, argument
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if save && (revision == 0 || digest == "") {
+	projected := false
+	flags.Visit(func(option *flag.Flag) {
+		if option.Name == "projected-base" {
+			projected = true
+		}
+	})
+	if (projected && *projectedBase == "") || (save && (revision == 0 || digest == "")) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -46,7 +54,12 @@ func (command Command) taskPlan(ctx context.Context, subcommand string, argument
 	}
 	id := app.TaskID(flags.Arg(0))
 	if save {
-		definition, err := command.Service.SaveTaskPlanWithLimit(ctx, scope, id, revision, *expected, digest, *limit)
+		var definition app.WorkflowDefinition
+		if projected {
+			definition, err = command.Service.SaveProjectedTaskPlan(ctx, scope, id, revision, *expected, digest, *limit, *projectedBase)
+		} else {
+			definition, err = command.Service.SaveTaskPlanWithLimit(ctx, scope, id, revision, *expected, digest, *limit)
+		}
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" failed:", err)
 			return exitFor(err)
@@ -55,10 +68,18 @@ func (command Command) taskPlan(ctx context.Context, subcommand string, argument
 			return command.writeJSONOutput(label, definition)
 		}
 		command.printReviewedTaskLimit(definition.MaxModelRequests)
+		if projected {
+			fmt.Fprintln(command.Stdout, "投影基线仅供审阅，不允许执行。")
+		}
 		fmt.Fprintf(command.Stdout, "definition: %s\nrevision: %d\nNo workflow or run started.\n", definition.ID, definition.Revision)
 		return ExitOK
 	}
-	plan, err := command.Service.PreviewTaskPlanWithLimit(ctx, scope, id, *expected, *limit)
+	var plan app.TaskPlan
+	if projected {
+		plan, err = command.Service.PreviewProjectedTaskPlan(ctx, scope, id, *expected, *limit, *projectedBase)
+	} else {
+		plan, err = command.Service.PreviewTaskPlanWithLimit(ctx, scope, id, *expected, *limit)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -112,6 +133,9 @@ func (command Command) taskPlanReady(ctx context.Context, arguments []string) in
 		return command.writeJSONOutput(label, view)
 	}
 	command.printReviewedTaskLimit(view.MaxModelRequests)
+	if view.ProjectedBaseline != nil {
+		fmt.Fprintln(command.Stdout, "投影基线仅供审阅，不允许执行。")
+	}
 	fmt.Fprintf(command.Stdout, "审阅锚点与已保存模板一致：%s · rev %d\n仅核对，没有绑定工作流或启动运行。\n",
 		view.Definition.ID, view.Definition.Revision)
 	return ExitOK

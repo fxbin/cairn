@@ -1,5 +1,5 @@
-// [INPUT]: Exact local head and parent, plus a checkout without protected files.
-// [OUTPUT]: Bounded projected checkout, index and unchanged protected tree proof.
+// [INPUT]: 本地 Git 树、可选的候选与父提交，以及未物化受保护路径的工作区。
+// [OUTPUT]: 为基线和交付核对共用投影文件、索引与对象校验。
 // [POS]: Local read-only evidence; does not authorize delivery or read excluded blobs.
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -16,6 +16,7 @@ import (
 	"strings"
 )
 
+// projectedCommitTree 读取提交的树地址；指定父提交时要求精确的单亲关系。
 func projectedCommitTree(commit deliveryObject, parent string) (string, error) {
 	header, _, ok := bytes.Cut(commit.body, []byte("\n\n"))
 	lines := strings.Split(string(header), "\n")
@@ -33,8 +34,10 @@ func projectedCommitTree(commit deliveryObject, parent string) (string, error) {
 	return tree, nil
 }
 
+// projectedTreeEntry 只记录树项的模式和对象地址。
 type projectedTreeEntry struct{ mode, oid string }
 
+// projectedGitTree 在条目和深度上限内解析普通 Git 目录，不读取叶子文件。
 func projectedGitTree(ctx context.Context, root, oid string) (map[string]projectedTreeEntry, error) {
 	type directory struct{ path, oid string }
 	todo := []directory{{"", oid}}
@@ -50,6 +53,9 @@ func projectedGitTree(ctx context.Context, root, oid string) (map[string]project
 			ids := make([]string, 0, n)
 			for _, d := range batch {
 				ids = append(ids, d.oid)
+			}
+			if err := projectedCheckHeaders(ctx, root, ids, "tree"); err != nil {
+				return nil, err
 			}
 			objects, err := deliveryBatch(ctx, root, ids, 4<<20)
 			if err != nil {
@@ -99,8 +105,21 @@ func projectedGitTree(ctx context.Context, root, oid string) (map[string]project
 	return result, nil
 }
 
-// CheckProjectedGitDelivery proves that omitted files are absent in the live
-// checkout and unchanged in both commit trees. It never materializes them.
+// projectedProtected 仅按已有敏感路径规则判断目标或其祖先目录。
+func projectedProtected(path string) bool {
+	for {
+		if sensitivePath(path) {
+			return true
+		}
+		i := strings.LastIndexByte(path, '/')
+		if i < 0 {
+			return false
+		}
+		path = path[:i]
+	}
+}
+
+// CheckProjectedGitDelivery 核对未物化的受保护文件在父树和候选树中完全一致。
 func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, base string) (LocalGitDelivery, error) {
 	var empty LocalGitDelivery
 	if !deliveryOID.MatchString(base) || base == head {
@@ -134,38 +153,36 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 	if err != nil {
 		return empty, err
 	}
-	// The regular inventory rejects any physically present protected path.
+	check, err := workspace.projectedCheckout(ctx, root, before, after)
+	if err != nil {
+		return empty, err
+	}
+	check.Head, check.Tree, check.Parent = head, tree, base
+	return check, nil
+}
+
+// projectedCheckout 在读取可见文件前拒绝物化的受保护路径，并核对完整索引和两棵树的排除范围。
+func (workspace Workspace) projectedCheckout(ctx context.Context, root *os.Root, before, after map[string]projectedTreeEntry) (LocalGitDelivery, error) {
+	var empty LocalGitDelivery
 	inv := deliveryInventory{root: root, workspace: workspace, remaining: 2049, byteLimit: 24 << 20, index: map[string]string{}, objects: map[string]deliveryObject{}}
-	if _, err = inv.directory(ctx, "."); err != nil {
+	if _, err := inv.directory(ctx, "."); err != nil {
 		return empty, err
 	}
 	omitted, visible := 0, 0
 	var omittedIDs []string
-	protected := func(path string) bool {
-		for {
-			if sensitivePath(path) {
-				return true
-			}
-			i := strings.LastIndexByte(path, '/')
-			if i < 0 {
-				return false
-			}
-			path = path[:i]
-		}
-	}
 	for path, entry := range before {
-		if workspace.Ignore(path) && !protected(path) {
+		if workspace.Ignore(path) && !projectedProtected(path) {
 			return empty, errDeliveryLayout
 		}
-		if protected(path) && after[path] != entry {
+		if projectedProtected(path) && after[path] != entry {
 			return empty, errDeliveryMismatch
 		}
 	}
 	for path, entry := range after {
-		if workspace.Ignore(path) && !protected(path) {
+		if workspace.Ignore(path) && !projectedProtected(path) {
 			return empty, errDeliveryLayout
 		}
-		if protected(path) {
+		if projectedProtected(path) {
 			if before[path] != entry {
 				return empty, errDeliveryMismatch
 			}
@@ -186,15 +203,15 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 	if len(inv.index) != visible {
 		return empty, errDeliveryMismatch
 	}
-	if err := projectedCheckBlobHeaders(ctx, workspace.Root, omittedIDs); err != nil {
+	if err := projectedCheckHeaders(ctx, workspace.Root, omittedIDs, "blob"); err != nil {
 		return empty, err
 	}
 	for path, entry := range after {
-		if protected(path) && entry.mode != "40000" {
+		if projectedProtected(path) && entry.mode != "40000" {
 			inv.index[path] = entry.mode + " " + entry.oid
 		}
 	}
-	if err = inv.checkIndex(); err != nil {
+	if err := inv.checkIndex(); err != nil {
 		return empty, err
 	}
 	ids := make([]string, 0, visible)
@@ -212,11 +229,11 @@ func (workspace Workspace) CheckProjectedGitDelivery(ctx context.Context, head, 
 			return empty, errDeliveryMismatch
 		}
 	}
-	return LocalGitDelivery{Head: head, Tree: tree, Parent: base, Observation: observationDigest(inv.entries), Files: visible, Bytes: inv.size, Projection: "protected-absent-v1", Omitted: omitted}, nil
+	return LocalGitDelivery{Observation: observationDigest(inv.entries), Files: visible, Bytes: inv.size, Projection: "protected-absent-v1", Omitted: omitted}, nil
 }
 
-// projectedCheckBlobHeaders 仅确认受保护对象可用且为 blob，不输出文件内容。
-func projectedCheckBlobHeaders(ctx context.Context, root string, ids []string) error {
+// projectedCheckHeaders 在读取对象前仅确认其类型，受保护文件止于此步。
+func projectedCheckHeaders(ctx context.Context, root string, ids []string, kind string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -226,7 +243,7 @@ func projectedCheckBlobHeaders(ctx context.Context, root string, ids []string) e
 	}
 	for _, id := range ids {
 		line, rest, ok := bytes.Cut(out, []byte{'\n'})
-		if !ok || string(line) != id+" blob" {
+		if !ok || string(line) != id+" "+kind {
 			return errDeliveryMismatch
 		}
 		out = rest

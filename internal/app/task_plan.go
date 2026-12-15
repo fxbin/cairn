@@ -55,6 +55,11 @@ func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 
 // SaveTaskPlanWithLimit 在工作区锁内重建原计划，缺失或更改上限都会改变摘要并阻止保存。
 func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64) (WorkflowDefinition, error) {
+	return service.saveTaskPlan(ctx, scope, id, taskRevision, expected, digest, maxRequests, "")
+}
+
+// saveTaskPlan 在同一工作区锁内重建审阅范围和计划，随后精确持久化。
+func (service Service) saveTaskPlan(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string) (WorkflowDefinition, error) {
 	if taskRevision == 0 || digest == "" {
 		return WorkflowDefinition{}, errors.New("task plan save requires a reviewed task revision and plan digest")
 	}
@@ -74,7 +79,7 @@ func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScop
 	if view.Revision != taskRevision {
 		return WorkflowDefinition{}, fmt.Errorf("%w: preview the current task plan before saving", ErrTaskConflict)
 	}
-	plan, err := proposeTaskPlanWithLimit(view, expected, maxRequests)
+	plan, err := observeTaskPlan(ctx, scope, view, expected, maxRequests, base)
 	if err != nil {
 		return WorkflowDefinition{}, err
 	}
@@ -82,7 +87,7 @@ func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScop
 		return WorkflowDefinition{}, fmt.Errorf("%w: plan digest does not match the reviewed plan", ErrTaskConflict)
 	}
 	d := plan.Definition
-	if d.MaxModelRequests != 0 || d.IssueSourceDigest != "" {
+	if d.MaxModelRequests != 0 || d.IssueSourceDigest != "" || d.ProjectedBaseline != nil {
 		return persistWorkflowDefinition(ctx, WorkflowScope(scope), d)
 	}
 	return service.saveWorkflowDefinition(ctx, WorkflowScope(scope), WorkflowDefinitionDraft{

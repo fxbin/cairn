@@ -33,6 +33,7 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 		return SavedTaskPlanReview{}, ErrTaskConflict
 	}
 	var limit uint64
+	var projected *WorkflowDefinition
 	if view.Definition.IssueSource != nil {
 		saved, err := service.ReadWorkflowDefinition(ctx, WorkflowScope(scope), taskPlanDefinitionID(id), definitionRevision)
 		if err != nil {
@@ -42,8 +43,16 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 			return SavedTaskPlanReview{}, err
 		}
 		limit = saved.MaxModelRequests
+		if saved.ProjectedBaseline != nil {
+			projected = &saved
+		}
 	}
-	plan, err := proposeTaskPlanWithLimit(view, definitionRevision-1, limit)
+	var plan TaskPlan
+	if projected == nil {
+		plan, err = proposeTaskPlanWithLimit(view, definitionRevision-1, limit)
+	} else {
+		plan, err = reviewedTaskPlan(view.Task, taskRevision, *projected)
+	}
 	if err != nil {
 		return SavedTaskPlanReview{}, err
 	}
@@ -52,6 +61,10 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 		return SavedTaskPlanReview{}, err
 	}
 	review := SavedTaskPlanReview{Plan: plan}
+	if projected != nil {
+		review.Reason = "projected_execution_not_enabled"
+		return review, nil
+	}
 	// 检查失败不否认已核验的草案，也不把错误伪称为执行成功。
 	admission, err := service.CheckReviewedTaskExecution(ctx, scope, id, anchor)
 	if err != nil {

@@ -32,6 +32,7 @@ exec_session_test.go: 回归 ExecSession 显式启用受控 tmux 生命周期。
 exec_workspace_boundary_test.go: 验证进程只能写入工作区与合法临时根。
 git_delivery.go: 从有界本地普通文件同时重建 Git 树与 verifier 工作区观察，核对普通 v2 索引和本地对象。只报告本次物化的文件与权限，不代表其他检出结果。
 
+git_delivery_baseline.go: 显式核对指定基线与精简工作区、完整索引，返回可见观察和受保护元数据清单摘要；不代表历史执行或授权。
 git_delivery_local.go: 仅允许常规 SHA-1 克隆；拒绝链接、外部对象、部分克隆、替换和不支持的配置。使用固定环境的系统 Git 读取原始对象，不运行模型工具或写 Git。
 git_delivery_projection.go: 独立工作区显式绑定父提交，核对完整索引和可见文件证据。被排除的跟踪文件须未物化，父与候选树的条目须一致。
 

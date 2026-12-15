@@ -7,6 +7,7 @@ App 仅通过显式命令连接运行；Scheduler 尚未接线。
 ## 成员
 
 AGENTS.md: 模块职责地图与成员入口。
+projected_plan.go: 可选投影基线制品只保存可见范围与受保护元数据摘要，不授予执行。
 definition.go: 冻结线性节点、验收合同、制品依赖、可选任务来源摘要、请求限额与返工区间。
 definition_test.go: 回归验收合同快照、审查边界和版本化回放。
 events.go: 冻结事件编码、哈希链与顺序投影。独立于运行 Journal。

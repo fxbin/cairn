@@ -139,6 +139,7 @@ task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制�
 task_plan_first_start.go: 在工作区锁下确认精确的未消费准备绑定，首次开始不兼作继续、定时派发或重跑。
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
+task_plan_projection.go: 显式预览和冻结受保护路径未物化的本地基线；始终拒绝投影计划执行。
 task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来源与单次请求上限纳入审阅摘要和冻结模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
