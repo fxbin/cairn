@@ -228,3 +228,5 @@ workflow_verification_report.go: 绑定冻结范围、覆盖事实、Finding 与
 workflow_verification_report_test.go: 回归缺失证据和独立发现不会产生错误通过。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
+task_issue_github.go: 匿名复读 Cairn 公开 Issue 身份与状态摘要，不证明正文、创建任务或授权。
+task_pr_checkout.go: 有界核对同次四门检出制品的声明，不认证来源、不授予权限。
