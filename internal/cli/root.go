@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付核对、隔离候选核验、审阅计划与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -596,6 +596,12 @@ Usage:
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
     Reads public Cairn CI metadata only; never proves the checkout or authorizes a merge.
+  cairn task pr-checkout-inspect --pr <n> --run <n> --attempt <n> --expect-base <sha1> --expect-head <sha1> --expect-integration <sha1> [--json]
+    Offline fxbin/cairn main only. Supply independent full lowercase SHA-1 anchors.
+    Stdin: one JSON object (256 KiB max), schema="cairn-pr-checkout-bundle-v2", jobs[4], artifacts[4].
+    Job: id, run_id, run_attempt, head_sha, name, status, conclusion, check_run_id, steps.
+    Step: number, name, status, conclusion. Artifact: id, name, digest, zip_base64 (16 KiB decoded).
+    Untrusted consistency only. Never authenticates checkout, approves or authorizes a merge.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
     Reads one bounded offline JSON snapshot on stdin; performs no remote action and grants no approval.
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
