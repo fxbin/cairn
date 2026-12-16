@@ -8,6 +8,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 AGENTS.md: 模块职责地图与文件成员入口。
 task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行与尝试，不授权合并。
+task_pr_premerge.go: 显式双次核对开放 PR、公开主线和运行套件关联，不认证检出或合并资格。
 task_pr_evidence.go: 将离线 PR/CI 快照与严格任务回执核对，只返回人工复核提示。
 task_pr_workflow_source.go: 离线核对集成提交双亲和固定工作流字节与独立复核摘要，不认证运行。
 task_pr_checkout_join.go: 核对公开检查关联与同轮 v2 检出制品，不认证来源或运行。
