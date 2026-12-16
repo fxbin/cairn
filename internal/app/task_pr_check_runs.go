@@ -41,7 +41,11 @@ func observeCairnPRChecks(ctx context.Context, pull, run, attempt uint64, head, 
 		!validPRAuditObject(head) || !validPRAuditObject(base) || head == base {
 		return out, prCIError{ErrPRCIUnverified, "invalid check-run anchors"}
 	}
-	observation, err := observeCairnPRCI(ctx, pull, run, head, premerge, func(get func(string, any) error, pr auditPullRef, rr auditActionsRun, jobs []auditActionsJob) error {
+	var expected *premergeExpectation
+	if premerge {
+		expected = &premergeExpectation{base: base, attempt: attempt}
+	}
+	observation, err := observeCairnPRCI(ctx, pull, run, head, expected, func(get func(string, any) error, pr auditPullRef, rr auditActionsRun, jobs []auditActionsJob) error {
 		if pr.Base.SHA != base || rr.Attempt != attempt {
 			return prCIError{ErrPRCIStale, "base or attempt differs from check-run anchors"}
 		}

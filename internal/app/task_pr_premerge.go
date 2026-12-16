@@ -21,6 +21,12 @@ func ObserveCairnPRPremerge(ctx context.Context, pull, run, attempt uint64, head
 	return observeCairnPRChecks(ctx, pull, run, attempt, head, base, true)
 }
 
+// premergeExpectation 在读取套件与作业之前先核对调用方独立指定的尝试和基线。
+type premergeExpectation struct {
+	base    string
+	attempt uint64
+}
+
 // premergeRepository 只取仓库编号和全名；精简的关联对象可能仅提供编号。
 type premergeRepository struct {
 	ID       uint64 `json:"id"`

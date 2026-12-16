@@ -120,7 +120,7 @@ type auditActionsRun struct {
 
 // ObserveCairnPRCI 只读取固定公开仓库和固定工作流的最少元数据。
 func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIObservation, error) {
-	return observeCairnPRCI(ctx, pull, run, head, false, nil)
+	return observeCairnPRCI(ctx, pull, run, head, nil, nil)
 }
 
 // auditActionsJob 将传输层检查链接与原有观察输出分开。
@@ -130,7 +130,7 @@ type auditActionsJob struct {
 }
 
 // observeCairnPRCI 在前后身份核对之间运行可选检查观测。
-func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, premerge bool, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
+func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expected *premergeExpectation, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
 	var zero PRCIObservation
 	if pull == 0 || run == 0 || !validPRAuditObject(head) {
 		return zero, prCIError{ErrPRCIUnverified, "invalid PR, run, or expected head"}
@@ -168,6 +168,7 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, premer
 		}
 		return nil
 	}
+	premerge := expected != nil
 	var pr, afterPR auditPullRef
 	var rr, afterRun auditActionsRun
 	prURL, runURL := fmt.Sprintf("pulls/%d", pull), fmt.Sprintf("actions/runs/%d", run)
@@ -181,6 +182,9 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, premer
 		return zero, err
 	}
 	if premerge {
+		if pr.Base.SHA != expected.base || rr.Attempt != expected.attempt {
+			return zero, prCIError{ErrPRCIStale, "base or attempt differs from premerge anchors"}
+		}
 		if err := checkPremergeWindow(get, pr, rr); err != nil {
 			return zero, err
 		}
