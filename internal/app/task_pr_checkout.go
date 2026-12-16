@@ -40,12 +40,17 @@ type PRCheckoutObservation struct {
 	ClaimedCommit      string
 }
 
-// validPRCheckoutAnchor 只检查检出身份；工作流可信度、任务和审查留给其他独立检查。
-func validPRCheckoutAnchor(anchor PRAuditAnchor) bool {
+// validPRCheckoutPullAnchor 核对 PR 和同次运行的固定身份；目录诊断不涉及集成提交。
+func validPRCheckoutPullAnchor(anchor PRAuditAnchor) bool {
 	return anchor.Repository == prAuditProject && anchor.BaseBranch == "main" && anchor.Policy == prAuditPolicy &&
-		anchor.Pull != 0 && anchor.Run != 0 && anchor.Attempt != 0 &&
-		validPRAuditObject(anchor.Base) && validPRAuditObject(anchor.Head) && validPRAuditObject(anchor.ExpectedIntegration) &&
-		anchor.Base != anchor.Head && anchor.Base != anchor.ExpectedIntegration && anchor.Head != anchor.ExpectedIntegration
+		anchor.Pull != 0 && anchor.Run != 0 && anchor.Attempt != 0 && validPRAuditObject(anchor.Base) &&
+		validPRAuditObject(anchor.Head) && anchor.Base != anchor.Head
+}
+
+// validPRCheckoutAnchor 额外要求独立指定的集成提交，用于消费实际归档。
+func validPRCheckoutAnchor(anchor PRAuditAnchor) bool {
+	return validPRCheckoutPullAnchor(anchor) && validPRAuditObject(anchor.ExpectedIntegration) &&
+		anchor.Base != anchor.ExpectedIntegration && anchor.Head != anchor.ExpectedIntegration
 }
 
 // prCheckoutReceipt 按生产端 sort_keys=True 的字典序排列；仅 v2 含检查编号与工作流提交。

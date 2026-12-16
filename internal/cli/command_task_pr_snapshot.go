@@ -209,7 +209,7 @@ func uniqueSnapshotFlags(args []string, flags *appCommandFlags) bool {
 // taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
 func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	const label = "task pr-ci-observe"
-	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge]]")
+	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog]]")
 	var checkRuns, seenCheckRuns bool
 	flags.BoolFunc("check-runs", "match only public Actions job and check-run metadata; no checkout or approval proof", func(value string) error {
 		enabled, err := strconv.ParseBool(value)
@@ -226,6 +226,15 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 			return errors.New("specify --premerge at most once with a valid boolean value")
 		}
 		premerge, seenPremerge = enabled, true
+		return nil
+	})
+	var checkoutCatalog, seenCheckoutCatalog bool
+	flags.BoolFunc("checkout-catalog", "match all four artifact catalog entries for attempt 1 without downloading", func(value string) error {
+		enabled, err := strconv.ParseBool(value)
+		if seenCheckoutCatalog || err != nil {
+			return errors.New("specify --checkout-catalog at most once with a valid boolean value")
+		}
+		checkoutCatalog, seenCheckoutCatalog = enabled, true
 		return nil
 	})
 	var pull, run, attempt uint64
@@ -268,10 +277,21 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" --premerge requires --check-runs")
 		return ExitUsage
 	}
+	if seenCheckoutCatalog && !checkRuns {
+		fmt.Fprintln(command.Stderr, label+" --checkout-catalog requires --check-runs")
+		return ExitUsage
+	}
 	if checkRuns {
 		if base == "" || base == head || attempt == 0 {
 			fmt.Fprintln(command.Stderr, label+" --check-runs requires a distinct --expect-base and --expect-attempt")
 			return ExitUsage
+		}
+		if checkoutCatalog {
+			if attempt != 1 {
+				fmt.Fprintln(command.Stderr, label+" --checkout-catalog requires --expect-attempt 1")
+				return ExitUsage
+			}
+			return command.taskPRCheckoutCatalogObserve(ctx, label, pull, run, attempt, head, base, premerge, flags.jsonOutput)
 		}
 		observe := app.ObserveCairnPRCheckRuns
 		if premerge {
@@ -302,6 +322,24 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 		return command.writeJSONOutput(label, obs)
 	}
 	writeCairnPRCIObservation(command.Stdout, obs)
+	return ExitOK
+}
+
+// taskPRCheckoutCatalogObserve 只显示同次比对过的目录信息，不推断归档内容或授予权限。
+func (command Command) taskPRCheckoutCatalogObserve(ctx context.Context, label string, pull, run, attempt uint64, head, base string, premerge, jsonOutput bool) int {
+	obs, err := app.ObserveCairnPRCheckoutCatalog(ctx, pull, run, attempt, head, base, premerge)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" checkout-catalog failed:", err)
+		return ExitFailed
+	}
+	if jsonOutput {
+		return command.writeJSONOutput(label, obs)
+	}
+	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %d public checkout catalog entries matched; PR association verified=%t; no archive downloaded; tested checkout unverified; no approval or merge authorization\n",
+		obs.CheckRuns.Pull, obs.CheckRuns.Run, obs.CheckRuns.Attempt, len(obs.Artifacts), obs.CheckRuns.RunAssociationVerified)
+	for _, entry := range obs.Artifacts {
+		fmt.Fprintf(command.Stdout, "  artifact %s: %d %s (%d bytes)\n", entry.Name, entry.ID, entry.Digest, entry.SizeInBytes)
+	}
 	return ExitOK
 }
 

@@ -11,6 +11,8 @@ task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行
 task_pr_premerge.go: 显式双次核对开放 PR、公开主线和运行套件关联，不认证检出或合并资格。
 task_pr_evidence.go: 将离线 PR/CI 快照与严格任务回执核对，只返回人工复核提示。
 task_pr_workflow_source.go: 离线核对集成提交双亲和固定工作流字节与独立复核摘要，不认证运行。
+task_pr_checkout_catalog_observe.go: 显式在同一只读观察窗口对照第一次尝试的作业、检查关联和制品目录，不下载制品。
+task_pr_checkout_catalog.go: 仅离线比对同次四门的固定检出、上传步骤和单次完整制品目录，不下载或认证制品。
 task_pr_checkout_join.go: 核对公开检查关联与同轮 v2 检出制品，不认证来源或运行。
 task_pr_ci_evidence.go: 在同一锚点核对工作流字节与检出证据，只报告离线一致性。
 task_pr_recovery.go: 核对同轮任务、PR 和 CI 记录，丢弃不匹配回包，仅给出只读复核状态。
@@ -137,6 +139,7 @@ subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不�
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
 task_issue_plan.go: 在两次只读核对已保存计划之间匿名复读指定 Issue 的元数据，不执行或授权。
+task_issue_delivery.go: 仅显式调用时在两次严格本地绑定核对之间匿名复读公开 Issue，要求匹配完整冻结来源与先前候选，不授权验收。
 task_issue_binding.go: 只读核对手动选定的 Issue 元数据和严格交付证据。候选摘要仅供独立留存、复查，不能证明创建时的关联或授予权限。
 task_delivery.go: 一次性已审任务及有独立领取证据的请求限额周期任务，以及经固定检查失败后有界返工的自主任务，在显式任务验收前按精确序号复核独立报告、冻结计划及本地提交，按制品返回可选来源摘要。前后观察须一致；不签发历史证明，不代替人工验收。
 
