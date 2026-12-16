@@ -20,7 +20,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 查看成功运行中四项检出制品的编号和摘要时，在 `--check-runs` 之外加 `--checkout-catalog`（只支持 `--expect-attempt 1`，也可加 `--premerge`）。此模式对照公开作业步骤与完整目录，多余、过期或身份不符的条目会使核对失败。它不下载归档，也不能证明实际检出。`--json` 输出 `check_runs` 和 `artifacts` 两部分，不能直接用作离线归档输入。需要留存同次作业步骤时，再显式加 `--checkout-evidence`（要求 `--checkout-catalog --json`），输出会增加与离线 v2 的 `checkout.jobs` 兼容的四项作业记录，每项只含原始前五步和相应的检查编号，无额外网络读取。仍须另行取得四份原始 ZIP，并从独立记录固定 PR、运行、尝试、两端与集成提交；组合核对另需已复核的工作流对象和摘要。
 
-要把留存的目录也纳入离线核对，给组合模式再加 `--require-catalog`。按帮助中的新格式，将留存记录的 `check_runs` 和 `artifacts` 放进 `catalog`，把能独立取得的作业步骤放进 `checkout.jobs`（如使用作业导出，可直接用其中的 `jobs`）；仍在 `checkout.artifacts` 提供原始 ZIP 字节。核对器按制品编号匹配，不按数组顺序，也不把离线目录当成最新状态。
+要把留存的目录也纳入离线核对，给组合模式加 `--require-catalog`。可以直接把完整的 `--checkout-evidence --json` 输出放进 `capture`，再单独提供四份 ZIP（只需编号和 Base64 字节）以及已复核的工作流 Git 对象，不必手工拆分作业和目录或重抄名称、摘要。原 `catalog` + `checkout` 格式继续支持。两种格式都按编号匹配，不按顺序，也不把离线目录当作最新状态。
 
 需要连同任务创建时冻结的 Issue 来源一起核对时，使用 `pr-snapshot-check` 的严格模式（完整参数见 `cairn --help`）。Issue 修订摘要、PR、工作流、运行、尝试次数和集成提交须从独立可信记录取得，不能从待核对的 JSON 反填。省略全部严格参数只核对交付快照，不核对冻结来源。
 
