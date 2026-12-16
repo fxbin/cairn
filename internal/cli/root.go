@@ -594,6 +594,10 @@ Usage:
     No untracked/ignored inputs, links or filters. Projected mode checks that excluded files
     are currently absent and their committed entries unchanged from the specified parent.
     Reports current materialization only; does not prove historical HEAD or grant acceptance.
+    Optional offline Issue binding: --issue-repository fxbin/cairn --issue <n> --issue-revision <sha256:...>
+    --task-revision <n> --plan-digest <sha256:...> [--expect-binding <sha256:...>], without --projected-base.
+    Add both --issue-repository-id 1339594836 and --issue-id <database-id> and require --expect-binding
+    to recheck current public Issue metadata anonymously. No proof of prior content or a PR link.
   cairn task issue-observe --issue <n> [--json]
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
