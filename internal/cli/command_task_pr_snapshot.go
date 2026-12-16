@@ -209,7 +209,7 @@ func uniqueSnapshotFlags(args []string, flags *appCommandFlags) bool {
 // taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
 func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	const label = "task pr-ci-observe"
-	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog]]")
+	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog [--checkout-evidence --json]]]")
 	var checkRuns, seenCheckRuns bool
 	flags.BoolFunc("check-runs", "match only public Actions job and check-run metadata; no checkout or approval proof", func(value string) error {
 		enabled, err := strconv.ParseBool(value)
@@ -235,6 +235,15 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 			return errors.New("specify --checkout-catalog at most once with a valid boolean value")
 		}
 		checkoutCatalog, seenCheckoutCatalog = enabled, true
+		return nil
+	})
+	var checkoutEvidence, seenCheckoutEvidence bool
+	flags.BoolFunc("checkout-evidence", "include only the five v2 evidence steps per job in the catalog JSON", func(value string) error {
+		enabled, err := strconv.ParseBool(value)
+		if seenCheckoutEvidence || err != nil {
+			return errors.New("specify --checkout-evidence at most once with a valid boolean value")
+		}
+		checkoutEvidence, seenCheckoutEvidence = enabled, true
 		return nil
 	})
 	var pull, run, attempt uint64
@@ -281,6 +290,10 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" --checkout-catalog requires --check-runs")
 		return ExitUsage
 	}
+	if seenCheckoutEvidence && (!checkoutCatalog || !checkRuns || !flags.jsonOutput) {
+		fmt.Fprintln(command.Stderr, label+" --checkout-evidence requires --checkout-catalog, --check-runs and --json")
+		return ExitUsage
+	}
 	if checkRuns {
 		if base == "" || base == head || attempt == 0 {
 			fmt.Fprintln(command.Stderr, label+" --check-runs requires a distinct --expect-base and --expect-attempt")
@@ -291,7 +304,7 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 				fmt.Fprintln(command.Stderr, label+" --checkout-catalog requires --expect-attempt 1")
 				return ExitUsage
 			}
-			return command.taskPRCheckoutCatalogObserve(ctx, label, pull, run, attempt, head, base, premerge, flags.jsonOutput)
+			return command.taskPRCheckoutCatalogObserve(ctx, label, pull, run, attempt, head, base, premerge, checkoutEvidence, flags.jsonOutput)
 		}
 		observe := app.ObserveCairnPRCheckRuns
 		if premerge {
@@ -326,8 +339,12 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 }
 
 // taskPRCheckoutCatalogObserve 只显示同次比对过的目录信息，不推断归档内容或授予权限。
-func (command Command) taskPRCheckoutCatalogObserve(ctx context.Context, label string, pull, run, attempt uint64, head, base string, premerge, jsonOutput bool) int {
-	obs, err := app.ObserveCairnPRCheckoutCatalog(ctx, pull, run, attempt, head, base, premerge)
+func (command Command) taskPRCheckoutCatalogObserve(ctx context.Context, label string, pull, run, attempt uint64, head, base string, premerge, checkoutEvidence, jsonOutput bool) int {
+	observe := app.ObserveCairnPRCheckoutCatalog
+	if checkoutEvidence {
+		observe = app.ObserveCairnPRCheckoutEvidence
+	}
+	obs, err := observe(ctx, pull, run, attempt, head, base, premerge)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" checkout-catalog failed:", err)
 		return ExitFailed
