@@ -1,5 +1,5 @@
-// [INPUT]: 独立指定的 PR、运行、尝试和三个提交，以及有界标准输入。
-// [OUTPUT]: 仅报告未经认证的 v2 元数据一致性，不返回原始输入。
+// [INPUT]: 独立指定的 PR、运行、尝试和三个提交，可选复核摘要及有界标准输入。
+// [OUTPUT]: 仅报告未经认证的 v2 或组合证据一致性，不返回原始输入。
 // [POS]: 命令边界不读取凭据、文件路径或远端，不进入任务验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -52,11 +53,12 @@ type checkoutArtifact struct {
 }
 
 // checkoutFlags 只接受一组完整且不重复的外部锚点，不能由输入包自行决定。
-func checkoutFlags(args []string) (app.PRAuditAnchor, bool, bool) {
+func checkoutFlags(args []string) (app.PRAuditAnchor, string, bool, bool) {
 	a := app.PRAuditAnchor{Repository: "fxbin/cairn", BaseBranch: "main", Policy: "cairn-pr-v1"}
 	numbers := map[string]*uint64{"--pr": &a.Pull, "--run": &a.Run, "--attempt": &a.Attempt}
 	commits := map[string]*string{"--expect-head": &a.Head, "--expect-base": &a.Base, "--expect-integration": &a.ExpectedIntegration}
 	asJSON := false
+	var approvedDigest string
 	for len(args) > 0 {
 		flag := args[0]
 		args = args[1:]
@@ -65,25 +67,35 @@ func checkoutFlags(args []string) (app.PRAuditAnchor, bool, bool) {
 			continue
 		}
 		if len(args) == 0 {
-			return a, false, false
+			return a, "", false, false
 		}
 		v := args[0]
 		args = args[1:]
 		if dst := numbers[flag]; dst != nil {
 			n, err := strconv.ParseUint(v, 10, 63)
 			if err != nil || n == 0 || v[0] == '0' {
-				return a, false, false
+				return a, "", false, false
 			}
 			*dst = n
 			delete(numbers, flag)
 		} else if dst := commits[flag]; dst != nil && validDeliveryOID(v) && strings.Trim(v, "0") != "" {
 			*dst = v
 			delete(commits, flag)
+		} else if flag == "--expect-workflow" && a.WorkflowID == 0 {
+			n, err := strconv.ParseUint(v, 10, 63)
+			if err != nil || n == 0 || strconv.FormatUint(n, 10) != v {
+				return a, "", false, false
+			}
+			a.WorkflowID = n
+		} else if flag == "--reviewed-workflow-sha256" && approvedDigest == "" && validCheckoutWorkflowDigest(v) {
+			approvedDigest = v
 		} else {
-			return a, false, false
+			return a, "", false, false
 		}
 	}
-	return a, asJSON, len(numbers) == 0 && len(commits) == 0 && a.Head != a.Base && a.ExpectedIntegration != a.Base && a.ExpectedIntegration != a.Head
+	return a, approvedDigest, asJSON, len(numbers) == 0 && len(commits) == 0 &&
+		a.Head != a.Base && a.ExpectedIntegration != a.Base && a.ExpectedIntegration != a.Head &&
+		(a.WorkflowID != 0) == (approvedDigest != "")
 }
 
 // decodeCheckoutBundle 对照规范化前后字段，拒绝重复、别名、遗漏、非规范编码和多余输入。
@@ -116,21 +128,19 @@ func decodeCheckoutBundle(r io.Reader) ([]app.PRCheckoutJobV2, []app.PRCheckoutA
 		}
 		archives = append(archives, app.PRCheckoutArtifactV2{ID: a.ID, PRCheckoutArtifact: app.PRCheckoutArtifact{Name: a.Name, Digest: a.Digest, ZIP: a.ZIP}})
 	}
-	original, err := canonicaljson.Marshal(json.RawMessage(raw))
-	if err != nil {
-		return nil, nil, false
-	}
-	typed, err := canonicaljson.Marshal(b)
-	return jobs, archives, err == nil && bytes.Equal(original, typed)
+	return jobs, archives, sameCheckoutCanonicalJSON(raw, b)
 }
 
 // taskPRCheckoutInspect 只输出离线观测；诊断不回显输入、步骤或归档内容。
 func (command Command) taskPRCheckoutInspect(args []string) int {
 	const label = "task pr-checkout-inspect"
-	anchor, asJSON, ok := checkoutFlags(args)
+	anchor, approvedDigest, asJSON, ok := checkoutFlags(args)
 	if !ok {
 		fmt.Fprintln(command.Stderr, label+" requires six exact anchors; see cairn help")
 		return ExitUsage
+	}
+	if approvedDigest != "" {
+		return command.taskPRCheckoutSourceInspect(label, anchor, approvedDigest, asJSON, os.Stdin)
 	}
 	jobs, archives, ok := decodeCheckoutBundle(os.Stdin)
 	if !ok {
@@ -146,5 +156,97 @@ func (command Command) taskPRCheckoutInspect(args []string) int {
 		return command.writeJSONOutput(label, obs)
 	}
 	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d claimed=%s: %s; no approval or merge authorization\n", obs.Pull, obs.Run, obs.Attempt, obs.ClaimedCommit, obs.Status)
+	return ExitOK
+}
+
+// validCheckoutWorkflowDigest 拒绝非规范或未指定的信任锚。
+func validCheckoutWorkflowDigest(value string) bool {
+	sum, ok := strings.CutPrefix(value, "sha256:")
+	if !ok || len(sum) != 64 || strings.ToLower(sum) != sum || strings.Trim(sum, "0") == "" {
+		return false
+	}
+	_, err := hex.DecodeString(sum)
+	return err == nil
+}
+
+// checkoutSourceBundle 用 JSON 对象包裹已有 v2 合同和作业检查输出，不从包内决定锚点。
+type checkoutSourceBundle struct {
+	Schema        string                `json:"schema"`
+	Checkout      json.RawMessage       `json:"checkout"`
+	CheckRuns     json.RawMessage       `json:"check_runs"`
+	WorkflowProof checkoutWorkflowProof `json:"workflow_proof"`
+}
+
+// checkoutWorkflowProof 只允许固定路径上的五个原始 Git 对象正文，不允许下载位置。
+type checkoutWorkflowProof struct {
+	Commit        []byte `json:"commit_base64"`
+	RootTree      []byte `json:"root_tree_base64"`
+	GitHubTree    []byte `json:"github_tree_base64"`
+	WorkflowsTree []byte `json:"workflows_tree_base64"`
+	WorkflowBlob  []byte `json:"workflow_blob_base64"`
+}
+
+// sameCheckoutCanonicalJSON 拒绝重复、别名、未知字段和非规范 Base64。
+func sameCheckoutCanonicalJSON(raw []byte, value any) bool {
+	original, err := canonicaljson.Marshal(json.RawMessage(raw))
+	if err != nil {
+		return false
+	}
+	typed, err := canonicaljson.Marshal(value)
+	return err == nil && bytes.Equal(original, typed)
+}
+
+// decodeCheckoutSourceBundle 复用原 v2 包解析；公开观察数据是本轮提供的离线记录，不是认证。
+func decodeCheckoutSourceBundle(r io.Reader) (app.PRCIEvidence, bool) {
+	const limit = 2 << 20
+	const checkRunsLimit = 16 << 10
+	var zero app.PRCIEvidence
+	var bundle checkoutSourceBundle
+	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil || len(raw) > limit || !utf8.Valid(raw) || json.Unmarshal(raw, &bundle) != nil ||
+		bundle.Schema != "cairn-pr-checkout-source-v1" || len(bundle.CheckRuns) > checkRunsLimit {
+		return zero, false
+	}
+	workflow := bundle.WorkflowProof
+	if len(workflow.Commit) == 0 || len(workflow.Commit) > 64<<10 {
+		return zero, false
+	}
+	for _, object := range [][]byte{workflow.RootTree, workflow.GitHubTree, workflow.WorkflowsTree, workflow.WorkflowBlob} {
+		if len(object) == 0 || len(object) > 256<<10 {
+			return zero, false
+		}
+	}
+	var checkRuns app.PRCheckRunObservation
+	if json.Unmarshal(bundle.CheckRuns, &checkRuns) != nil || !sameCheckoutCanonicalJSON(bundle.CheckRuns, checkRuns) ||
+		!sameCheckoutCanonicalJSON(raw, bundle) {
+		return zero, false
+	}
+	jobs, artifacts, ok := decodeCheckoutBundle(bytes.NewReader(bundle.Checkout))
+	if !ok {
+		return zero, false
+	}
+	return app.PRCIEvidence{
+		WorkflowSource: app.PRWorkflowSourceProof(workflow),
+		CheckRuns:      checkRuns, Jobs: jobs, Artifacts: artifacts,
+	}, true
+}
+
+// taskPRCheckoutSourceInspect 仅在显式组合模式按同一组输入核对，失败不回退到 v2。
+func (command Command) taskPRCheckoutSourceInspect(label string, anchor app.PRAuditAnchor, approvedDigest string, asJSON bool, stdin io.Reader) int {
+	evidence, ok := decodeCheckoutSourceBundle(stdin)
+	if !ok {
+		fmt.Fprintln(command.Stderr, label+" invalid combined stdin bundle")
+		return ExitUsage
+	}
+	observation, err := app.InspectPRCIEvidence(anchor, approvedDigest, evidence)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" inconsistent combined CI evidence")
+		return ExitFailed
+	}
+	if asJSON {
+		return command.writeJSONOutput(label, observation)
+	}
+	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %s; offline only, actual checkout unverified; no approval or merge authorization\n",
+		observation.Pull, observation.Run, observation.Attempt, observation.Status)
 	return ExitOK
 }
