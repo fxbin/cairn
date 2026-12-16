@@ -607,7 +607,11 @@ Usage:
     Step: number, name, status, conclusion. Artifact: id, name, digest, zip_base64 (16 KiB decoded).
     Untrusted consistency only. Never authenticates checkout, approves or authorizes a merge.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
-    Reads one bounded offline JSON snapshot on stdin; performs no remote action and grants no approval.
+    Stdin: one offline Anchor/Pull/Run JSON object (64 KiB max). No remote action or approval.
+    Strict mode adds all flags below with independently obtained values, not copied from the snapshot:
+      --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <n> --issue-id <id>
+      --issue-revision <sha256:hex> --expect-pull <n> --expect-workflow <id> --expect-run <id>
+      --expect-attempt <n> --expect-integration <full-sha1>
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]
