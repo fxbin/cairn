@@ -606,6 +606,13 @@ Usage:
     Job: id, run_id, run_attempt, head_sha, name, status, conclusion, check_run_id, steps.
     Step: number, name, status, conclusion. Artifact: id, name, digest, zip_base64 (16 KiB decoded).
     Untrusted consistency only. Never authenticates checkout, approves or authorizes a merge.
+    Combined mode adds --expect-workflow <id> and --reviewed-workflow-sha256 <sha256:...> (both required).
+    Supply the approved SHA-256 independently, not from the evidence. Stdin then uses one JSON object
+    (2 MiB max), schema="cairn-pr-checkout-source-v1", with checkout (the v2 object above),
+    check_runs (the JSON object from pr-ci-observe --check-runs --json, 16 KiB max),
+    and workflow_proof (commit_base64, root_tree_base64, github_tree_base64, workflows_tree_base64,
+    workflow_blob_base64; raw Git object bodies, padding required, 64 KiB for commit and 256 KiB each for others).
+    All inputs are offline; does not authenticate their origin or prove what GitHub selected or executed.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
     Stdin: one offline Anchor/Pull/Run JSON object (64 KiB max). No remote action or approval.
     Strict mode adds all flags below with independently obtained values, not copied from the snapshot:
