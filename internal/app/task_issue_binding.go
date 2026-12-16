@@ -1,4 +1,4 @@
-// [INPUT]: 操作者单独指定的 Issue 元数据、任务修订和审阅摘要，以及本机交付核对。
+// [INPUT]: 操作者单独指定的 Issue 元数据、任务修订和审阅摘要，以及本机交付核对与任务冻结来源。
 // [OUTPUT]: 只读绑定候选，或与调用者先前另存的候选摘要比对的结果。
 // [POS]: 不读远端正文，不持久化；不是历史来源证明、人工验收或合并授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -23,6 +23,15 @@ type TaskIssueAnchor struct {
 	IssueRevision      string `json:"issue_revision"`
 	TaskRevision       uint64 `json:"task_revision"`
 	ReviewedPlanDigest string `json:"reviewed_plan_digest"`
+}
+
+// matchesFrozenSource 比较候选与已审计划共同的来源字段；完整来源摘要已由计划核对。
+// 仅在任务和计划均未声明来源时保留旧任务的离线候选语义。
+func (a TaskIssueAnchor) matchesFrozenSource(source *TaskIssueSource, digest string) bool {
+	if source == nil {
+		return digest == ""
+	}
+	return digest != "" && source.Repository == a.Repository && source.Issue == a.Issue && source.IssueRevision == a.IssueRevision
 }
 
 // TaskIssueCandidate 的任务摘要覆盖完整本地交付回执，状态不参与摘要。
@@ -54,7 +63,7 @@ func (service Service) CheckTaskIssueBinding(ctx context.Context, scope TaskScop
 		(expected != "" && !validIssueDigest(expected)) || !validPRAuditObject(head) || seq == 0 || id == "" {
 		return empty, errors.New("invalid_issue_binding_anchor")
 	}
-	local, err := service.CheckTaskDelivery(ctx, scope, id, head, seq)
+	local, err := service.checkTaskDelivery(ctx, scope, id, head, "", seq, &anchor)
 	if err != nil {
 		return empty, err
 	}
