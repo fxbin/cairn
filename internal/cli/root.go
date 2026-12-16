@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付核对、隔离候选核验、审阅计划、投影状态与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、投影状态与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -639,6 +639,8 @@ Usage:
       --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <n> --issue-id <id>
       --issue-revision <sha256:hex> --expect-pull <n> --expect-workflow <id> --expect-run <id>
       --expect-attempt <n> --expect-integration <full-sha1>
+    Optional in strict mode: --expect-task-digest <sha256:hex> pins task_digest retained independently
+    from Issue-bound delivery-check --json. Not binding_digest or proof of the GitHub link.
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]

@@ -1,4 +1,4 @@
-// [INPUT]: 本地候选与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
+// [INPUT]: 本地候选、可选的独立交付摘要与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
 // [OUTPUT]: 离线一致性复核提示或只读 CI 观测结果。
 // [POS]: 仅显式 CI 观测访问 GitHub，不提交或签发授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -32,6 +32,7 @@ func (command Command) taskPRSnapshotCheck(ctx context.Context, args []string) i
 	return command.taskPRSnapshotCheckWithEvidence(ctx, args, os.Stdin, command.Service.GetTask, command.Service.CheckTaskDelivery)
 }
 
+// taskPRSnapshotCheckWithEvidence 在严格模式下可将快照与本地交付同时绑定到先前留存的任务摘要。
 func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args []string, stdin io.Reader,
 	getTask func(context.Context, app.TaskScope, app.TaskID) (app.TaskView, error),
 	checkDelivery func(context.Context, app.TaskScope, app.TaskID, string, uint64) (app.TaskDeliveryCheck, error),
@@ -41,6 +42,8 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 	var sourceFlags taskCreateSourceFlags
 	sourceFlags.register(flags)
 	var expected app.PRAuditAnchor
+	var taskDigests stringListFlag
+	flags.Var(&taskDigests, "expect-task-digest", "strict mode only: independently retained task_digest from Issue-bound delivery-check")
 	positive := func(name string, dst *uint64) {
 		flags.Func(name, "independently verified positive decimal identifier", func(value string) error {
 			n, err := strconv.ParseUint(value, 10, 64)
@@ -87,7 +90,14 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 		return ExitUsage
 	}
 	observed, err := sourceFlags.source()
-	explicitAnchor := expected.Pull != 0 || expected.WorkflowID != 0 || expected.Run != 0 || expected.Attempt != 0 || expected.ExpectedIntegration != ""
+	if len(taskDigests) != 0 {
+		if len(taskDigests) != 1 || !validCheckoutWorkflowDigest(taskDigests[0]) {
+			fmt.Fprintln(command.Stderr, label+" requires one nonzero lowercase sha256 task digest")
+			return ExitUsage
+		}
+		expected.TaskDigest = taskDigests[0]
+	}
+	explicitAnchor := expected.TaskDigest != "" || expected.Pull != 0 || expected.WorkflowID != 0 || expected.Run != 0 || expected.Attempt != 0 || expected.ExpectedIntegration != ""
 	if err != nil || (observed != nil || explicitAnchor) && (observed == nil || expected.Pull == 0 ||
 		expected.WorkflowID == 0 || expected.Run == 0 || expected.Attempt == 0 || expected.ExpectedIntegration == "") {
 		fmt.Fprintln(command.Stderr, label+" strict mode requires all five Issue source flags and --expect-pull, --expect-workflow, --expect-run, --expect-attempt, --expect-integration")
@@ -115,6 +125,11 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 		typed, typedErr := canonicaljson.Marshal(input)
 		if wireErr != nil || typedErr != nil || !bytes.Equal(wire, typed) {
 			fmt.Fprintln(command.Stderr, "noncanonical or ambiguous PR snapshot fields")
+			return ExitUsage
+		}
+		// 先与独立留存的摘要比对，随后仍由应用层复算本地交付摘要并核对冻结来源。
+		if expected.TaskDigest != "" && input.Anchor.TaskDigest != expected.TaskDigest {
+			fmt.Fprintln(command.Stderr, "PR snapshot differs from retained task digest")
 			return ExitUsage
 		}
 		if input.Anchor.Pull != expected.Pull || input.Anchor.WorkflowID != expected.WorkflowID ||
