@@ -284,6 +284,25 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	if flags.jsonOutput {
 		return command.writeJSONOutput(label, obs)
 	}
-	fmt.Fprintf(command.Stdout, "PR #%d run=%d attempt=%d: %s/%s; PR association verified=%t; tested checkout unverified; no merge authorization\n", obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion, obs.RunAssociationVerified)
+	writeCairnPRCIObservation(command.Stdout, obs)
 	return ExitOK
+}
+
+// writeCairnPRCIObservation 在只读摘要后定位已结束的非成功作业，不改变证据或授权判定。
+func writeCairnPRCIObservation(out io.Writer, obs app.PRCIObservation) {
+	fmt.Fprintf(out, "PR #%d run=%d attempt=%d: %s/%s; PR association verified=%t; tested checkout unverified; no merge authorization\n",
+		obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion, obs.RunAssociationVerified)
+	if obs.Status != "completed" || obs.Conclusion == "success" {
+		return
+	}
+	for _, job := range obs.Jobs {
+		if job.Status != "completed" {
+			continue
+		}
+		switch job.Conclusion {
+		case "failure", "timed_out", "startup_failure", "cancelled", "action_required":
+			fmt.Fprintf(out, "  job %s: %s https://github.com/fxbin/cairn/actions/runs/%d/job/%d\n",
+				job.Name, job.Conclusion, obs.Run, job.ID)
+		}
+	}
 }
