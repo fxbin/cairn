@@ -57,6 +57,11 @@ func validIssueDigest(value string) bool {
 
 // CheckTaskIssueBinding 重新采样严格本地交付证据；expected 为空时只生成待独立留存的候选。
 func (service Service) CheckTaskIssueBinding(ctx context.Context, scope TaskScope, id TaskID, head string, seq uint64, anchor TaskIssueAnchor, expected string) (TaskIssueObservation, error) {
+	return service.checkTaskIssueBinding(ctx, scope, id, head, seq, anchor, expected, "")
+}
+
+// checkTaskIssueBinding 可额外要求已审任务的完整来源摘要；缺省只保留原有离线候选语义。
+func (service Service) checkTaskIssueBinding(ctx context.Context, scope TaskScope, id TaskID, head string, seq uint64, anchor TaskIssueAnchor, expected, requiredSourceDigest string) (TaskIssueObservation, error) {
 	var empty TaskIssueObservation
 	if anchor.Repository != prAuditProject || anchor.Issue == 0 || anchor.TaskRevision == 0 ||
 		!validIssueDigest(anchor.IssueRevision) || !validIssueDigest(anchor.ReviewedPlanDigest) ||
@@ -67,7 +72,8 @@ func (service Service) CheckTaskIssueBinding(ctx context.Context, scope TaskScop
 	if err != nil {
 		return empty, err
 	}
-	if local.TaskID != id || local.Head != head || local.Sequence != seq || local.TaskRevision != anchor.TaskRevision ||
+	if (requiredSourceDigest != "" && local.IssueSourceDigest != requiredSourceDigest) ||
+		local.TaskID != id || local.Head != head || local.Sequence != seq || local.TaskRevision != anchor.TaskRevision ||
 		local.ReviewedPlanDigest != anchor.ReviewedPlanDigest || local.Phase != "waiting_human" ||
 		local.Projection != "" || local.Omitted != 0 || local.RecurringSeriesID != "" || local.RecurringSlotIndex != 0 || local.ReworkAttemptsUsed != 0 {
 		return empty, errors.New("issue_task_evidence_mismatch")
