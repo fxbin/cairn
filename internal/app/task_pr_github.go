@@ -114,15 +114,13 @@ type auditActionsRun struct {
 	Attempt                         uint64 `json:"run_attempt"`
 	Head                            string `json:"head_sha"`
 	Event, Status, Conclusion, Path string
-	Repository                      struct {
-		FullName string `json:"full_name"`
-	} `json:"repository"`
-	Pulls []auditPullRef `json:"pull_requests"`
+	Repository                      premergeRepository    `json:"repository"`
+	Pulls                           []premergeAssociation `json:"pull_requests"`
 }
 
 // ObserveCairnPRCI 只读取固定公开仓库和固定工作流的最少元数据。
 func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIObservation, error) {
-	return observeCairnPRCI(ctx, pull, run, head, nil)
+	return observeCairnPRCI(ctx, pull, run, head, nil, nil)
 }
 
 // auditActionsJob 将传输层检查链接与原有观察输出分开。
@@ -132,7 +130,7 @@ type auditActionsJob struct {
 }
 
 // observeCairnPRCI 在前后身份核对之间运行可选检查观测。
-func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
+func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expected *premergeExpectation, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
 	var zero PRCIObservation
 	if pull == 0 || run == 0 || !validPRAuditObject(head) {
 		return zero, prCIError{ErrPRCIUnverified, "invalid PR, run, or expected head"}
@@ -170,10 +168,11 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkR
 		}
 		return nil
 	}
+	premerge := expected != nil
 	var pr, afterPR auditPullRef
 	var rr, afterRun auditActionsRun
 	prURL, runURL := fmt.Sprintf("pulls/%d", pull), fmt.Sprintf("actions/runs/%d", run)
-	if err := get(prURL, &pr); err != nil {
+	if err := readAuditPull(get, prURL, &pr, premerge); err != nil {
 		return zero, err
 	}
 	if err := get(runURL, &rr); err != nil {
@@ -181,6 +180,14 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkR
 	}
 	if err := validateAuditRun(pr, rr, pull, run, head); err != nil {
 		return zero, err
+	}
+	if premerge {
+		if pr.Base.SHA != expected.base || rr.Attempt != expected.attempt {
+			return zero, prCIError{ErrPRCIStale, "base or attempt differs from premerge anchors"}
+		}
+		if err := checkPremergeWindow(get, pr, rr); err != nil {
+			return zero, err
+		}
 	}
 	var page struct {
 		Total int `json:"total_count"`
@@ -212,7 +219,7 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkR
 	if err := get(runURL, &afterRun); err != nil {
 		return zero, err
 	}
-	if err := get(prURL, &afterPR); err != nil {
+	if err := readAuditPull(get, prURL, &afterPR, premerge); err != nil {
 		return zero, err
 	}
 	if err := validateAuditRun(afterPR, afterRun, pull, run, head); err != nil {
@@ -230,6 +237,11 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, checkR
 			return zero, prCIError{ErrPRCIUnverified, changed}
 		}
 		return zero, prCIError{ErrPRCIStale, changed}
+	}
+	if premerge {
+		if err := checkPremergeWindow(get, afterPR, afterRun); err != nil {
+			return zero, err
+		}
 	}
 	return PRCIObservation{Repository: prAuditProject, Pull: pull, Head: head, Base: pr.Base.SHA, Workflow: rr.Workflow, Run: run, Attempt: rr.Attempt, Status: rr.Status, Conclusion: rr.Conclusion, Jobs: jobs, RunAssociationVerified: len(rr.Pulls) > 0}, nil
 }
