@@ -629,6 +629,9 @@ Usage:
     --require-catalog: combined mode with attempt 1 only; schema="cairn-pr-checkout-source-catalog-v1".
     Replace top-level check_runs with catalog (saved check_runs and artifacts, 32 KiB max); keep checkout
     and workflow_proof. The four ZIPs must match catalog IDs, names, lengths and digests.
+    Direct alternative schema="cairn-pr-checkout-source-capture-v1": capture (unmodified
+    --checkout-evidence JSON, 32 KiB max), archives (four id and zip_base64 pairs, 128 KiB
+    total JSON and 16 KiB per decoded ZIP), workflow_proof (same as above). No paths, URLs or copied names/digests.
     All inputs are offline; does not authenticate their origin or prove what GitHub selected or executed.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
     Stdin: one offline Anchor/Pull/Run JSON object (64 KiB max). No remote action or approval.
