@@ -11,6 +11,8 @@ task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行
 task_pr_premerge.go: 显式双次核对开放 PR、公开主线和运行套件关联，不认证检出或合并资格。
 task_pr_evidence.go: 将离线 PR/CI 快照与严格任务回执核对，只返回人工复核提示。
 task_pr_workflow_source.go: 离线核对集成提交双亲和固定工作流字节与独立复核摘要，不认证运行。
+task_pr_checkout_catalog_observe.go: 显式在同一只读观察窗口对照第一次尝试的作业、检查关联和制品目录，不下载制品。
+task_pr_checkout_catalog.go: 仅离线比对同次四门的固定检出、上传步骤和单次完整制品目录，不下载或认证制品。
 task_pr_checkout_join.go: 核对公开检查关联与同轮 v2 检出制品，不认证来源或运行。
 task_pr_ci_evidence.go: 在同一锚点核对工作流字节与检出证据，只报告离线一致性。
 task_pr_recovery.go: 核对同轮任务、PR 和 CI 记录，丢弃不匹配回包，仅给出只读复核状态。

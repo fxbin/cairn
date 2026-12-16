@@ -126,11 +126,12 @@ func ObserveCairnPRCI(ctx context.Context, pull, run uint64, head string) (PRCIO
 // auditActionsJob 将传输层检查链接与原有观察输出分开。
 type auditActionsJob struct {
 	JobCIObservation
-	CheckRunURL string `json:"check_run_url"`
+	CheckRunURL string          `json:"check_run_url"`
+	Steps       json.RawMessage `json:"steps"`
 }
 
 // observeCairnPRCI 在前后身份核对之间运行可选检查观测。
-func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expected *premergeExpectation, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
+func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expected *prCIExpectation, checkRuns func(func(string, any) error, auditPullRef, auditActionsRun, []auditActionsJob) error) (PRCIObservation, error) {
 	var zero PRCIObservation
 	if pull == 0 || run == 0 || !validPRAuditObject(head) {
 		return zero, prCIError{ErrPRCIUnverified, "invalid PR, run, or expected head"}
@@ -168,7 +169,7 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expect
 		}
 		return nil
 	}
-	premerge := expected != nil
+	premerge := expected != nil && expected.premerge
 	var pr, afterPR auditPullRef
 	var rr, afterRun auditActionsRun
 	prURL, runURL := fmt.Sprintf("pulls/%d", pull), fmt.Sprintf("actions/runs/%d", run)
@@ -181,10 +182,14 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expect
 	if err := validateAuditRun(pr, rr, pull, run, head); err != nil {
 		return zero, err
 	}
-	if premerge {
-		if pr.Base.SHA != expected.base || rr.Attempt != expected.attempt {
-			return zero, prCIError{ErrPRCIStale, "base or attempt differs from premerge anchors"}
+	if expected != nil && (pr.Base.SHA != expected.base || rr.Attempt != expected.attempt) {
+		message := "base or attempt differs from check-run anchors"
+		if premerge {
+			message = "base or attempt differs from premerge anchors"
 		}
+		return zero, prCIError{ErrPRCIStale, message}
+	}
+	if premerge {
 		if err := checkPremergeWindow(get, pr, rr); err != nil {
 			return zero, err
 		}
@@ -226,7 +231,8 @@ func observeCairnPRCI(ctx context.Context, pull, run uint64, head string, expect
 		return zero, err
 	}
 	const changed = "GitHub observation changed; retry explicitly"
-	if pr != afterPR || rr.Attempt != afterRun.Attempt || (checkRuns != nil && rr.CheckSuite != afterRun.CheckSuite) {
+	if pr != afterPR || rr.Attempt != afterRun.Attempt || (checkRuns != nil && rr.CheckSuite != afterRun.CheckSuite) ||
+		(expected != nil && rr.Repository != afterRun.Repository) {
 		return zero, prCIError{ErrPRCIStale, changed}
 	}
 	if (len(rr.Pulls) > 0) != (len(afterRun.Pulls) > 0) {

@@ -601,8 +601,11 @@ Usage:
   cairn task issue-observe --issue <n> [--json]
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
-  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--json]
+  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog] [--json]
     Read anonymous public check-run links only; does not verify checkout identity or authorize approval/merge.
+    --checkout-catalog also compares the complete four-entry artifact catalog against attempt 1 job steps.
+    Requires --expect-attempt 1; missing, extra, expired or mismatched entries fail. No downloads.
+    JSON contains check_runs and artifacts; does not replace the offline checkout bundle.
     Reads public Cairn CI metadata only; never proves the checkout or authorizes a merge.
   cairn task pr-checkout-inspect --pr <n> --run <n> --attempt <n> --expect-base <sha1> --expect-head <sha1> --expect-integration <sha1> [--json]
     Offline fxbin/cairn main only. Supply independent full lowercase SHA-1 anchors.
