@@ -10,6 +10,7 @@ Cairn 是用 Go 实现的事件溯源编码 Agent。运行 `cairn --help` 查看
 | --- | --- |
 | 公开记录 | `issue-observe` 只读查询 `fxbin/cairn` 的 Issue 元数据，不证明正文版本。`pr-ci-observe` 按 PR、运行编号和预期头提交查询 CI 状态。 |
 | 本地计划 | `plan` 预览，`save-plan` **写入本地计划**，`plan-ready` 按修订号和摘要复核。`plan-admission` 仅预检，不启动执行。 |
+| 计划来源 | 对尚未分配且已保存计划的任务，`issue-plan-check` 用创建时的五项来源和已审计划参数，匿名复查公开 Issue 元数据。须指定工作区和状态目录；匹配不证明历史正文，也不触发执行。 |
 | 本地交付 | `delivery-check` 按完整提交 SHA 和工作流序号，对照待人工验收的任务、程序检查和独立审查记录。 |
 | 离线材料 | `pr-checkout-inspect` 核对四项作业的检出声明。`pr-snapshot-check` 对照本地交付检查独立的 PR 快照。两者从标准输入读取不同的 JSON，不能直接串接。 |
 
@@ -17,7 +18,9 @@ Cairn 是用 Go 实现的事件溯源编码 Agent。运行 `cairn --help` 查看
 
 CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束的失败、超时、启动失败、取消或需人工处理的作业会附 GitHub 直达链接；跳过的作业不会列成故障。链接供人工排查，不证明失败原因。只有核对成功运行中的作业关联时才加 `--check-runs`。合并前如须同时确认 PR 未关闭、非草稿、目标是 main，且运行和检查套件均明确关联该 PR，再加 `--premerge`。该模式不认证 CI 实际检出的提交，也不授予合并权限。
 
-查看成功运行中四项检出制品的编号和摘要时，在 `--check-runs` 之外加 `--checkout-catalog`（只支持 `--expect-attempt 1`，也可加 `--premerge`）。此模式对照公开作业步骤与完整目录，多余、过期或身份不符的条目会使核对失败。它不下载归档，也不能证明实际检出。`--json` 输出 `check_runs` 和 `artifacts` 两部分，不能直接用作离线归档输入。
+查看成功运行中四项检出制品的编号和摘要时，在 `--check-runs` 之外加 `--checkout-catalog`（只支持 `--expect-attempt 1`，也可加 `--premerge`）。此模式对照公开作业步骤与完整目录，多余、过期或身份不符的条目会使核对失败。它不下载归档，也不能证明实际检出。`--json` 输出 `check_runs` 和 `artifacts` 两部分，不能直接用作离线归档输入。需要留存同次作业步骤时，再显式加 `--checkout-evidence`（要求 `--checkout-catalog --json`），输出会增加与离线 v2 的 `checkout.jobs` 兼容的四项作业记录，每项只含原始前五步和相应的检查编号，无额外网络读取。仍须另行取得四份原始 ZIP，并从独立记录固定 PR、运行、尝试、两端与集成提交；组合核对另需已复核的工作流对象和摘要。
+
+要把留存的目录也纳入离线核对，给组合模式再加 `--require-catalog`。按帮助中的新格式，将留存记录的 `check_runs` 和 `artifacts` 放进 `catalog`，把能独立取得的作业步骤放进 `checkout.jobs`（如使用作业导出，可直接用其中的 `jobs`）；仍在 `checkout.artifacts` 提供原始 ZIP 字节。核对器按制品编号匹配，不按数组顺序，也不把离线目录当成最新状态。
 
 需要连同任务创建时冻结的 Issue 来源一起核对时，使用 `pr-snapshot-check` 的严格模式（完整参数见 `cairn --help`）。Issue 修订摘要、PR、工作流、运行、尝试次数和集成提交须从独立可信记录取得，不能从待核对的 JSON 反填。省略全部严格参数只核对交付快照，不核对冻结来源。
 

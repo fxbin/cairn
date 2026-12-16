@@ -598,12 +598,19 @@ Usage:
     --task-revision <n> --plan-digest <sha256:...> [--expect-binding <sha256:...>], without --projected-base.
     Add both --issue-repository-id 1339594836 and --issue-id <database-id> and require --expect-binding
     to recheck current public Issue metadata anonymously. No proof of prior content or a PR link.
+  cairn task issue-plan-check <task-id> --workspace <path> --state-dir <path> --task-revision <n>
+    --definition-revision <n> --plan-digest <sha256:...> --issue-repository fxbin/cairn
+    --issue-repository-id 1339594836 --issue <n> --issue-id <id> --issue-revision <sha256:...> [--config <path>] [--json]
+    Anonymously recheck current public Issue metadata against an unassigned task and its saved plan.
+    Exit 0 for source_metadata_matches_plan, 4 for stale or blocked. No execution or approval.
   cairn task issue-observe --issue <n> [--json]
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
-  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog] [--json]
+  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog [--checkout-evidence]] [--json]
     Read anonymous public check-run links only; does not verify checkout identity or authorize approval/merge.
     --checkout-catalog also compares the complete four-entry artifact catalog against attempt 1 job steps.
+    With --checkout-catalog --json, --checkout-evidence includes the five v2 job steps for later offline use.
+    Separately obtain the exact ZIPs and freeze independent anchors; this output does not prove execution.
     Requires --expect-attempt 1; missing, extra, expired or mismatched entries fail. No downloads.
     JSON contains check_runs and artifacts; does not replace the offline checkout bundle.
     Reads public Cairn CI metadata only; never proves the checkout or authorizes a merge.
@@ -619,6 +626,9 @@ Usage:
     check_runs (the JSON object from pr-ci-observe --check-runs --json, 16 KiB max),
     and workflow_proof (commit_base64, root_tree_base64, github_tree_base64, workflows_tree_base64,
     workflow_blob_base64; raw Git object bodies, padding required, 64 KiB for commit and 256 KiB each for others).
+    --require-catalog: combined mode with attempt 1 only; schema="cairn-pr-checkout-source-catalog-v1".
+    Replace top-level check_runs with catalog (saved check_runs and artifacts, 32 KiB max); keep checkout
+    and workflow_proof. The four ZIPs must match catalog IDs, names, lengths and digests.
     All inputs are offline; does not authenticate their origin or prove what GitHub selected or executed.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
     Stdin: one offline Anchor/Pull/Run JSON object (64 KiB max). No remote action or approval.

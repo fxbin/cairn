@@ -30,15 +30,17 @@ type PRCheckoutArtifactV2 struct {
 
 // PRCheckoutStepV2 是作业步骤的原始顺序与状态，不接收日志或步骤输出。
 type PRCheckoutStepV2 struct {
-	Number                   uint64
-	Name, Status, Conclusion string
+	Number     uint64 `json:"number"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
 }
 
 // PRCheckoutJobV2 要求完整的独立作业观测。CheckRunID 来自该作业的检查链接，不能用作业 ID 代替。
 type PRCheckoutJobV2 struct {
 	JobCIObservation
-	CheckRunID uint64
-	Steps      []PRCheckoutStepV2
+	CheckRunID uint64             `json:"check_run_id"`
+	Steps      []PRCheckoutStepV2 `json:"steps"`
 }
 
 // InspectPRCheckoutArtifactsV2 仅接受同次四门的 v2 输入。可信工作流、观测完整性和时效仍由外部独立核对。

@@ -1,10 +1,12 @@
-// [INPUT]: 从核对材料之外固定的 PR 锚点及工作流摘要、独立来源对象及同次 CI 观察。
+// [INPUT]: 从核对材料之外固定的 PR 锚点及工作流摘要、独立来源对象及同次 CI 观察及可选目录。
 // [OUTPUT]: 离线证据一致性和提交、运行身份，不表示 GitHub 认证或合并许可。
 // [POS]: 只组合既有的纯内存核对器，不发起观察、写入或执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
 package app
+
+import "errors"
 
 // PRCIEvidence 收集独立来源的对象和观察。锚点与已复核摘要不得从这些材料反填。
 type PRCIEvidence struct {
@@ -46,4 +48,36 @@ func InspectPRCIEvidence(anchor PRAuditAnchor, approvedWorkflowSHA256 string, ev
 		Status: status, Pull: checkout.Pull, Run: checkout.Run, Attempt: checkout.Attempt,
 		CheckSuiteID: evidence.CheckRuns.CheckSuiteID, Integration: source.Integration, WorkflowSHA256: source.WorkflowSHA256,
 	}, nil
+}
+
+// InspectPRCIEvidenceWithCatalog 限首次运行，要求四个目录条目与同名归档的编号、摘要及实际长度一一对应。
+// 目录不含上传步骤，仍须提交完整的检出证据；不据此认定目录来自 GitHub 或仍可下载。
+func InspectPRCIEvidenceWithCatalog(anchor PRAuditAnchor, reviewed string, evidence PRCIEvidence, entries []PRCheckoutCatalogEntry) (PRCIEvidenceObservation, error) {
+	var zero PRCIEvidenceObservation
+	mismatch := errors.New("checkout_catalog_archive_mismatch")
+	if anchor.Attempt != 1 || len(evidence.Artifacts) != prCheckoutJobCount {
+		return zero, mismatch
+	}
+	catalog := PRCheckoutCatalog{TotalCount: len(entries), Artifacts: entries}
+	checked, err := InspectPRCheckoutCatalog(anchor, evidence.CheckRuns, evidence.Jobs, catalog)
+	if err != nil {
+		return zero, err
+	}
+	byID := make(map[uint64]PRCheckoutCatalogEntry, prCheckoutJobCount)
+	for _, entry := range checked {
+		byID[entry.ID] = entry
+	}
+	for _, artifact := range evidence.Artifacts {
+		entry, ok := byID[artifact.ID]
+		if !ok || entry.Name != artifact.Name || entry.Digest != artifact.Digest || entry.SizeInBytes != uint64(len(artifact.ZIP)) {
+			return zero, mismatch
+		}
+		delete(byID, artifact.ID)
+	}
+	result, err := InspectPRCIEvidence(anchor, reviewed, evidence)
+	if err != nil {
+		return zero, err
+	}
+	result.Status += "_catalog_consistent"
+	return result, nil
 }
