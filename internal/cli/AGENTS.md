@@ -74,6 +74,6 @@ tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-command_task_checkout_inspect.go: `task pr-checkout-inspect` 默认比对四份 v2 检出声明；显式选用组合模式时，复用检出核对并连同检查记录和独立复核的工作流来源做离线核对。无凭据、远端动作或授权。
+command_task_checkout_inspect.go: `task pr-checkout-inspect` 默认比对四份 v2 检出声明；显式选用组合模式时，复用检出核对并连同检查记录和独立复核的工作流来源做离线核对。无凭据、远端动作或授权。 可选目录模式也离线核对 ZIP 摘要、编号与大小。
 command_task_pr_snapshot.go: 离线 PR 快照只取本地交付证据；显式只读 CI 观察可核对合并前 PR 状态，不写入 GitHub。 可显式核对第 1 次尝试的四项制品目录、留存必要作业步骤，不下载制品或认证检出。
 command_task_issue_observe.go: `task issue-observe --issue <n> [--json]` 仅匿名读取公开 fxbin/cairn Issue 的身份、时间和状态元数据。摘要不证明正文版本，不绑定任务或授予权限。

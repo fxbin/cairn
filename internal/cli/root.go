@@ -621,6 +621,9 @@ Usage:
     check_runs (the JSON object from pr-ci-observe --check-runs --json, 16 KiB max),
     and workflow_proof (commit_base64, root_tree_base64, github_tree_base64, workflows_tree_base64,
     workflow_blob_base64; raw Git object bodies, padding required, 64 KiB for commit and 256 KiB each for others).
+    --require-catalog: combined mode with attempt 1 only; schema="cairn-pr-checkout-source-catalog-v1".
+    Replace top-level check_runs with catalog (saved check_runs and artifacts, 32 KiB max); keep checkout
+    and workflow_proof. The four ZIPs must match catalog IDs, names, lengths and digests.
     All inputs are offline; does not authenticate their origin or prove what GitHub selected or executed.
   cairn task pr-snapshot-check <task-id> --head <full-sha1> --expect-seq <n> [scope flags] [--json]
     Stdin: one offline Anchor/Pull/Run JSON object (64 KiB max). No remote action or approval.
