@@ -209,7 +209,7 @@ func uniqueSnapshotFlags(args []string, flags *appCommandFlags) bool {
 // taskPRCIObserve 只在显式指定 PR、运行及源提交时发出只读请求。
 func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 	const label = "task pr-ci-observe"
-	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n>]")
+	flags := command.appFlags(label, "--pr <n> --run <n> --expect-head <full-sha1> [--check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge]]")
 	var checkRuns, seenCheckRuns bool
 	flags.BoolFunc("check-runs", "match only public Actions job and check-run metadata; no checkout or approval proof", func(value string) error {
 		enabled, err := strconv.ParseBool(value)
@@ -217,6 +217,15 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 			return errors.New("specify --check-runs at most once with a valid boolean value")
 		}
 		checkRuns, seenCheckRuns = enabled, true
+		return nil
+	})
+	var premerge, seenPremerge bool
+	flags.BoolFunc("premerge", "require an open, non-draft PR targeting main and explicit run/suite association", func(value string) error {
+		enabled, err := strconv.ParseBool(value)
+		if seenPremerge || err != nil {
+			return errors.New("specify --premerge at most once with a valid boolean value")
+		}
+		premerge, seenPremerge = enabled, true
 		return nil
 	})
 	var pull, run, attempt uint64
@@ -255,12 +264,20 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" requires all three exact anchors")
 		return ExitUsage
 	}
+	if seenPremerge && !checkRuns {
+		fmt.Fprintln(command.Stderr, label+" --premerge requires --check-runs")
+		return ExitUsage
+	}
 	if checkRuns {
 		if base == "" || base == head || attempt == 0 {
 			fmt.Fprintln(command.Stderr, label+" --check-runs requires a distinct --expect-base and --expect-attempt")
 			return ExitUsage
 		}
-		obs, err := app.ObserveCairnPRCheckRuns(ctx, pull, run, attempt, head, base)
+		observe := app.ObserveCairnPRCheckRuns
+		if premerge {
+			observe = app.ObserveCairnPRPremerge
+		}
+		obs, err := observe(ctx, pull, run, attempt, head, base)
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" check-runs failed:", err)
 			return ExitFailed
