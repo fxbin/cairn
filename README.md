@@ -13,6 +13,8 @@ Cairn 是用 Go 实现的事件溯源编码 Agent。运行 `cairn --help` 查看
 | 本地交付 | `delivery-check` 按完整提交 SHA 和工作流序号，对照待人工验收的任务、程序检查和独立审查记录。 |
 | 离线材料 | `pr-checkout-inspect` 核对四项作业的检出声明。`pr-snapshot-check` 对照本地交付检查独立的 PR 快照。两者从标准输入读取不同的 JSON，不能直接串接。 |
 
+需要同时对照已复核的工作流内容和同一次 CI 的四项检出制品时，给 `pr-checkout-inspect` 加 `--expect-workflow` 和 `--reviewed-workflow-sha256`。两项都由操作者独立指定：标准输入另外提供工作流 Git 对象、检查记录及原 v2 包。组合模式只报告各份离线证据是否一致，不能当成 GitHub 实际检出的证明。格式见 `cairn --help`。
+
 CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束的失败、超时、启动失败、取消或需人工处理的作业会附 GitHub 直达链接；跳过的作业不会列成故障。链接供人工排查，不证明失败原因。只有核对成功运行中的作业关联时才加 `--check-runs`。
 
 需要连同任务创建时冻结的 Issue 来源一起核对时，使用 `pr-snapshot-check` 的严格模式（完整参数见 `cairn --help`）。Issue 修订摘要、PR、工作流、运行、尝试次数和集成提交须从独立可信记录取得，不能从待核对的 JSON 反填。省略全部严格参数只核对交付快照，不核对冻结来源。
