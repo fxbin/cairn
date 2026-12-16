@@ -26,6 +26,8 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 如果任务创建时已冻结公开 Issue 的来源，可以先用 `delivery-check` 的离线 Issue 绑定留存候选摘要。之后在同一组参数加入 `--issue-repository-id`、`--issue-id` 和 `--expect-binding`，才会匿名向 GitHub 复查当前元数据。它只报告复查时是否与冻结来源一致，不证明历史正文，也不建立或核实 PR 链接；不能与 `--projected-base` 同用。
 
+要确认 PR 复核的仍是先前那份交付，在任务已冻结 Issue 来源时，先用带 Issue 参数的 `delivery-check --json` 独立留存 `task_digest`（不是 `binding_digest`）。把这个值作为 `--expect-task-digest` 加到 `pr-snapshot-check` 的完整严格参数中，不要从待验快照抄取。快照中的任务摘要和从本地交付重新计算的摘要都必须与它相同。该选项不替代冻结来源、当前人工门检查或 GitHub 关联证明；省略时仍按原规则核对。
+
 投影计划仅适用于受保护文件从未落盘的独立副本。预览和保存时须指定同一 `--projected-base`。复核后在此停止：投影执行尚未开放，当前副本也不能证明过去的执行环境。
 
 即使 CI 全绿且离线材料一致，也不能据此认定 CI 实际检出了预期的合并提交。未独立核实检出时，不放行。接受本地交付与合并 PR 是两次独立的人工决定，以上命令都不会自动批准或合并。
