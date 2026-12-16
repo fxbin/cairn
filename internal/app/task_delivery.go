@@ -1,4 +1,4 @@
-// [INPUT]: 依赖同工作区任务、冻结定义、工作流尝试、原始检查证据和本地 Git 观察。
+// [INPUT]: 依赖同工作区任务、冻结定义、工作流尝试、原始检查证据、本地 Git 观察和可选的 Issue 锚点。
 // [OUTPUT]: 暴露人工门前的只读候选核对，绑定精确工作流序号、可选已审 Issue 来源摘要及提交。
 // [POS]: 不创建验收、授权或新制品，也不替调用者制作候选。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -46,7 +46,7 @@ type TaskDeliveryCheck struct {
 
 // CheckTaskDelivery 前后重读任务与候选，任一观察不同即拒绝；这是本地采样而非排他锁或签发。
 func (service Service) CheckTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head string, sequence uint64) (TaskDeliveryCheck, error) {
-	return service.checkTaskDelivery(ctx, scope, id, head, "", sequence)
+	return service.checkTaskDelivery(ctx, scope, id, head, "", sequence, nil)
 }
 
 // CheckProjectedTaskDelivery 核对未物化受保护文件的独立副本，不读取这些文件。
@@ -54,10 +54,11 @@ func (service Service) CheckProjectedTaskDelivery(ctx context.Context, scope Tas
 	if base == "" {
 		return TaskDeliveryCheck{}, ErrVerifierTarget
 	}
-	return service.checkTaskDelivery(ctx, scope, id, head, base, sequence)
+	return service.checkTaskDelivery(ctx, scope, id, head, base, sequence, nil)
 }
 
-func (service Service) checkTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head, base string, sequence uint64) (TaskDeliveryCheck, error) {
+// checkTaskDelivery 在两次既有采样中分别核对可选的 Issue 锚点，不从另一份任务快照补取来源。
+func (service Service) checkTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head, base string, sequence uint64, issue *TaskIssueAnchor) (TaskDeliveryCheck, error) {
 	var first, empty TaskDeliveryCheck
 	scope, hash, err := scope.resolve()
 	if err != nil {
@@ -76,6 +77,9 @@ func (service Service) checkTaskDelivery(ctx context.Context, scope TaskScope, i
 		check, err := deliveryEvidence(ctx, scope, hash, view, sequence)
 		if err != nil {
 			return empty, err
+		}
+		if issue != nil && !issue.matchesFrozenSource(view.Definition.IssueSource, check.IssueSourceDigest) {
+			return empty, errors.New("issue_task_evidence_mismatch")
 		}
 		var candidate tools.LocalGitDelivery
 		if base == "" {
