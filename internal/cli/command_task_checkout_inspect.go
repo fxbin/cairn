@@ -1,4 +1,4 @@
-// [INPUT]: 独立指定的 PR、运行、尝试和三个提交，可选复核摘要和制品目录及有界标准输入。
+// [INPUT]: 独立指定的 PR、运行、尝试和三个提交，可选复核摘要和制品目录或完整观察及按编号提供的归档，均限有界标准输入。
 // [OUTPUT]: 仅报告未经认证的 v2 或组合证据一致性，不返回原始输入。
 // [POS]: 命令边界不读取凭据、文件路径或远端，不进入任务验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -21,6 +21,8 @@ import (
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 )
+
+const checkoutZIPLimit = 16 << 10
 
 // checkoutBundle 固定本地传输格式，与压缩包内的独立声明版本分离。
 type checkoutBundle struct {
@@ -128,7 +130,7 @@ func decodeCheckoutBundle(r io.Reader) ([]app.PRCheckoutJobV2, []app.PRCheckoutA
 	}
 	archives := make([]app.PRCheckoutArtifactV2, 0, 4)
 	for _, a := range b.Artifacts {
-		if len(a.ZIP) == 0 || len(a.ZIP) > 16<<10 {
+		if len(a.ZIP) == 0 || len(a.ZIP) > checkoutZIPLimit {
 			return nil, nil, false
 		}
 		archives = append(archives, app.PRCheckoutArtifactV2{ID: a.ID, PRCheckoutArtifact: app.PRCheckoutArtifact{Name: a.Name, Digest: a.Digest, ZIP: a.ZIP}})
@@ -177,7 +179,9 @@ func validCheckoutWorkflowDigest(value string) bool {
 // checkoutSourceBundle 用 JSON 对象包裹已有 v2 合同和作业检查输出，不从包内决定锚点。
 type checkoutSourceBundle struct {
 	Schema        string                `json:"schema"`
-	Checkout      json.RawMessage       `json:"checkout"`
+	Checkout      json.RawMessage       `json:"checkout,omitempty"`
+	Capture       json.RawMessage       `json:"capture,omitempty"`
+	Archives      json.RawMessage       `json:"archives,omitempty"`
 	CheckRuns     json.RawMessage       `json:"check_runs,omitempty"`
 	Catalog       json.RawMessage       `json:"catalog,omitempty"`
 	WorkflowProof checkoutWorkflowProof `json:"workflow_proof"`
@@ -208,6 +212,56 @@ type checkoutCatalogInput struct {
 	Artifacts []app.PRCheckoutCatalogEntry `json:"artifacts"`
 }
 
+// checkoutCaptureInput 保留公开观察中的作业，检查记录仍按独立大小上限严格解码。
+type checkoutCaptureInput struct {
+	checkoutCatalogInput
+	Jobs []app.PRCheckoutJobV2 `json:"jobs"`
+}
+
+// checkoutArchiveInput 仅按制品编号提供内联归档，不重复声明目录中的名称和摘要。
+type checkoutArchiveInput struct {
+	ID  uint64 `json:"id"`
+	ZIP []byte `json:"zip_base64"`
+}
+
+// decodeCheckoutCapture 只接收原样的五步投影，按编号配对而不依赖数组顺序。
+// 目录、步骤、实际归档与独立锚点的一致性仍由应用层核对。
+func decodeCheckoutCapture(raw, archives json.RawMessage) (checkoutCaptureInput, []app.PRCheckoutArtifactV2, bool) {
+	const captureLimit = 32 << 10
+	const archivesLimit = 128 << 10
+	const projectedSteps = 5
+	const count = 4
+	var capture checkoutCaptureInput
+	var inputs []checkoutArchiveInput
+	if len(raw) > captureLimit || len(archives) > archivesLimit ||
+		json.Unmarshal(raw, &capture) != nil || len(capture.Jobs) != count || len(capture.Artifacts) != count ||
+		json.Unmarshal(archives, &inputs) != nil || len(inputs) != count ||
+		!sameCheckoutCanonicalJSON(raw, capture) || !sameCheckoutCanonicalJSON(archives, inputs) {
+		return checkoutCaptureInput{}, nil, false
+	}
+	for _, job := range capture.Jobs {
+		if len(job.Steps) != projectedSteps || job.Steps[0] != (app.PRCheckoutStepV2{Number: 1, Name: "Set up job", Status: "completed", Conclusion: "success"}) {
+			return checkoutCaptureInput{}, nil, false
+		}
+	}
+	byID := make(map[uint64]app.PRCheckoutCatalogEntry, count)
+	for _, entry := range capture.Artifacts {
+		byID[entry.ID] = entry
+	}
+	artifacts := make([]app.PRCheckoutArtifactV2, 0, count)
+	for _, input := range inputs {
+		entry, ok := byID[input.ID]
+		if !ok || input.ID == 0 || len(input.ZIP) == 0 || len(input.ZIP) > checkoutZIPLimit {
+			return checkoutCaptureInput{}, nil, false
+		}
+		delete(byID, input.ID)
+		artifacts = append(artifacts, app.PRCheckoutArtifactV2{ID: input.ID, PRCheckoutArtifact: app.PRCheckoutArtifact{
+			Name: entry.Name, Digest: entry.Digest, ZIP: input.ZIP,
+		}})
+	}
+	return capture, artifacts, true
+}
+
 // decodeCheckoutSourceBundle 复用原 v2 包解析；公开观察数据是本轮提供的离线记录，不是认证。
 func decodeCheckoutSourceBundle(r io.Reader, requireCatalog bool) (app.PRCIEvidence, []app.PRCheckoutCatalogEntry, bool) {
 	const limit = 2 << 20
@@ -220,8 +274,22 @@ func decodeCheckoutSourceBundle(r io.Reader, requireCatalog bool) (app.PRCIEvide
 		return zero, nil, false
 	}
 	var catalog checkoutCatalogInput
+	var jobs []app.PRCheckoutJobV2
+	var artifacts []app.PRCheckoutArtifactV2
 	checks := bundle.CheckRuns
-	if requireCatalog {
+	direct := bundle.Schema == "cairn-pr-checkout-source-capture-v1"
+	if direct {
+		if !requireCatalog || len(bundle.Checkout) != 0 || len(bundle.Catalog) != 0 || len(checks) != 0 {
+			return zero, nil, false
+		}
+		capture, paired, ok := decodeCheckoutCapture(bundle.Capture, bundle.Archives)
+		if !ok {
+			return zero, nil, false
+		}
+		catalog, checks, jobs, artifacts = capture.checkoutCatalogInput, capture.CheckRuns, capture.Jobs, paired
+	} else if len(bundle.Capture) != 0 || len(bundle.Archives) != 0 {
+		return zero, nil, false
+	} else if requireCatalog {
 		if bundle.Schema != "cairn-pr-checkout-source-catalog-v1" || len(checks) != 0 || len(bundle.Catalog) > catalogLimit ||
 			json.Unmarshal(bundle.Catalog, &catalog) != nil || len(catalog.Artifacts) != 4 ||
 			!sameCheckoutCanonicalJSON(bundle.Catalog, catalog) {
@@ -245,9 +313,12 @@ func decodeCheckoutSourceBundle(r io.Reader, requireCatalog bool) (app.PRCIEvide
 		!sameCheckoutCanonicalJSON(raw, bundle) {
 		return zero, nil, false
 	}
-	jobs, artifacts, ok := decodeCheckoutBundle(bytes.NewReader(bundle.Checkout))
-	if !ok {
-		return zero, nil, false
+	if !direct {
+		var ok bool
+		jobs, artifacts, ok = decodeCheckoutBundle(bytes.NewReader(bundle.Checkout))
+		if !ok {
+			return zero, nil, false
+		}
 	}
 	return app.PRCIEvidence{
 		WorkflowSource: app.PRWorkflowSourceProof(workflow),
