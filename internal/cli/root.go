@@ -598,6 +598,11 @@ Usage:
     --task-revision <n> --plan-digest <sha256:...> [--expect-binding <sha256:...>], without --projected-base.
     Add both --issue-repository-id 1339594836 and --issue-id <database-id> and require --expect-binding
     to recheck current public Issue metadata anonymously. No proof of prior content or a PR link.
+  cairn task issue-plan-check <task-id> --workspace <path> --state-dir <path> --task-revision <n>
+    --definition-revision <n> --plan-digest <sha256:...> --issue-repository fxbin/cairn
+    --issue-repository-id 1339594836 --issue <n> --issue-id <id> --issue-revision <sha256:...> [--config <path>] [--json]
+    Anonymously recheck current public Issue metadata against an unassigned task and its saved plan.
+    Exit 0 for source_metadata_matches_plan, 4 for stale or blocked. No execution or approval.
   cairn task issue-observe --issue <n> [--json]
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]

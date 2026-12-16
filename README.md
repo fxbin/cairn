@@ -10,6 +10,7 @@ Cairn 是用 Go 实现的事件溯源编码 Agent。运行 `cairn --help` 查看
 | --- | --- |
 | 公开记录 | `issue-observe` 只读查询 `fxbin/cairn` 的 Issue 元数据，不证明正文版本。`pr-ci-observe` 按 PR、运行编号和预期头提交查询 CI 状态。 |
 | 本地计划 | `plan` 预览，`save-plan` **写入本地计划**，`plan-ready` 按修订号和摘要复核。`plan-admission` 仅预检，不启动执行。 |
+| 计划来源 | 对尚未分配且已保存计划的任务，`issue-plan-check` 用创建时的五项来源和已审计划参数，匿名复查公开 Issue 元数据。须指定工作区和状态目录；匹配不证明历史正文，也不触发执行。 |
 | 本地交付 | `delivery-check` 按完整提交 SHA 和工作流序号，对照待人工验收的任务、程序检查和独立审查记录。 |
 | 离线材料 | `pr-checkout-inspect` 核对四项作业的检出声明。`pr-snapshot-check` 对照本地交付检查独立的 PR 快照。两者从标准输入读取不同的 JSON，不能直接串接。 |
 
