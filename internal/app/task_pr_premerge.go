@@ -18,13 +18,14 @@ const cairnPRRepositoryID = 1339594836
 // ObserveCairnPRPremerge 在四项检查前后额外要求开放的非草稿 PR、当前主线和唯一关联。
 // 仍然只返回观察，不声明真实检出；离线保存的同形输出也不能证明使用了本模式。
 func ObserveCairnPRPremerge(ctx context.Context, pull, run, attempt uint64, head, base string) (PRCheckRunObservation, error) {
-	return observeCairnPRChecks(ctx, pull, run, attempt, head, base, true)
+	return observeCairnPRChecks(ctx, pull, run, attempt, head, base, true, nil)
 }
 
-// premergeExpectation 在读取套件与作业之前先核对调用方独立指定的尝试和基线。
-type premergeExpectation struct {
-	base    string
-	attempt uint64
+// prCIExpectation 在读取套件与作业之前先核对独立指定的尝试和基线，可选合并前状态核对。
+type prCIExpectation struct {
+	base     string
+	attempt  uint64
+	premerge bool
 }
 
 // premergeRepository 只取仓库编号和全名；精简的关联对象可能仅提供编号。

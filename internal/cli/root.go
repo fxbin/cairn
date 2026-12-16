@@ -594,11 +594,18 @@ Usage:
     No untracked/ignored inputs, links or filters. Projected mode checks that excluded files
     are currently absent and their committed entries unchanged from the specified parent.
     Reports current materialization only; does not prove historical HEAD or grant acceptance.
+    Optional offline Issue binding: --issue-repository fxbin/cairn --issue <n> --issue-revision <sha256:...>
+    --task-revision <n> --plan-digest <sha256:...> [--expect-binding <sha256:...>], without --projected-base.
+    Add both --issue-repository-id 1339594836 and --issue-id <database-id> and require --expect-binding
+    to recheck current public Issue metadata anonymously. No proof of prior content or a PR link.
   cairn task issue-observe --issue <n> [--json]
     Anonymously reads public fxbin/cairn Issue metadata only. No content proof, task creation or approval.
   cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> [--json]
-  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--json]
+  cairn task pr-ci-observe --pr <n> --run <n> --expect-head <full-sha1> --check-runs --expect-base <full-sha1> --expect-attempt <n> [--premerge] [--checkout-catalog] [--json]
     Read anonymous public check-run links only; does not verify checkout identity or authorize approval/merge.
+    --checkout-catalog also compares the complete four-entry artifact catalog against attempt 1 job steps.
+    Requires --expect-attempt 1; missing, extra, expired or mismatched entries fail. No downloads.
+    JSON contains check_runs and artifacts; does not replace the offline checkout bundle.
     Reads public Cairn CI metadata only; never proves the checkout or authorizes a merge.
   cairn task pr-checkout-inspect --pr <n> --run <n> --attempt <n> --expect-base <sha1> --expect-head <sha1> --expect-integration <sha1> [--json]
     Offline fxbin/cairn main only. Supply independent full lowercase SHA-1 anchors.

@@ -31,19 +31,19 @@ type PRCheckRunObservation struct {
 
 // ObserveCairnPRCheckRuns 只在匿名元数据可完整核对时返回四个检查关联，沿用已有的 PR 关联状态。
 func ObserveCairnPRCheckRuns(ctx context.Context, pull, run, attempt uint64, head, base string) (PRCheckRunObservation, error) {
-	return observeCairnPRChecks(ctx, pull, run, attempt, head, base, false)
+	return observeCairnPRChecks(ctx, pull, run, attempt, head, base, false, nil)
 }
 
 // observeCairnPRChecks 复用同一轮作业与检查读取，可选收紧合并前的身份要求。
-func observeCairnPRChecks(ctx context.Context, pull, run, attempt uint64, head, base string, premerge bool) (PRCheckRunObservation, error) {
+func observeCairnPRChecks(ctx context.Context, pull, run, attempt uint64, head, base string, premerge bool, catalog func(func(string, any) error, auditActionsRun, []auditActionsJob, []PRCheckRunLink) error) (PRCheckRunObservation, error) {
 	var out PRCheckRunObservation
 	if pull == 0 || run == 0 || attempt == 0 || pull > math.MaxInt64 || run > math.MaxInt64 || attempt > math.MaxInt64 ||
 		!validPRAuditObject(head) || !validPRAuditObject(base) || head == base {
 		return out, prCIError{ErrPRCIUnverified, "invalid check-run anchors"}
 	}
-	var expected *premergeExpectation
-	if premerge {
-		expected = &premergeExpectation{base: base, attempt: attempt}
+	var expected *prCIExpectation
+	if premerge || catalog != nil {
+		expected = &prCIExpectation{base: base, attempt: attempt, premerge: premerge}
 	}
 	observation, err := observeCairnPRCI(ctx, pull, run, head, expected, func(get func(string, any) error, pr auditPullRef, rr auditActionsRun, jobs []auditActionsJob) error {
 		if pr.Base.SHA != base || rr.Attempt != attempt {
@@ -52,7 +52,10 @@ func observeCairnPRChecks(ctx context.Context, pull, run, attempt uint64, head, 
 		var err error
 		out.CheckSuiteID = rr.CheckSuite
 		out.Checks, err = collectCairnCheckRunLinks(get, rr, jobs)
-		return err
+		if err != nil || catalog == nil {
+			return err
+		}
+		return catalog(get, rr, jobs, out.Checks)
 	})
 	if err != nil {
 		return PRCheckRunObservation{}, err
