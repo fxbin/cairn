@@ -109,7 +109,9 @@ func ReviewPullEvidence(anchor PRAuditAnchor, first, last TaskDeliveryCheck, pr 
 	var empty PRAuditReport
 	if anchor.Repository != prAuditProject || anchor.Policy != prAuditPolicy || anchor.BaseBranch != "main" ||
 		anchor.Issue == 0 || anchor.Pull == 0 || anchor.Pull == anchor.Issue || anchor.WorkflowID == 0 || anchor.Run == 0 || anchor.Attempt == 0 ||
-		!prAuditDigest.MatchString(anchor.IssueRevision) || strings.Trim(strings.TrimPrefix(anchor.IssueRevision, "sha256:"), "0") == "" || !validPRAuditObject(anchor.Base) || !validPRAuditObject(anchor.Head) || !validPRAuditObject(anchor.Tree) || anchor.Base == anchor.Head || !validPRAuditObject(anchor.ExpectedIntegration) || anchor.ExpectedIntegration == anchor.Base || anchor.ExpectedIntegration == anchor.Head {
+		!validIssueDigest(anchor.IssueRevision) || !validIssueDigest(anchor.TaskDigest) ||
+		!validPRAuditObject(anchor.Base) || !validPRAuditObject(anchor.Head) || !validPRAuditObject(anchor.Tree) ||
+		anchor.Base == anchor.Head || !validPRAuditObject(anchor.ExpectedIntegration) || anchor.ExpectedIntegration == anchor.Base || anchor.ExpectedIntegration == anchor.Head {
 		return empty, errors.New("invalid_anchor")
 	}
 	hash, err := PRTaskDigest(first)
