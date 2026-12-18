@@ -26,7 +26,7 @@ command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选�
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
-command_task_goal_handoff.go: 输出或打开单文件目标交接；可用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
+command_task_goal_handoff.go: 输出或打开单文件目标交接；可用 --progress 读取逐项进度，或用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。
 command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因，未读取的后续任务明确标注。

@@ -60,7 +60,12 @@ func (command Command) taskGoalProgress(ctx context.Context, arguments []string)
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}
-	if flags.jsonOutput {
+	return command.renderGoalProgress(label, result, flags.jsonOutput)
+}
+
+// renderGoalProgress 统一直接清单和交接文件的只读进度展示。
+func (command Command) renderGoalProgress(label string, result app.GoalProgressView, jsonOutput bool) int {
+	if jsonOutput {
 		return command.writeJSONOutput(label, result)
 	}
 	preview := result.Preview
