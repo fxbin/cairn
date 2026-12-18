@@ -81,6 +81,11 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 	if err != nil {
 		return GoalProgressView{}, err
 	}
+	return projectGoalProgress(scan), nil
+}
+
+// projectGoalProgress 复用同一次核验结果构造逐项视图，不额外读取工作区。
+func projectGoalProgress(scan goalSequenceScan) GoalProgressView {
 	result := GoalProgressView{Preview: scan.preview, Items: make([]GoalProgressItem, 0, len(scan.candidates))}
 	for index, candidate := range scan.candidates {
 		item := GoalProgressItem{Position: index + 1, TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, Status: "not_evaluated"}
@@ -93,7 +98,7 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 		}
 		result.Items = append(result.Items, item)
 	}
-	return result, nil
+	return result
 }
 
 type goalSequenceScan struct {
