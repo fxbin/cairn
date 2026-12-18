@@ -92,27 +92,40 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 	if err != nil {
 		return nil, err
 	}
-	var filled maskedReview
-	if filledPath != "" {
-		if _, err = readProjectExperienceJSON(filledPath, &filled); err != nil {
-			return nil, fmt.Errorf("masked reviewer sheet: %w", err)
-		}
-	} else {
+	if filledPath == "" {
 		// 上次 stdout 中断时，依据原始密钥重建同一批空表，不重新随机分配。
-		filled = maskedReview{maskedReviewKind, 1, []string{projectExperienceHold, projectExperienceRecommend}, map[string]string{}}
+		filled := maskedReview{maskedReviewKind, 1, []string{projectExperienceHold, projectExperienceRecommend}, map[string]string{}}
 		for ticket := range key.Assignments {
 			filled.Decisions[ticket] = ""
 		}
+		return canonicaljson.Marshal(filled)
+	}
+	sheet, err := restoreFilledMaskedExperienceSheet(plan, digest, key, filledPath)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := canonicaljson.Marshal(sheet)
+	if err == nil && len(raw)+1 > projectExperienceMaxBytes {
+		return nil, errors.New("restored review sheet exceeds 1 MiB")
+	}
+	return raw, err
+}
+
+// restoreFilledMaskedExperienceSheet 用已核验的映射还原完整声明，不写中间文件。
+func restoreFilledMaskedExperienceSheet(plan projectExperiencePlan, digest string, key privateReviewKey, filledPath string) (projectExperienceReviewSheet, error) {
+	var filled maskedReview
+	if _, err := readProjectExperienceJSON(filledPath, &filled); err != nil {
+		return projectExperienceReviewSheet{}, fmt.Errorf("masked reviewer sheet: %w", err)
 	}
 	sheet := blankProjectExperienceReviewSheet(plan, digest)
 	sheet.Variant.Decisions = maps.Clone(sheet.Baseline.Decisions)
 	if filled.Kind != maskedReviewKind || filled.Version != 1 || !slices.Equal(filled.DecisionChoices, sheet.DecisionChoices) || len(filled.Decisions) != len(key.Assignments) {
-		return nil, errors.New("reviewer sheet header or ticket count mismatch")
+		return projectExperienceReviewSheet{}, errors.New("reviewer sheet header or ticket count mismatch")
 	}
 	for ticket, a := range key.Assignments {
 		decision := filled.Decisions[ticket]
-		if filledPath != "" && !validExperienceDecision(decision) {
-			return nil, errors.New("missing or invalid caller-declared decision for a review ticket")
+		if !validExperienceDecision(decision) {
+			return projectExperienceReviewSheet{}, errors.New("missing or invalid caller-declared decision for a review ticket")
 		}
 		target := sheet.Baseline.Decisions
 		if a.Arm == sandboxeval.ArmVariant {
@@ -120,14 +133,7 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 		}
 		target[a.CaseID] = decision
 	}
-	if filledPath == "" {
-		return canonicaljson.Marshal(filled)
-	}
-	raw, err := canonicaljson.Marshal(sheet)
-	if err == nil && len(raw)+1 > projectExperienceMaxBytes {
-		return nil, errors.New("restored review sheet exceeds 1 MiB")
-	}
-	return raw, err
+	return sheet, nil
 }
 
 // loadReviewAssignments 一次读取操作者密钥并检查每个冻结案例恰有两张不同的合法票。

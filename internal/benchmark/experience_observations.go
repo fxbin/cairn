@@ -20,11 +20,14 @@ import (
 
 // ProjectExperienceObservationsPreparation 固定已选计划和独立记录的两份本地声明。
 type ProjectExperienceObservationsPreparation struct {
-	PlanPath           string
-	ExpectedPlanSHA256 string
-	BaselinePath       string
-	VariantPath        string
-	ReviewSheetPath    string
+	PlanPath              string
+	ExpectedPlanSHA256    string
+	BaselinePath          string
+	VariantPath           string
+	ReviewSheetPath       string
+	MaskedSheetPath       string
+	MaskKeyPath           string
+	ExpectedMaskKeySHA256 string
 }
 
 // PreparedProjectExperienceObservations 只包含可交给比较器的字节和准确摘要。
@@ -121,9 +124,24 @@ func prepareExperienceReview(input ProjectExperienceObservationsPreparation, opt
 	}}, nil
 }
 
-// readExperienceDecisionPair 接受一张完整回填表或两份独立声明，不混用来源。
+// readExperienceDecisionPair 接受普通或匿名回填表或两份独立声明，不混用来源。
 func readExperienceDecisionPair(input ProjectExperienceObservationsPreparation, plan projectExperiencePlan, digest string) ([2]projectExperienceDecisionManifest, error) {
 	var pair [2]projectExperienceDecisionManifest
+	if input.MaskedSheetPath != "" || input.MaskKeyPath != "" || input.ExpectedMaskKeySHA256 != "" {
+		if input.MaskedSheetPath == "" || input.MaskKeyPath == "" || input.ExpectedMaskKeySHA256 == "" ||
+			input.ReviewSheetPath != "" || input.BaselinePath != "" || input.VariantPath != "" {
+			return pair, errors.New("provide one filled masked sheet with its private mapping and pinned mapping digest, without other decisions")
+		}
+		key, err := loadReviewAssignments(plan, digest, input.MaskKeyPath, input.ExpectedMaskKeySHA256)
+		if err != nil {
+			return pair, err
+		}
+		sheet, err := restoreFilledMaskedExperienceSheet(plan, digest, key, input.MaskedSheetPath)
+		if err != nil {
+			return pair, err
+		}
+		return [2]projectExperienceDecisionManifest{sheet.Baseline, sheet.Variant}, nil
+	}
 	if input.ReviewSheetPath != "" {
 		if input.BaselinePath != "" || input.VariantPath != "" {
 			return pair, errors.New("provide the review sheet or both arm files, not both forms")

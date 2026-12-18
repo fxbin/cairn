@@ -71,8 +71,12 @@ func bindExperienceDecisionFlags(flags *flag.FlagSet) *benchmark.ProjectExperien
 	return input
 }
 
-// validExperienceDecisionFlags 限定一种完整来源：既有观测、整张回填表或成对的臂声明。
+// validExperienceDecisionFlags 限定一种完整来源：既有观测、普通或匿名回填表、或成对的臂声明。
 func validExperienceDecisionFlags(observations string, input *benchmark.ProjectExperienceObservationsPreparation) bool {
+	if input.MaskedSheetPath != "" || input.MaskKeyPath != "" || input.ExpectedMaskKeySHA256 != "" {
+		return input.MaskedSheetPath != "" && input.MaskKeyPath != "" && input.ExpectedMaskKeySHA256 != "" &&
+			observations == "" && input.ReviewSheetPath == "" && input.BaselinePath == "" && input.VariantPath == ""
+	}
 	if observations != "" {
 		return input.ReviewSheetPath == "" && input.BaselinePath == "" && input.VariantPath == ""
 	}
