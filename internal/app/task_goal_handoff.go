@@ -1,0 +1,86 @@
+// [INPUT]: 一份有序目标清单，或同工作区重新打开的版本化交接文件。
+// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态。
+// [POS]: 复用顺序及验收证据核查；不写文件或数据库，不运行、批准或承诺任一任务。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"unicode/utf8"
+
+	"github.com/fxbin/cairn/internal/canonicaljson"
+)
+
+const (
+	goalHandoffVersion = 1
+	// GoalHandoffMaxBytes 为既有清单额外留出检查点和封套空间，并限制单文件读取。
+	GoalHandoffMaxBytes = 2 * TaskPlannerCandidateMaxBytes
+)
+
+// GoalHandoff 将完整有序清单与一次实时重核的只读检查点组合，便于原工作区跨进程续查。
+type GoalHandoff struct {
+	Version    int                  `json:"version"`
+	Sequence   GoalSequenceManifest `json:"sequence"`
+	Checkpoint GoalNextTaskPreview  `json:"checkpoint"`
+}
+
+// ExportGoalHandoff 读取清单及实际状态生成检查点，不接受调用者声明的验收进度。
+func (service Service) ExportGoalHandoff(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, sequence []byte) (GoalHandoff, error) {
+	scan, err := service.scanGoalSequence(ctx, scope, goalID, revision, sequence, nil)
+	if err != nil {
+		return GoalHandoff{}, err
+	}
+	handoff := GoalHandoff{
+		Version:    goalHandoffVersion,
+		Sequence:   GoalSequenceManifest{Candidates: scan.candidates},
+		Checkpoint: scan.preview,
+	}
+	canonical, err := canonicaljson.Marshal(handoff.Sequence)
+	if err != nil {
+		return GoalHandoff{}, err
+	}
+	encoded, err := json.Marshal(handoff)
+	if err != nil {
+		return GoalHandoff{}, err
+	}
+	// 校验实际输出（含 CLI 换行）与嵌套清单都能在恢复入口的相同上限内重读。
+	if len(canonical) > TaskPlannerCandidateMaxBytes || len(encoded)+1 > GoalHandoffMaxBytes {
+		return GoalHandoff{}, fmt.Errorf("%w: exported goal handoff exceeds its size limit", ErrTaskConflict)
+	}
+	return handoff, nil
+}
+
+// ResumeGoalHandoff 只在原工作区和目标版本上重新计算验收及下一项；交接内容本身不能授权或跳步。
+func (service Service) ResumeGoalHandoff(ctx context.Context, scope TaskScope, raw []byte) (GoalNextTaskPreview, error) {
+	invalid := fmt.Errorf("%w: expected a complete versioned goal handoff", ErrTaskConflict)
+	if len(raw) == 0 || len(raw) > GoalHandoffMaxBytes || !utf8.Valid(raw) {
+		return GoalNextTaskPreview{}, invalid
+	}
+	canonical, err := canonicaljson.Marshal(json.RawMessage(raw))
+	if err != nil {
+		return GoalNextTaskPreview{}, invalid
+	}
+	var envelope struct {
+		Version    int             `json:"version"`
+		Sequence   json.RawMessage `json:"sequence"`
+		Checkpoint json.RawMessage `json:"checkpoint"`
+	}
+	if err := json.Unmarshal(canonical, &envelope); err != nil || envelope.Version != goalHandoffVersion {
+		return GoalNextTaskPreview{}, invalid
+	}
+	typed, err := canonicaljson.Marshal(envelope)
+	if err != nil || !bytes.Equal(canonical, typed) {
+		return GoalNextTaskPreview{}, invalid
+	}
+	var checkpoint GoalNextTaskPreview
+	if err := decodeGoalPreviewCheckpoint(envelope.Checkpoint, &checkpoint); err != nil {
+		return GoalNextTaskPreview{}, err
+	}
+	scan, err := service.scanGoalSequence(ctx, scope, checkpoint.GoalTaskID, checkpoint.GoalRevision, envelope.Sequence, &checkpoint)
+	return scan.preview, err
+}
