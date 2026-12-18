@@ -1,4 +1,4 @@
-// [INPUT]: 显式周期启动命令、冻结周期确认和工作区。
+// [INPUT]: 显式周期启动命令、冻结周期确认、可选的仅首槽限制和工作区。
 // [OUTPUT]: 实际执行的独立任务状态与停止点。
 // [POS]: 只占用当前前台进程生命周期，不安装服务或补跑。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -20,12 +20,17 @@ func (command Command) workflowRecurringForegroundRun(ctx context.Context, actio
 	continuing := action == "recurring-continue"
 	if continuing {
 		usage += " --slot <n>"
+	} else {
+		usage += " [--first-only]"
 	}
 	flags := command.appFlags(label, usage)
 	digest := flags.String("confirm-digest", "", "exact independently confirmed recurring plan")
 	var slot int
+	var firstOnly bool
 	if continuing {
 		flags.IntVar(&slot, "slot", 0, "exact next future slot, after all predecessors were accepted")
+	} else {
+		flags.BoolVar(&firstOnly, "first-only", false, "run only slot 1 of a sequential series and return; later slots require explicit continuation")
 	}
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
@@ -39,6 +44,8 @@ func (command Command) workflowRecurringForegroundRun(ctx context.Context, actio
 	var err error
 	if continuing {
 		result, err = command.Service.ContinueRecurringForeground(ctx, load, flags.Arg(0), *digest, slot, nil)
+	} else if firstOnly {
+		result, err = command.Service.RunFirstRecurringForeground(ctx, load, flags.Arg(0), *digest, nil)
 	} else {
 		result, err = command.Service.RunRecurringForeground(ctx, load, flags.Arg(0), *digest, nil)
 	}

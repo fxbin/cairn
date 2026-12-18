@@ -1,4 +1,4 @@
-// [INPUT]: Run ID、工作区及有界分页参数。
+// [INPUT]: Run ID、工作区、有界分页参数及可选显式配置。
 // [OUTPUT]: 已关闭模型轮次的元数据和分页上界。
 // [POS]: CLI 不读模型正文或写 pin，复用 App 只读目录。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,7 +24,7 @@ func (command Command) sessionContextTurns(ctx context.Context, arguments []stri
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
 	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
+	configPath := flags.String("config", "", "optional explicit configuration path (default: read journal without loading config)")
 	before := flags.Uint64("before-seq", 0, "exclusive close sequence from the previous page")
 	limit := flags.Int("limit", app.DefaultContextTurnPageSize, "maximum number of turns")
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
@@ -37,10 +37,14 @@ func (command Command) sessionContextTurns(ctx context.Context, arguments []stri
 		fmt.Fprintf(command.Stderr, "session context-turns requires a run ID and --limit between 1 and %d\n", app.MaxContextTurnPageSize)
 		return ExitUsage
 	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
+	var configuration config.Config
+	if *configPath != "" {
+		explicit, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+			return ExitUsage
+		}
+		configuration = explicit
 	}
 	page, err := command.Service.ListContextTurns(ctx, app.ContextSnapshotOptions{
 		Workspace: *workspace, StateDir: *stateDir, Config: configuration, RunID: domain.RunID(flags.Arg(0)),
