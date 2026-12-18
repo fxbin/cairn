@@ -71,6 +71,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			return command.writeJSONOutput(label, loc)
 		}
 		fmt.Fprintf(command.Stdout, "已定位任务 %s 的待挂接工作流 %s。本次只读，没有启动或批准任务。\n", loc.TaskID, loc.WorkflowID)
+		fmt.Fprintf(command.Stdout, "清单摘要：%s；任务修订：%d；定义修订：%d\n", loc.SequenceDigest, loc.TaskRevision, loc.Plan.DefinitionRevision)
 		return ExitOK
 	}
 	preview, err := command.Service.ResumeGoalHandoff(ctx, scope, raw)

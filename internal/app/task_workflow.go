@@ -97,6 +97,18 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		}
 	}
 	if prepared != nil {
+		if goal := prepared.goal; goal != nil {
+			scan, err := service.scanGoalHandoff(ctx, scope, goal.handoff)
+			if err != nil {
+				return view, false, err
+			}
+			if scan.preview.SequenceDigest != goal.sequenceDigest {
+				return view, false, fmt.Errorf("%w: reviewed goal sequence differs from the requested first start", ErrTaskConflict)
+			}
+			if _, err := preparedGoalTaskLocation(scope, hash, scan, view); err != nil {
+				return view, false, err
+			}
+		}
 		if err := checkPreparedTaskFirstStart(ctx, scope, hash, view, *prepared); err != nil {
 			return view, false, err
 		}

@@ -55,6 +55,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 - `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。文件不是审批或执行授权，也不代表可换到另一工作区继续。
 - `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接的准确绑定，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
+- 只首次运行已经准备的当前项，用 `task start-goal-next <任务ID> --goal-handoff <交接.json> --sequence-digest <清单摘要> --revision <准备后的任务修订> --workflow-id <工作流ID> --definition-revision <定义修订> --workspace <路径> --state-dir <路径>`。从定位结果读取这些值。命令须与原计划和原配置匹配；不会创建另一项计划，也不代为审批或启动下一项。
 - 中断后续跑已起跑的当前项，用 `task continue <任务ID> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。它只进入原工作流，不作首次启动、不代为审批、不推进下一任务；已结束的工作流按验收或终态处理。
 - 多个目标并行时，把验收限定在手上的交接文件：`task complete <任务ID> --revision <当前任务修订> --run <独立审查Run> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。与普通验收一样，须先由人批准工作流；即便另一个任务的修订与 Run 都真实，只要不是本清单当前项就拒绝，也不会启动下一项。
 - `task replan-goal-sequence` 从旧交接文件重新核验已经验收的前缀，再用明确的同工作区任务修订替换未启动的后缀。命令输出新的交接文件，不覆盖旧文件，不改变验收标准或启动任务。
@@ -66,6 +67,6 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 双轮续跑验收（隔离工作区）
 
-1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行授权时，才走已有的 `task plan-admission`、准备及 `task run-reviewed-plan`。有已导出的交接文件时，可用 `task prepare-goal-next` **替代**单任务的 `task prepare-reviewed-plan`，不要两条准备路径都运行；预览不作授权。
+1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行确认时，才用 `task plan-admission` 核对配置，然后用交接文件依次执行 `task prepare-goal-next` 和 `task start-goal-next`。不要混用通用单任务准备或启动入口；预览不作授权。
 2. 停在第一项待验收时退出进程。用新进程、同一工作区和状态目录重跑预览，必须仍在第一项 `blocked`。真实验收由操作者按 `workflow status` 显示的步骤和序号完成；只有工作流批准、但还未用准确任务修订和独立审查 Run 执行 `task complete` 时，预览也必须继续阻塞。
 3. 第一项验收完成后，再次从新进程读取同一份清单，预期第二项 `review_required`。按相同边界执行并验收第二项后，最终预览应显示 `listed_tasks_accepted`。保留两次任务验收证据和四次以上预览输出，分别记录程序退出和重启；不能用单一任务的重复执行替代，也不把清单状态当成目标验收。

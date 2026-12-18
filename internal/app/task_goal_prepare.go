@@ -57,6 +57,7 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 // PreparedGoalTaskLocation 仅描述同一工作区冷读时命中的待挂接绑定，不授予启动或验收权限。
 type PreparedGoalTaskLocation struct {
 	TaskID            TaskID               `json:"task_id"`
+	TaskRevision      uint64               `json:"task_revision"`
 	WorkflowID        string               `json:"workflow_id"`
 	SequenceDigest    string               `json:"sequence_digest"`
 	Plan              TaskPlanReviewAnchor `json:"plan"`
@@ -83,6 +84,15 @@ func (service Service) LocatePreparedGoalNext(ctx context.Context, scope TaskSco
 	if err != nil {
 		return PreparedGoalTaskLocation{}, err
 	}
+	return preparedGoalTaskLocation(scope, hash, scan, current)
+}
+
+// preparedGoalTaskLocation 复用冷定位与持锁首启的同一套绑定核验，不用前次定位结果代替当前事实。
+func preparedGoalTaskLocation(scope TaskScope, hash string, scan goalSequenceScan, current TaskView) (PreparedGoalTaskLocation, error) {
+	next := scan.preview
+	if next.Status != goalNextBlocked || next.TaskID != current.ID {
+		return PreparedGoalTaskLocation{}, fmt.Errorf("%w: task is not the current goal item", ErrTaskConflict)
+	}
 	plan := scan.candidates[next.AcceptedPrefix].Plan
 	b := current.WorkflowBinding
 	if current.Definition.IssueSource != nil || current.State != task.Active || len(current.Assignments) != 0 ||
@@ -101,6 +111,6 @@ func (service Service) LocatePreparedGoalNext(ctx context.Context, scope TaskSco
 	if err := validateDeliveryPlan(current.Task, &definition); err != nil {
 		return PreparedGoalTaskLocation{}, err
 	}
-	return PreparedGoalTaskLocation{TaskID: current.ID, WorkflowID: b.WorkflowID, SequenceDigest: next.SequenceDigest,
+	return PreparedGoalTaskLocation{TaskID: current.ID, TaskRevision: current.Revision, WorkflowID: b.WorkflowID, SequenceDigest: next.SequenceDigest,
 		Plan: plan, ConfigFingerprint: b.ConfigFingerprint, ReviewOnly: true}, nil
 }

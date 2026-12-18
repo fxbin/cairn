@@ -24,6 +24,7 @@ command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --ex
 command_task.go: 持久任务分页、分配与自主推进；complete 可用交接文件与清单摘要限定当前项验收。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
+command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
 command_task_goal_handoff.go: 输出或打开单文件目标交接；可用 --locate-prepared 冷查已准备的确切绑定，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
@@ -74,7 +75,7 @@ session_context_turns.go: 只读查询会话轮次及关闭锚点；默认不加
 session_recall.go: 只读检索当前运行的任务和可见答复。
 session_context_inspect.go: 只读展示历史用量、检查点、Pin 和手动压缩回执。
 session_compact.go: 手动压缩的只读预览或下一安全点排队。
-session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。
+session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。列出与撤销默认不读取当前模型配置，显式 --config 仍须有效。
 session_side.go: 启动与恢复独立旁路。按来源事件预览、提交原文摘录并查询回执。
 session_test.go: 会话只读输出与用法回归。缺少分叉来源时拒绝。
 skills.go: 本地技能管理命令。JSON 每条记录独占一行。
