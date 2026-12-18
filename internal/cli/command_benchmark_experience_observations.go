@@ -1,4 +1,4 @@
-// [INPUT]: 显式冻结计划及摘要与两份本地臂声明或一张完整回填表，不接受任务或模型执行参数。
+// [INPUT]: 显式冻结计划及摘要与两份本地臂声明或一张完整回填表，不接受任务或模型执行参数；声明旗标与直接比较入口共用。
 // [OUTPUT]: stdout 为比较器观测文件，stderr 为 stdout 原字节摘要；不是运行证据。
 // [POS]: benchmark 的离线装配入口，不读取工作区状态、不执行任务、不启用记忆。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,18 +24,12 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> (--review-sheet <filled.json> | --baseline <baseline.json> --variant <variant.json>) [--json]")
 		flags.PrintDefaults()
 	}
-	plan := flags.String("plan", "", "frozen comparison plan")
-	digest := flags.String("expect-plan-sha256", "", "exact previously pinned plan byte digest")
-	baseline := flags.String("baseline", "", "caller-declared baseline decisions")
-	variant := flags.String("variant", "", "caller-declared variant decisions")
-	sheet := flags.String("review-sheet", "", "completed paired review sheet; use instead of --baseline and --variant")
+	input := bindExperienceDecisionFlags(flags)
 	flags.Bool("json", false, "output is always JSON")
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
-	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
-		(*sheet == "" && (*baseline == "" || *variant == "")) ||
-		(*sheet != "" && (*baseline != "" || *variant != "")) {
+	if flags.NArg() != 0 || input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || !validExperienceDecisionFlags("", input) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -43,9 +37,7 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
 	}
-	result, err := benchmark.PrepareProjectExperienceObservations(benchmark.ProjectExperienceObservationsPreparation{
-		PlanPath: *plan, ExpectedPlanSHA256: *digest, BaselinePath: *baseline, VariantPath: *variant, ReviewSheetPath: *sheet,
-	})
+	result, err := benchmark.PrepareProjectExperienceObservations(*input)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -66,4 +58,26 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 		return ExitFailed
 	}
 	return ExitOK
+}
+
+// bindExperienceDecisionFlags 注册冻结计划和本地声明的共用入口，避免装配与直接比较使用不同旗标。
+func bindExperienceDecisionFlags(flags *flag.FlagSet) *benchmark.ProjectExperienceObservationsPreparation {
+	input := &benchmark.ProjectExperienceObservationsPreparation{}
+	flags.StringVar(&input.PlanPath, "plan", "", "frozen comparison plan")
+	flags.StringVar(&input.ExpectedPlanSHA256, "expect-plan-sha256", "", "exact previously pinned plan byte digest")
+	flags.StringVar(&input.BaselinePath, "baseline", "", "caller-declared baseline decisions")
+	flags.StringVar(&input.VariantPath, "variant", "", "caller-declared variant decisions")
+	flags.StringVar(&input.ReviewSheetPath, "review-sheet", "", "completed paired review sheet; use instead of --baseline and --variant")
+	return input
+}
+
+// validExperienceDecisionFlags 限定一种完整来源：既有观测、整张回填表或成对的臂声明。
+func validExperienceDecisionFlags(observations string, input *benchmark.ProjectExperienceObservationsPreparation) bool {
+	if observations != "" {
+		return input.ReviewSheetPath == "" && input.BaselinePath == "" && input.VariantPath == ""
+	}
+	if input.ReviewSheetPath != "" {
+		return input.BaselinePath == "" && input.VariantPath == ""
+	}
+	return input.BaselinePath != "" && input.VariantPath != ""
 }

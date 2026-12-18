@@ -1,17 +1,19 @@
 // [INPUT]: 精确冻结的计划字节及其固定摘要，两份单臂声明或整张回填的评审表。
-// [OUTPUT]: 兼容比较器的两臂观测字节和精确摘要，不认证声明来源。
-// [POS]: 带外离线装配，不读取任务状态、评估器和经验正文，不执行任何一臂。
+// [OUTPUT]: 两臂规范观测字节及摘要，或重核历史验收后的同口径报告；不认证声明来源。
+// [POS]: 带外离线装配与只读对照；只有直接对照入口重读任务来源，不执行任何一臂。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
 package benchmark
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
 
+	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/runtime/sandboxeval"
 )
@@ -40,27 +42,52 @@ type projectExperienceDecisionManifest struct {
 
 // PrepareProjectExperienceObservations 从声明装配观测而不执行或认证两臂，历史验收由比较器另行重核。
 func PrepareProjectExperienceObservations(input ProjectExperienceObservationsPreparation) (PreparedProjectExperienceObservations, error) {
+	result, err := prepareExperienceReview(input, ProjectExperienceCompareOptions{})
+	return result.observations, err
+}
+
+// CompareProjectExperienceDecisions 直接比较回填声明，仍须核对所选工作区的已验收来源，不写中间文件。
+func CompareProjectExperienceDecisions(ctx context.Context, service app.Service, scope app.TaskScope, input ProjectExperienceObservationsPreparation, options ProjectExperienceCompareOptions) (ProjectExperienceReport, error) {
+	result, err := prepareExperienceReview(input, options)
+	if err != nil {
+		return ProjectExperienceReport{}, err
+	}
+	if err := requireExperienceSource(ctx, service, scope, result.plan); err != nil {
+		return ProjectExperienceReport{}, err
+	}
+	return result.report, nil
+}
+
+// preparedExperienceReview 绑定同一次只读装配的计划、规范观测字节与声明计分。
+type preparedExperienceReview struct {
+	plan         projectExperiencePlan
+	observations PreparedProjectExperienceObservations
+	report       ProjectExperienceReport
+}
+
+// prepareExperienceReview 只读一次输入，所有输出共用同一套冻结、双臂完整性与逐案比较规则。
+func prepareExperienceReview(input ProjectExperienceObservationsPreparation, options ProjectExperienceCompareOptions) (preparedExperienceReview, error) {
 	var plan projectExperiencePlan
 	digest, err := readProjectExperienceJSON(input.PlanPath, &plan)
 	if err != nil {
-		return PreparedProjectExperienceObservations{}, fmt.Errorf("comparison plan: %w", err)
+		return preparedExperienceReview{}, fmt.Errorf("comparison plan: %w", err)
 	}
 	if digest != input.ExpectedPlanSHA256 {
-		return PreparedProjectExperienceObservations{}, errors.New("comparison plan does not match the pinned file digest")
+		return preparedExperienceReview{}, errors.New("comparison plan does not match the pinned file digest")
 	}
 	if _, err := validateProjectExperienceCasePlan(plan); err != nil {
-		return PreparedProjectExperienceObservations{}, err
+		return preparedExperienceReview{}, err
 	}
 	if err := validateProjectExperienceSourceDescriptor(plan.Source); err != nil {
-		return PreparedProjectExperienceObservations{}, err
+		return preparedExperienceReview{}, err
 	}
 	manifests, err := readExperienceDecisionPair(input, plan, digest)
 	if err != nil {
-		return PreparedProjectExperienceObservations{}, err
+		return preparedExperienceReview{}, err
 	}
 	for i, arm := range []sandboxeval.SuiteArm{sandboxeval.ArmBaseline, sandboxeval.ArmVariant} {
 		if err := validateExperienceDecisions(manifests[i], digest, arm, plan.Cases); err != nil {
-			return PreparedProjectExperienceObservations{}, err
+			return preparedExperienceReview{}, err
 		}
 	}
 	baseline, variant := manifests[0].Decisions, manifests[1].Decisions
@@ -76,19 +103,22 @@ func PrepareProjectExperienceObservations(input ProjectExperienceObservationsPre
 		withAdvice.Arm, withAdvice.Decision, withAdvice.AdviceSHA256 = sandboxeval.ArmVariant, variant[item.ID], plan.AdviceSHA256
 		observations.Records = append(observations.Records, base, withAdvice)
 	}
-	// 复用比较器的冻结案例和观测合同，不输出评分，也不把声明当验收事实。
-	if _, err := compareExperienceObservations(plan, observations, digest, ProjectExperienceCompareOptions{}); err != nil {
-		return PreparedProjectExperienceObservations{}, err
+	report, err := compareExperienceObservations(plan, observations, digest, options)
+	if err != nil {
+		return preparedExperienceReview{}, err
 	}
 	raw, err := canonicaljson.Marshal(observations)
 	if err != nil {
-		return PreparedProjectExperienceObservations{}, fmt.Errorf("encode comparison observations: %w", err)
+		return preparedExperienceReview{}, fmt.Errorf("encode comparison observations: %w", err)
 	}
 	raw = append(raw, '\n')
 	if len(raw) > projectExperienceMaxBytes {
-		return PreparedProjectExperienceObservations{}, errors.New("comparison observations exceed 1 MiB")
+		return preparedExperienceReview{}, errors.New("comparison observations exceed 1 MiB")
 	}
-	return PreparedProjectExperienceObservations{ObservationsJSON: raw, ObservationsSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))}, nil
+	report.ObservationsSHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+	return preparedExperienceReview{plan: plan, report: report, observations: PreparedProjectExperienceObservations{
+		ObservationsJSON: raw, ObservationsSHA256: report.ObservationsSHA256,
+	}}, nil
 }
 
 // readExperienceDecisionPair 接受一张完整回填表或两份独立声明，不混用来源。

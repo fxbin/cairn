@@ -30,7 +30,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
 	} else {
-		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate only the reviewed unattached binding at the current position; never start it")
+		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
 	}
 	if !flags.parse(arguments, positions) {
 		return ExitUsage
@@ -70,8 +70,12 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		if flags.jsonOutput {
 			return command.writeJSONOutput(label, loc)
 		}
-		fmt.Fprintf(command.Stdout, "已定位任务 %s 的待挂接工作流 %s。本次只读，没有启动或批准任务。\n", loc.TaskID, loc.WorkflowID)
-		fmt.Fprintf(command.Stdout, "清单摘要：%s；任务修订：%d；定义修订：%d\n", loc.SequenceDigest, loc.TaskRevision, loc.Plan.DefinitionRevision)
+		if loc.AttachedBeforeDispatch {
+			fmt.Fprintf(command.Stdout, "已定位任务 %s 的工作流 %s：已挂接，尚未派发。可用原交接文件重发首启；本次没有启动或批准任务。\n", loc.TaskID, loc.WorkflowID)
+		} else {
+			fmt.Fprintf(command.Stdout, "已定位任务 %s 的待挂接工作流 %s。本次只读，没有启动或批准任务。\n", loc.TaskID, loc.WorkflowID)
+		}
+		fmt.Fprintf(command.Stdout, "清单摘要：%s；首启所用任务修订：%d；定义修订：%d\n", loc.SequenceDigest, loc.TaskRevision, loc.Plan.DefinitionRevision)
 		return ExitOK
 	}
 	preview, err := command.Service.ResumeGoalHandoff(ctx, scope, raw)
