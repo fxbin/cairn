@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。目标首派发可绑定精确工作流链头；工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -98,6 +98,10 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	}
 	if prepared != nil {
 		if goal := prepared.goal; goal != nil {
+			if binding := view.WorkflowBinding; binding != nil && binding.Attached {
+				err := service.checkAttachedGoalFirstDispatch(ctx, scope, hash, view, *prepared)
+				return view, err == nil, err
+			}
 			scan, err := service.scanGoalHandoff(ctx, scope, goal.handoff)
 			if err != nil {
 				return view, false, err
@@ -164,6 +168,10 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	}
 	if err := view.AttachWorkflow(); err != nil {
 		return view, false, err
+	}
+	// 目标首启和挂接同一次提交，崩溃恢复不能借用另一份交接。
+	if prepared != nil && prepared.goal != nil {
+		view.WorkflowBinding.GoalSequenceDigest = prepared.goal.sequenceDigest
 	}
 	if err := commitTaskWorkflowBinding(ctx, store, &view.Task); err != nil {
 		return view, false, err
@@ -330,6 +338,11 @@ func validateTaskWorkflowBinding(current task.Task) error {
 		binding.ConfigFingerprint == "" || current.Definition.AcceptanceDigest == "" {
 		return fmt.Errorf("%w: invalid task workflow binding", ErrStateCorrupt)
 	}
+	if d := binding.GoalSequenceDigest; d != "" &&
+		(!validIssueDigest(d) || !binding.Attached || binding.ReviewedPlanDigest == "" || binding.RecurringSeriesID != "" ||
+			current.Definition.IssueSource != nil || workflow.IsScheduleDispatchWorkflowID(workflow.ID(binding.WorkflowID))) {
+		return fmt.Errorf("%w: invalid original goal attachment", ErrStateCorrupt)
+	}
 	if err := taskWorkflowDefinitionRef(*binding).Validate(); err != nil {
 		return fmt.Errorf("%w: invalid task workflow definition reference: %v", ErrStateCorrupt, err)
 	}
@@ -483,6 +496,11 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 
 // driveTaskWorkflow 复用工作流的授权链、审批、对账与步骤推进。
 func (service Service) driveTaskWorkflow(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink) (TaskView, error) {
+	return service.driveTaskWorkflowAtSequence(ctx, scope, view, onEvent, 0)
+}
+
+// driveTaskWorkflowAtSequence 在执行器锁内复核指定链头；零保留普通继续行为。
+func (service Service) driveTaskWorkflowAtSequence(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64) (TaskView, error) {
 	if view.Workflow == nil || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached {
 		return view, ErrTaskTransition
 	}
@@ -491,7 +509,7 @@ func (service Service) driveTaskWorkflow(ctx context.Context, scope TaskScope, v
 	}
 	_, runErr := service.WorkflowResume(ctx, WorkflowResumeOptions{
 		WorkflowID: workflow.ID(view.WorkflowBinding.WorkflowID), Workspace: scope.Workspace, StateDir: scope.StateDir,
-		Config: scope.Config, OnEvent: onEvent,
+		Config: scope.Config, OnEvent: onEvent, Sequence: sequence,
 	})
 	queryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskResultQueryTimeout)
 	defer cancel()
