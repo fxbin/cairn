@@ -1,6 +1,6 @@
 // [INPUT]: 显式 Run ID、工作区和用户文字或撤销 ID。
 // [OUTPUT]: 可审计的固定回执及不含正文的活动 Pin 清单。
-// [POS]: 命令行仅映射 App 的用户级 Pin 操作。
+// [POS]: 命令行映射 App 的用户级 Pin 操作。列出和撤销默认不加载当前配置。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 用户的运行级上下文固定入口。
@@ -25,7 +25,12 @@ func (command Command) sessionPins(ctx context.Context, action string, args []st
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
 	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
+	configHelp := "configuration path"
+	adding := action == "pin"
+	if !adding {
+		configHelp = "optional explicit configuration path (default: use the journal and frozen run configuration)"
+	}
+	configPath := flags.String("config", "", configHelp)
 	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(args, map[string]struct{}{
 		"--workspace": {}, "--state-dir": {}, "--config": {},
@@ -40,10 +45,22 @@ func (command Command) sessionPins(ctx context.Context, action string, args []st
 		fmt.Fprintf(command.Stderr, "%s requires a run ID and the documented arguments\n", label)
 		return ExitUsage
 	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
+	var configSet bool
+	flags.Visit(func(option *flag.Flag) {
+		configSet = configSet || option.Name == "config"
+	})
+	if !adding && configSet && strings.TrimSpace(*configPath) == "" {
+		fmt.Fprintln(command.Stderr, "configuration error: --config requires a non-empty path")
 		return ExitUsage
+	}
+	var configuration config.Config
+	if adding || configSet {
+		explicit, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+			return ExitUsage
+		}
+		configuration = explicit
 	}
 	options := app.ContextPinOptions{Scope: app.SideSessionScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration}, RunID: domain.RunID(flags.Arg(0))}
 	switch action {

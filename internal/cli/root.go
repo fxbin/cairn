@@ -587,8 +587,9 @@ Usage:
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
-  cairn task resume-goal-handoff <handoff.json> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task resume-goal-handoff <handoff.json> [--locate-prepared] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task replan-goal-sequence <handoff.json> --item <criterion:task:task-revision:definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task goal-progress <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--resume-from <previous.json>] [--json]
@@ -659,7 +660,8 @@ Usage:
   cairn task progress <task-id> --revision <n> [--summary <text>] [--remaining <item> ...] [scope flags] [--json]
   cairn task run <task-id> --revision <n> --assignment <id> --session <id> [--previous-run <run-id>] [scope flags] [--json]
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]
-  cairn task continue <task-id> [scope flags] [--json]
+  cairn task continue <task-id> [--goal-handoff <file> --sequence-digest <digest> --workspace <path> --state-dir <path>] [scope flags] [--json]
+    With a goal handoff, continue only the already-started current task; never start it for the first time.
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
   cairn task complete <task-id> --revision <n> --run <run-id> [--goal-handoff <file> --sequence-digest <digest> --workspace <path> --state-dir <path>] [scope flags] [--json]
   cairn workflow isolated-rehearse --retain --candidate [--json]
@@ -721,7 +723,8 @@ Usage:
   cairn workflow recurring-revoke <series-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-slot-prepare <series-id> --index <n> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-slot-status <series-id> --index <n> [scope flags] [--json]
-  cairn workflow recurring-run <series-id> --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow recurring-run <series-id> --confirm-digest <sha256:...> [--first-only] [scope flags] [--json]
+    --first-only runs slot 1 of a sequential series and returns; later slots require explicit continuation.
   cairn workflow recurring-continue <series-id> --confirm-digest <sha256:...> --slot <n> [scope flags] [--json]
     Run one future sequential slot after explicit acceptance of every preceding slot.
   cairn workflow schedule-wake-status <schedule-id> [scope flags] [--json]
