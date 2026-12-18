@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
-// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览、准备或验收确切的当前项。
+// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览、准备、续跑或验收确切的当前项。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -325,6 +325,28 @@ func (command Command) taskRun(ctx context.Context, arguments []string) int {
 	return command.reportTask("task run", flags.jsonOutput, nil, &view, err)
 }
 
+// taskGoalScopeFlags 收集显式目标交接选项；任一旗标出现都不得回退到非目标命令。
+type taskGoalScopeFlags struct {
+	path, digest string
+}
+
+// register 为允许限定目标的动作登记交接文件和独立核对的清单摘要。
+func (goal *taskGoalScopeFlags) register(flags *appCommandFlags) {
+	flags.StringVar(&goal.path, "goal-handoff", "", "restrict the action to the current task in this goal handoff")
+	flags.StringVar(&goal.digest, "sequence-digest", "", "exact independently reviewed goal sequence")
+}
+
+// selected 区分无旗标与显式空值，并要求原工作区及状态目录都显式给出。
+func (goal taskGoalScopeFlags) selected(flags *appCommandFlags) (bool, bool) {
+	var supplied bool
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "goal-handoff" || f.Name == "sequence-digest" {
+			supplied = true
+		}
+	})
+	return supplied, !supplied || goal.path != "" && goal.digest != "" && flags.workspace != "" && flags.stateDir != ""
+}
+
 // taskWorkflow 通过任务门面启动或恢复同一个持久工作流。
 func (command Command) taskWorkflow(ctx context.Context, action string, arguments []string) int {
 	label := "task " + action
@@ -334,17 +356,23 @@ func (command Command) taskWorkflow(ctx context.Context, action string, argument
 	var maxRequests *uint64
 	if action == "automate" {
 		signature += " --revision <n> [--rework-attempts <n>] [--max-model-requests <n>]"
+	} else {
+		signature += " [--goal-handoff <file> --sequence-digest <digest> --workspace <path> --state-dir <path>]"
 	}
 	flags := command.appFlags(label, signature)
+	var goal taskGoalScopeFlags
 	if action == "automate" {
 		flags.Uint64Var(&revision, "revision", 0, "expected task revision")
 		maxRequests = taskRequestLimit(flags)
 		flags.IntVar(&attempts, "rework-attempts", 0, "explicit maximum automatic rework attempts")
+	} else {
+		goal.register(flags)
 	}
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if action == "automate" && (revision == 0 || attempts < 0 || attempts > app.MaxTaskWorkflowReworkAttempts) {
+	goalScoped, valid := goal.selected(flags)
+	if !valid || action == "automate" && (revision == 0 || attempts < 0 || attempts > app.MaxTaskWorkflowReworkAttempts) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -357,6 +385,13 @@ func (command Command) taskWorkflow(ctx context.Context, action string, argument
 	var view app.TaskView
 	if action == "automate" {
 		view, err = command.Service.StartTaskWorkflow(ctx, scope, id, app.TaskWorkflowOptions{Revision: revision, ReworkAttempts: attempts, MaxModelRequests: *maxRequests})
+	} else if goalScoped {
+		raw, readErr := readBoundedCandidate(goal.path, app.GoalHandoffMaxBytes)
+		if readErr != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", readErr)
+			return ExitUsage
+		}
+		view, err = command.Service.ContinueGoalTaskWorkflow(ctx, scope, id, raw, goal.digest, nil)
 	} else {
 		view, err = command.Service.ContinueTaskWorkflow(ctx, scope, id, nil)
 	}
@@ -393,27 +428,21 @@ func (command Command) taskChange(ctx context.Context, action string, arguments 
 	revision := flags.Uint64("revision", 0, "expected task revision")
 	var progress app.TaskProgress
 	var remaining stringListFlag
-	var run, handoffPath, sequenceDigest string
+	var run string
+	var goal taskGoalScopeFlags
 	if action == "progress" {
 		flags.StringVar(&progress.Summary, "summary", "", "user-confirmed progress summary")
 		flags.Var(&remaining, "remaining", "remaining item (repeatable, replaces the previous list)")
 	}
 	if action == "complete" {
 		flags.StringVar(&run, "run", "", "latest run with trusted verification")
-		flags.StringVar(&handoffPath, "goal-handoff", "", "restrict completion to the current task in this goal handoff")
-		flags.StringVar(&sequenceDigest, "sequence-digest", "", "exact independently reviewed goal sequence")
+		goal.register(flags)
 	}
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	var goalScoped bool
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "goal-handoff" || f.Name == "sequence-digest" {
-			goalScoped = true
-		}
-	})
-	if *revision == 0 || (action == "complete" && strings.TrimSpace(run) == "") ||
-		(goalScoped && (handoffPath == "" || sequenceDigest == "" || flags.workspace == "" || flags.stateDir == "")) {
+	goalScoped, valid := goal.selected(flags)
+	if !valid || *revision == 0 || (action == "complete" && strings.TrimSpace(run) == "") {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -436,12 +465,12 @@ func (command Command) taskChange(ctx context.Context, action string, arguments 
 		current, err = command.Service.CancelTask(ctx, scope, id, *revision)
 	case "complete":
 		if goalScoped {
-			raw, readErr := readBoundedCandidate(handoffPath, app.GoalHandoffMaxBytes)
+			raw, readErr := readBoundedCandidate(goal.path, app.GoalHandoffMaxBytes)
 			if readErr != nil {
 				fmt.Fprintln(command.Stderr, label+" failed:", readErr)
 				return ExitUsage
 			}
-			current, err = command.Service.CompleteGoalTask(ctx, scope, id, *revision, domain.RunID(run), raw, sequenceDigest)
+			current, err = command.Service.CompleteGoalTask(ctx, scope, id, *revision, domain.RunID(run), raw, goal.digest)
 		} else {
 			current, err = command.Service.CompleteTask(ctx, scope, id, *revision, domain.RunID(run))
 		}
