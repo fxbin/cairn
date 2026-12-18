@@ -226,8 +226,16 @@ func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
 
 // checkAcceptedGoalCandidate 在 GetTask 已重验验收的基础上，用实际绑定的定义制品重算计划证据。
 func checkAcceptedGoalCandidate(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string) (bool, error) {
+	if current.Definition.IssueSource != nil || current.State != task.Completed || current.Completion == nil {
+		return false, nil
+	}
+	return checkGoalCandidatePlan(current, anchor, stateDir, hash)
+}
+
+// checkGoalCandidatePlan 以实际绑定的定义制品重核单项计划，不推断该任务已经运行或验收。
+func checkGoalCandidatePlan(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string) (bool, error) {
 	binding := current.WorkflowBinding
-	if current.Definition.IssueSource != nil || current.State != task.Completed || current.Completion == nil || binding == nil ||
+	if binding == nil ||
 		binding.AuthorizedRevision != anchor.TaskRevision || binding.DefinitionRevision != anchor.DefinitionRevision ||
 		binding.ReviewedPlanDigest != anchor.Digest {
 		return false, nil

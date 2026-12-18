@@ -55,6 +55,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 - `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。文件不是审批或执行授权，也不代表可换到另一工作区继续。
 - `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接的准确绑定，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
+- 中断后续跑已起跑的当前项，用 `task continue <任务ID> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。它只进入原工作流，不作首次启动、不代为审批、不推进下一任务；已结束的工作流按验收或终态处理。
 - 多个目标并行时，把验收限定在手上的交接文件：`task complete <任务ID> --revision <当前任务修订> --run <独立审查Run> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。与普通验收一样，须先由人批准工作流；即便另一个任务的修订与 Run 都真实，只要不是本清单当前项就拒绝，也不会启动下一项。
 - `task replan-goal-sequence` 从旧交接文件重新核验已经验收的前缀，再用明确的同工作区任务修订替换未启动的后缀。命令输出新的交接文件，不覆盖旧文件，不改变验收标准或启动任务。
 - `task goal-criteria` 显示哪些验收标准仍未列进清单，以及每个标准对应的子项进度。子项验收不等同于标准或目标已验收。
