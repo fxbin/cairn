@@ -1,4 +1,4 @@
-// [INPUT]: 显式前台生命周期、精确周期确认、已审阅的独立时隙。
+// [INPUT]: 显式前台生命周期、精确周期确认、已审阅的独立时隙或仅首槽的收窄请求。
 // [OUTPUT]: 各时隙独立任务、可选独立请求上限与耗尽原因；完成时保留人工门。
 // [POS]: 不安装、不补跑、不接手已有领取；每次尝试绑定都在原锁内重核，并检查显式顺序约定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -33,6 +33,11 @@ func (service Service) RunRecurringForeground(ctx context.Context, loadScope fun
 	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, 0, sink)
 }
 
+// RunFirstRecurringForeground 只运行已确认顺序系列的首槽，然后归还前台；不会为后续时隙留下等待者。
+func (service Service) RunFirstRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, sink EventSink) (RecurringForegroundResult, error) {
+	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, 1, sink)
+}
+
 // ContinueRecurringForeground 只安排已验收顺序系列的一个未来时隙，不接管旧任务。
 func (service Service) ContinueRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, slotIndex int, sink EventSink) (RecurringForegroundResult, error) {
 	if slotIndex < 2 {
@@ -41,8 +46,8 @@ func (service Service) ContinueRecurringForeground(ctx context.Context, loadScop
 	return service.runRecurringForeground(ctx, loadScope, id, expected, nil, slotIndex, sink)
 }
 
-// runRecurringForeground 可收窄首启范围，或限定到一个显式续跑槽位。
-func (service Service) runRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, allowed map[int]bool, continuation int, sink EventSink) (RecurringForegroundResult, error) {
+// runRecurringForeground 可收窄首启范围，或只执行显式选择的一个顺序槽位（含首槽）。
+func (service Service) runRecurringForeground(ctx context.Context, loadScope func() (TaskScope, error), id, expected string, allowed map[int]bool, singleSlot int, sink EventSink) (RecurringForegroundResult, error) {
 	if loadScope == nil || expected == "" {
 		return RecurringForegroundResult{}, workflow.ErrConflict
 	}
@@ -65,19 +70,19 @@ func (service Service) runRecurringForeground(ctx context.Context, loadScope fun
 	}
 	defer hostLease.Release()
 	slots := consent.Slots
-	if continuation == 0 {
+	if singleSlot == 0 {
 		if err := service.checkRecurringNoClaims(ctx, initial, consent); err != nil {
 			return RecurringForegroundResult{}, err
 		}
 	} else {
-		selected, err := recurringClaimSlot(consent, continuation)
+		selected, err := recurringClaimSlot(consent, singleSlot)
 		if err != nil || !consent.Terms.Sequential || !time.Now().Before(selected.At) {
-			return RecurringForegroundResult{}, fmt.Errorf("%w: continuation requires a future slot in a sequential series", workflow.ErrConflict)
+			return RecurringForegroundResult{}, fmt.Errorf("%w: single-slot execution requires a future slot in a sequential series", workflow.ErrConflict)
 		}
-		if err := service.requireRecurringPredecessors(ctx, initial, consent, continuation, ""); err != nil {
+		if err := service.requireRecurringPredecessors(ctx, initial, consent, singleSlot, ""); err != nil {
 			return RecurringForegroundResult{}, err
 		}
-		if err := service.checkRecurringNoClaimsFrom(ctx, initial, consent, continuation); err != nil {
+		if err := service.checkRecurringNoClaimsFrom(ctx, initial, consent, singleSlot); err != nil {
 			return RecurringForegroundResult{}, err
 		}
 		slots = []workflow.RecurringScheduleSlot{selected}

@@ -46,20 +46,23 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 ### 少手填 JSON
 
 - `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。
-- `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型；比较时可选 `--case-results` 查看每个案例的分类和两臂决定。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。
+- `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型。可用 `--advice-from-criterion` 替代 `--advice <file>`，冻结所选且已通过验收的标准原文；这只证明输入来源，不证明采纳它会改善结果。比较时可选 `--case-results` 查看每个案例的分类和两臂决定。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。
+- 对已经确认的顺序周期，`workflow recurring-run --first-only` 仅运行第一个未来时隙并返回前台。验收第一期任务后，再按已冻结的时隙用 `workflow recurring-continue --slot 2` 显式续跑；不守候或补跑逾期时隙。
 - `workflow recurring-next` 查看首个阻塞或下一可审阅的已授权周期时隙，只读提示，不启动任务。
 - `workflow recurring-cycle-export` 导出操作者选定的已验收周期；任一指定周期无法核实则不输出部分交接。
 
 ### 交接与复核
 
 - `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。文件不是审批或执行授权，也不代表可换到另一工作区继续。
+- `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接的准确绑定，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
 - `task replan-goal-sequence` 从旧交接文件重新核验已经验收的前缀，再用明确的同工作区任务修订替换未启动的后缀。命令输出新的交接文件，不覆盖旧文件，不改变验收标准或启动任务。
 - `task goal-criteria` 显示哪些验收标准仍未列进清单，以及每个标准对应的子项进度。子项验收不等同于标准或目标已验收。
 - `benchmark experience-review-sheet` 按精确计划摘要生成空白评审表。用 `--arm baseline` 与 `--arm variant` 可分别交给评审者；填完再用 `prepare-experience-observations` 整理。表不包含标准答案，也不替代实际执行。
+- 如需隐藏分组，用 `experience-review-sheet --mask-key-out <新私有映射.json>` 导出随机编号的表，再另行按编号提供去分组标识的评审材料。映射和其精确 SHA-256 只由操作者保存；用 `--mask-key`、`--expect-mask-key-sha256` 和 `--filled-masked-sheet` 将回填表还原为普通评审表。只发送编号表和去标识的材料；材料仍可能透露处理方式，这不是双盲或真实运行证明。
 - `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。也可直接填写默认双臂表的两组 `decisions`，其余字段原样保留，用 `--review-sheet <filled.json>` 代替两份文件。评审表隐藏参考答案，不隐藏组别；回填内容仍是操作者声明。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
 
 ### 双轮续跑验收（隔离工作区）
 
-1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行授权时，才走已有的 `task plan-admission`、`task prepare-reviewed-plan` 和 `task run-reviewed-plan`，不得用预览作授权。
+1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行授权时，才走已有的 `task plan-admission`、准备及 `task run-reviewed-plan`。有已导出的交接文件时，可用 `task prepare-goal-next` **替代**单任务的 `task prepare-reviewed-plan`，不要两条准备路径都运行；预览不作授权。
 2. 停在第一项待验收时退出进程。用新进程、同一工作区和状态目录重跑预览，必须仍在第一项 `blocked`。真实验收由操作者按 `workflow status` 显示的步骤和序号完成；只有工作流批准、但还未用准确任务修订和独立审查 Run 执行 `task complete` 时，预览也必须继续阻塞。
 3. 第一项验收完成后，再次从新进程读取同一份清单，预期第二项 `review_required`。按相同边界执行并验收第二项后，最终预览应显示 `listed_tasks_accepted`。保留两次任务验收证据和四次以上预览输出，分别记录程序退出和重启；不能用单一任务的重复执行替代，也不把清单状态当成目标验收。
