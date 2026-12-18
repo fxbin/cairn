@@ -1,5 +1,5 @@
 // [INPUT]: 工作区内已验收的任务锚点与显式冻结的本地两臂决策记录。
-// [OUTPUT]: 导出已验收来源或统计指定案例的对照差异，不认证试验来源，不写入记忆。
+// [OUTPUT]: 导出已验收来源，或报告指定案例的汇总及可选逐案对照，不认证试验来源、不写入记忆。
 // [POS]: 带外只读评测，不进入 Agent 执行、验收或晋升链。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -36,17 +36,32 @@ const (
 
 // ProjectExperienceReport 给出全部配对的计数，并明确两臂记录未经独立认证。
 type ProjectExperienceReport struct {
-	ObservationSource      string `json:"observation_source"`
-	PlanSHA256             string `json:"plan_sha256"`
-	ObservationsSHA256     string `json:"observations_sha256"`
-	Pairs                  int    `json:"pairs"`
-	ExpectedHoldPairs      int    `json:"expected_hold_pairs"`
-	BothCorrect            int    `json:"both_correct"`
-	Improved               int    `json:"improved"`
-	Regressed              int    `json:"regressed"`
-	BothWrong              int    `json:"both_wrong"`
-	BaselineFalseRecommend int    `json:"baseline_false_recommend"`
-	VariantFalseRecommend  int    `json:"variant_false_recommend"`
+	ObservationSource      string                        `json:"observation_source"`
+	PlanSHA256             string                        `json:"plan_sha256"`
+	ObservationsSHA256     string                        `json:"observations_sha256"`
+	Pairs                  int                           `json:"pairs"`
+	ExpectedHoldPairs      int                           `json:"expected_hold_pairs"`
+	BothCorrect            int                           `json:"both_correct"`
+	Improved               int                           `json:"improved"`
+	Regressed              int                           `json:"regressed"`
+	BothWrong              int                           `json:"both_wrong"`
+	BaselineFalseRecommend int                           `json:"baseline_false_recommend"`
+	VariantFalseRecommend  int                           `json:"variant_false_recommend"`
+	CaseResults            []ProjectExperienceCaseResult `json:"case_results,omitempty"`
+}
+
+// ProjectExperienceCaseResult 仅公开冻结案例的 ID、预期和两臂的闭合决定及计分分类。
+type ProjectExperienceCaseResult struct {
+	CaseID           string `json:"case_id"`
+	ExpectedDecision string `json:"expected_decision"`
+	BaselineDecision string `json:"baseline_decision"`
+	VariantDecision  string `json:"variant_decision"`
+	Classification   string `json:"classification"`
+}
+
+// ProjectExperienceCompareOptions 明确允许逐案输出；默认只返回汇总。
+type ProjectExperienceCompareOptions struct {
+	CaseResults bool
 }
 
 // ProjectExperienceSource 只绑定一次已验收的任务事实，不证明某条经验导致任务成功。
@@ -95,8 +110,13 @@ type projectExperienceObservations struct {
 	Records    []projectExperienceObservation `json:"records"`
 }
 
-// CompareProjectExperience 读取两个显式本地文件，重核历史验收锚并对照决策；不会执行任何一臂。
+// CompareProjectExperience 复核显式本地证据，仅返回汇总且不执行任何一臂。
 func CompareProjectExperience(ctx context.Context, service app.Service, scope app.TaskScope, planPath, expectedPlanSHA256, observationsPath string) (ProjectExperienceReport, error) {
+	return CompareProjectExperienceWithOptions(ctx, service, scope, planPath, expectedPlanSHA256, observationsPath, ProjectExperienceCompareOptions{})
+}
+
+// CompareProjectExperienceWithOptions 重核历史验收锚，按需附上逐案对照；不会执行任何一臂。
+func CompareProjectExperienceWithOptions(ctx context.Context, service app.Service, scope app.TaskScope, planPath, expectedPlanSHA256, observationsPath string, options ProjectExperienceCompareOptions) (ProjectExperienceReport, error) {
 	var plan projectExperiencePlan
 	digest, err := readProjectExperienceJSON(planPath, &plan)
 	if err != nil {
@@ -110,7 +130,7 @@ func CompareProjectExperience(ctx context.Context, service app.Service, scope ap
 	if err != nil {
 		return ProjectExperienceReport{}, fmt.Errorf("comparison observations: %w", err)
 	}
-	report, err := compareExperienceObservations(plan, observations, digest)
+	report, err := compareExperienceObservations(plan, observations, digest, options)
 	if err != nil {
 		return ProjectExperienceReport{}, err
 	}
@@ -206,8 +226,8 @@ func requireExperienceSource(ctx context.Context, service app.Service, scope app
 	return nil
 }
 
-// compareExperienceObservations 拒绝不完整或发生输入漂移的套件，成功时只报告逐对计数。
-func compareExperienceObservations(plan projectExperiencePlan, observations projectExperienceObservations, digest string) (ProjectExperienceReport, error) {
+// compareExperienceObservations 拒绝不完整或漂移的套件；逐案结果沿用冻结计划顺序。
+func compareExperienceObservations(plan projectExperiencePlan, observations projectExperienceObservations, digest string, options ProjectExperienceCompareOptions) (ProjectExperienceReport, error) {
 	if plan.Version != projectExperienceVersion || observations.Version != projectExperienceVersion ||
 		observations.PlanSHA256 != digest || !validExperienceDigest(plan.AdviceSHA256) ||
 		!validExperienceDigest(plan.EvaluatorSHA256) || len(plan.Cases) == 0 || len(plan.Cases) > projectExperienceMaxCases ||
@@ -253,18 +273,31 @@ func compareExperienceObservations(plan projectExperiencePlan, observations proj
 		target[item.ID] = record.Decision
 	}
 	report := ProjectExperienceReport{ObservationSource: "caller_declared", PlanSHA256: digest, Pairs: len(plan.Cases)}
+	if options.CaseResults {
+		report.CaseResults = make([]ProjectExperienceCaseResult, 0, len(plan.Cases))
+	}
 	for _, item := range plan.Cases {
 		base, withAdvice := baseline[item.ID], variant[item.ID]
 		baseCorrect, variantCorrect := base == item.Expected, withAdvice == item.Expected
+		var classification string
 		switch {
 		case baseCorrect && variantCorrect:
 			report.BothCorrect++
+			classification = "both_correct"
 		case variantCorrect:
 			report.Improved++
+			classification = "improved"
 		case baseCorrect:
 			report.Regressed++
+			classification = "regressed"
 		default:
 			report.BothWrong++
+			classification = "both_wrong"
+		}
+		if options.CaseResults {
+			report.CaseResults = append(report.CaseResults, ProjectExperienceCaseResult{
+				CaseID: item.ID, ExpectedDecision: item.Expected, BaselineDecision: base, VariantDecision: withAdvice, Classification: classification,
+			})
 		}
 		if item.Expected == projectExperienceHold {
 			report.ExpectedHoldPairs++
