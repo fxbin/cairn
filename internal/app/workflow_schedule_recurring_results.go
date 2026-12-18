@@ -1,5 +1,5 @@
 // [INPUT]: 当前工作区与已确认或撤销的有限周期 ID。
-// [OUTPUT]: 按时隙顺序给出冷读结果，不暴露内部领取键和确认摘要。
+// [OUTPUT]: 按时隙顺序给出冷读结果及已核验的单槽验收事实，不暴露内部领取键和确认摘要。
 // [POS]: 复用持久证据，不执行、补跑或推断进程存活。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -31,6 +31,8 @@ type RecurringSlotResult struct {
 	TaskID        TaskID    `json:"task_id,omitempty"`
 	WorkflowID    string    `json:"workflow_id,omitempty"`
 	WorkflowPhase string    `json:"workflow_phase,omitempty"`
+	// 仅在验收证据齐备时输出；缺省不表示拒绝，也不判断后续时隙能否启动。
+	AcceptedPredecessorEvidence bool `json:"accepted_predecessor_evidence,omitempty"`
 }
 
 // ReadRecurringScheduleResults 冷读全部固定时隙；未知系列或破损回执不解释成未领取。
@@ -57,13 +59,14 @@ func (service Service) ReadRecurringScheduleResults(ctx context.Context, scope T
 		}
 		view := RecurringSlotResult{Index: slot.Index, At: slot.At, ExpiresAt: slot.ExpiresAt, State: "unclaimed"}
 		if store != nil {
-			outcome, err := service.readRecurringSlotPreparation(ctx, scope, hash, consent, slot, store)
+			outcome, owner, err := service.readRecurringSlotEvidence(ctx, scope, hash, consent, slot, store)
 			if err != nil && !errors.Is(err, ErrWorkflowNotFound) {
 				return RecurringScheduleResults{}, err
 			}
 			if err == nil {
 				view.State, view.TaskID = outcome.State, outcome.Claim.TaskID
 				view.WorkflowID, view.WorkflowPhase = outcome.WorkflowID, outcome.WorkflowPhase
+				view.AcceptedPredecessorEvidence = recurringSlotAccepted(outcome, owner)
 			}
 		}
 		result.Slots = append(result.Slots, view)

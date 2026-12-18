@@ -136,6 +136,9 @@ func (command Command) workflowRecurringResults(ctx context.Context, label strin
 		if slot.WorkflowID != "" {
 			fmt.Fprintf(command.Stdout, "; workflow %s (%s)", slot.WorkflowID, slot.WorkflowPhase)
 		}
+		if slot.AcceptedPredecessorEvidence {
+			fmt.Fprint(command.Stdout, "; accepted task evidence verified")
+		}
 		fmt.Fprintln(command.Stdout)
 	}
 	return ExitOK
