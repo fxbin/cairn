@@ -1,5 +1,5 @@
-// [INPUT]: 主 Run、同一工作区、查询及绑定 Run 的游标。
-// [OUTPUT]: 最近同一续链的可见历史短片段及来源。
+// [INPUT]: 主 Run、同一工作区、查询、可选来源筛选及绑定 Run 的游标。
+// [OUTPUT]: 最近同一续链的可见历史短片段、来源及有记录的答复轮次。
 // [POS]: 只沿 PrevRunID，不跨 fork/旁路；不把搜索结果注入模型。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -10,8 +10,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
@@ -54,10 +52,11 @@ type recallChainSource struct {
 
 // RecallContextChain 检索当前运行及近期同一会话的显式前驱。
 func (service Service) RecallContextChain(ctx context.Context, options ContextRecallChainOptions) (ContextRecallChainPage, error) {
-	query := strings.ToLower(strings.TrimSpace(options.Query))
-	if !validContextPinRun(options.RunID) || query == "" || !utf8.ValidString(query) ||
-		utf8.RuneCountInString(query) > MaxContextRecallQueryRunes || options.Limit < 1 ||
-		options.Limit > MaxContextRecallLimit || options.BeforeSeq != 0 {
+	query, err := options.normalizedQuery()
+	if err != nil {
+		return ContextRecallChainPage{}, err
+	}
+	if !validContextPinRun(options.RunID) || options.BeforeSeq != 0 {
 		return ContextRecallChainPage{}, fmt.Errorf("%w: chain recall requires a run, bounded query and chain cursor", ErrSessionContinuation)
 	}
 	_, hash, err := workspaceFor(options.Scope.Workspace, options.Scope.Config)
@@ -103,13 +102,12 @@ func (service Service) RecallContextChain(ctx context.Context, options ContextRe
 			}
 			scanned++
 			lastSeq = event.Seq
-			text, name, err := contextRecallText(event)
+			hit, matched, err := contextRecallMatch(event, query, options.Source)
 			if err != nil {
 				return ContextRecallChainPage{}, fmt.Errorf("%w: decode chain recall source", ErrStateCorrupt)
 			}
-			if excerpt := contextRecallExcerpt(text, query); excerpt != "" {
-				page.Hits = append(page.Hits, ContextRecallChainHit{RunID: source.id,
-					ContextRecallHit: ContextRecallHit{Seq: event.Seq, EventHash: "sha256:" + event.EventHash, Source: name, Excerpt: excerpt}})
+			if matched {
+				page.Hits = append(page.Hits, ContextRecallChainHit{RunID: source.id, ContextRecallHit: hit})
 			}
 		}
 		before = 0

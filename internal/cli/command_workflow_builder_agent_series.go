@@ -1,5 +1,5 @@
 // [INPUT]: 已冻结草案、命名 Provider 和有限的明确时隙。
-// [OUTPUT]: 前台审阅和实际时隙对应的 Workflow/Run。
+// [OUTPUT]: 前台审阅、实际时隙的 Workflow/Run，以及退出后需要人工查看的只读入口。
 // [POS]: 不安装后台任务、不补跑、不通过人工验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -85,6 +85,7 @@ func (command Command) workflowBuilderAgentSeries(ctx context.Context, action st
 	return ExitOK
 }
 
+// workflowBuilderAgentSeriesStatus 冷读退出回执和时隙归属；不给出启动或确认命令。
 func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, args []string) int {
 	const label = "workflow builder-agent-series-status"
 	flags := command.appFlags(label, "<series-id>")
@@ -103,7 +104,7 @@ func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, arg
 	if view.Exit == nil {
 		fmt.Fprintln(command.Stdout, "Foreground exit: not recorded")
 	} else {
-		fmt.Fprintf(command.Stdout, "Foreground exit: %s at %s\n", view.Exit.Outcome, view.Exit.At.Format(time.RFC3339))
+		fmt.Fprintf(command.Stdout, "Foreground exit: %s at %s (not workflow acceptance)\n", view.Exit.Outcome, view.Exit.At.Format(time.RFC3339))
 	}
 	for _, slot := range view.Slots {
 		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s · %s", slot.Index, slot.At.Format(time.RFC3339), slot.ExpiresAt.Format(time.RFC3339), slot.State)
@@ -114,6 +115,14 @@ func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, arg
 			fmt.Fprintf(command.Stdout, " · runs %s", strings.Join(slot.RunIDs, ", "))
 		}
 		fmt.Fprintln(command.Stdout)
+		if slot.PostExitReview == "" {
+			continue
+		}
+		if slot.WorkflowID == "" {
+			fmt.Fprintln(command.Stdout, "  Claim recorded; workflow not confirmed. Reconcile the claim; do not retry dispatch.")
+		} else {
+			fmt.Fprintf(command.Stdout, "  Inspect: cairn workflow status %s (use the same workspace and state directory)\n", slot.WorkflowID)
+		}
 	}
 	return ExitOK
 }

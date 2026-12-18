@@ -1,5 +1,5 @@
 // [INPUT]: 本地候选、可选的独立交付摘要与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
-// [OUTPUT]: 离线一致性复核提示或只读 CI 观测结果。
+// [OUTPUT]: 离线快照标识、可选的只读复查命令或显式 CI 观测结果。
 // [POS]: 仅显式 CI 观测访问 GitHub，不提交或签发授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -175,6 +175,10 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 		return command.writeJSONOutput(label, report)
 	}
 	fmt.Fprintln(command.Stdout, report.Status, "(offline inputs, no GitHub authority)")
+	fmt.Fprintf(command.Stdout, "Snapshot: issue #%d, PR #%d, run %d, attempt %d; task digest %s\n",
+		report.Issue, report.Pull, report.Run, report.Attempt, report.TaskDigest)
+	fmt.Fprintf(command.Stdout, "Optional read-only GitHub check (not run):\n  cairn task pr-ci-observe --pr %d --run %d --expect-head %s --check-runs --expect-base %s --expect-attempt %d --premerge\n",
+		report.Pull, report.Run, local.Head, local.Parent, report.Attempt)
 	return ExitOK
 }
 

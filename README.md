@@ -54,7 +54,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 ### 交接与复核
 
 - `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。文件不是审批或执行授权，也不代表可换到另一工作区继续。
-- `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接的准确绑定，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
+- `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接或已挂接、尚未派发的首启参数，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
 - 只首次运行已经准备的当前项，用 `task start-goal-next <任务ID> --goal-handoff <交接.json> --sequence-digest <清单摘要> --revision <准备后的任务修订> --workflow-id <工作流ID> --definition-revision <定义修订> --workspace <路径> --state-dir <路径>`。从定位结果读取这些值。命令须与原计划和原配置匹配；不会创建另一项计划，也不代为审批或启动下一项。
 - 中断后续跑已起跑的当前项，用 `task continue <任务ID> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。它只进入原工作流，不作首次启动、不代为审批、不推进下一任务；已结束的工作流按验收或终态处理。
 - 多个目标并行时，把验收限定在手上的交接文件：`task complete <任务ID> --revision <当前任务修订> --run <独立审查Run> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。与普通验收一样，须先由人批准工作流；即便另一个任务的修订与 Run 都真实，只要不是本清单当前项就拒绝，也不会启动下一项。
@@ -64,6 +64,14 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 - 如需隐藏分组，用 `experience-review-sheet --mask-key-out <新私有映射.json>` 导出随机编号的表，再另行按编号提供去分组标识的评审材料。映射和其精确 SHA-256 只由操作者保存；用 `--mask-key`、`--expect-mask-key-sha256` 和 `--filled-masked-sheet` 将回填表还原为普通评审表。只发送编号表和去标识的材料；材料仍可能透露处理方式，这不是双盲或真实运行证明。
 - 虚构练习材料可在本地一次配到全部票号，避免人工贴错。操作者私有 JSON 形如 `{"kind":"caller_declared_deidentified_fiction","version":1,"plan_sha256":"sha256:…","cases":{"case-1":{"baseline":"第一份虚构文本","variant":"第二份虚构文本"}}}`（列全冻结计划中的案例，填入实际已去除分组线索的文本）。在同一 `--mask-key` 和 `--expect-mask-key-sha256` 下传 `--fictional-materials <私有材料.json> --expect-materials-sha256 <sha256:完整文件摘要>`。输出只将随机票号映射到原样文本；操作者先检查文本本身没有答案、姓名或出处，再将这份输出和空编号表给评审者。不要分享输入 JSON、密钥或计划。工具不自动匿名、不联网、不证明独立执行，仍按调用者声明计分。
 - `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。也可直接填写默认双臂表的两组 `decisions`，其余字段原样保留，用 `--review-sheet <filled.json>` 代替两份文件。评审表隐藏参考答案，不隐藏组别；回填内容仍是操作者声明。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
+
+只想得到经验对照报告时，回填表可直接交给 `compare-experience --review-sheet <filled.json>`；分开的两组声明用 `--baseline <baseline.json> --variant <variant.json>`。沿用同一冻结计划、摘要和本地工作区参数，可省去生成中间观测文件。仍会重核已验收任务来源，不调用模型或写入记忆。需要留档时，原 `--observations` 流程不变。
+
+### 恢复首次派发前中断的任务
+
+如果目标任务已挂接、Worker 还没开始就退出，可在同一工作区和状态目录重发原来的 `task start-goal-next`，保留原交接文件。如不记得原参数，用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <目录> --state-dir <目录>` 只读找回清单摘要、首启所用任务修订、工作流 ID 与定义修订。不要换清单，也不要把当前任务修订填成原准备修订。只有原目标摘要与工作流的创建链头仍完全匹配、尚无启动记录时，才会接回同一个工作流。
+
+Worker 已起跑则走原目标的显式继续入口；若有待对账操作，先核对已有操作记录，不重发首启。这个恢复不跳过人工验收，不会自动开始下一项。缺少原目标摘要的旧绑定、换目标，以及已创建但未完成挂接的实例，都不适用。
 
 ### 双轮续跑验收（隔离工作区）
 
