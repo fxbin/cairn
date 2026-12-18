@@ -7,7 +7,7 @@
 
 AGENTS.md: 模块职责地图与成员入口。
 command_benchmark_experience_observations.go: 从一张回填表或两份单臂声明生成比较器可用观测 JSON，不声明是真实运行。
-command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射匿名分发和还原复核者的声明。
+command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；不提供外部分发。
 command_benchmark_experience_prepare.go: 选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明，仅计分、不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
@@ -21,7 +21,7 @@ command_task_issue_source.go: `task create` 可选整组 `--issue-repository fxb
 command_task_issue_binding.go: delivery-check 可选整组 --issue-repository、--issue、--issue-revision、--task-revision 和 --plan-digest，另可用 --expect-binding 比对既有候选摘要。显式加入 --issue-repository-id 和 --issue-id 时，必须同时提供 --expect-binding，才匿名复查固定仓库当前元数据。不使用远程正文，不用于投影模式或授权。
 command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --expect-seq <workflow-sequence>` 对照本地单父候选与待人工验收的已审任务（含有独立领取证据的请求限额周期任务，以及固定检查失败后完成有界返工的自主任务）。只接受显式锚点，`--json` 返回当前观察和原证据摘要。`--projected-base` 仅用于受保护文件未物化的独立检出；不改变默认全仓校验。
 
-command_task.go: 持久任务分页、分配与自主推进。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
+command_task.go: 持久任务分页、分配与自主推进；complete 可用交接文件与清单摘要限定当前项验收。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
