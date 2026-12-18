@@ -1,4 +1,4 @@
-// benchmark、评测集冻结与只读经验对照子命令。
+// benchmark、评测集冻结与只读经验对照（汇总及可选逐案查看）。
 // Author: fxbin
 package cli
 
@@ -17,7 +17,7 @@ import (
 
 func (command Command) benchmark(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source or compare-experience")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, prepare-experience or compare-experience")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -27,10 +27,12 @@ func (command Command) benchmark(ctx context.Context, arguments []string) int {
 		return command.benchmarkFreezeEvalSet(ctx, arguments[1:])
 	case "experience-source":
 		return command.benchmarkExperienceSource(ctx, arguments[1:])
+	case "prepare-experience":
+		return command.benchmarkPrepareExperience(ctx, arguments[1:])
 	case "compare-experience":
 		return command.benchmarkCompareExperience(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source or compare-experience")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, prepare-experience or compare-experience")
 		return ExitUsage
 	}
 }
@@ -63,10 +65,11 @@ func (command Command) benchmarkExperienceSource(ctx context.Context, arguments 
 
 // benchmarkCompareExperience 复核明确提供的本地两臂决策，不启动评测或写入记忆。
 func (command Command) benchmarkCompareExperience(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
 	plan := flags.String("plan", "", "path to the frozen comparison plan")
 	expected := flags.String("expect-plan-sha256", "", "exact file digest pinned before collecting observations")
 	observations := flags.String("observations", "", "path to caller-declared comparison observations")
+	caseResults := flags.Bool("case-results", false, "include case IDs and classified decisions in frozen order")
 	if !flags.parse(arguments, 0) {
 		return ExitUsage
 	}
@@ -79,7 +82,8 @@ func (command Command) benchmarkCompareExperience(ctx context.Context, arguments
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	report, err := benchmark.CompareProjectExperience(ctx, command.Service, scope, *plan, *expected, *observations)
+	report, err := benchmark.CompareProjectExperienceWithOptions(ctx, command.Service, scope, *plan, *expected, *observations,
+		benchmark.ProjectExperienceCompareOptions{CaseResults: *caseResults})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "benchmark compare-experience failed:", err)
 		return ExitFailed
@@ -91,6 +95,10 @@ func (command Command) benchmarkCompareExperience(ctx context.Context, arguments
 	fmt.Fprintf(command.Stdout, "pairs=%d expected_hold_pairs=%d both_correct=%d improved=%d regressed=%d both_wrong=%d baseline_false_recommend=%d variant_false_recommend=%d\n",
 		report.Pairs, report.ExpectedHoldPairs, report.BothCorrect, report.Improved, report.Regressed, report.BothWrong,
 		report.BaselineFalseRecommend, report.VariantFalseRecommend)
+	for _, item := range report.CaseResults {
+		fmt.Fprintf(command.Stdout, "case=%q expected=%s baseline=%s variant=%s classification=%s\n",
+			item.CaseID, item.ExpectedDecision, item.BaselineDecision, item.VariantDecision, item.Classification)
+	}
 	return ExitOK
 }
 

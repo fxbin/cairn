@@ -1,0 +1,146 @@
+// [INPUT]: 显式工作区和状态目录内已经确认的有限周期，以及持久时隙结果。
+// [OUTPUT]: 冷读的首个未验收位置、阻塞原因和只读检查入口，不回显确认摘要。
+// [POS]: 只投影确认和领取证据，不发放启动权，不接管、续跑或判断进程存活。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
+)
+
+// RecurringNextView 汇总有序周期的核验前缀和第一个需要人工查看的位置。
+type RecurringNextView struct {
+	SeriesID       string               `json:"series_id"`
+	SeriesState    string               `json:"series_state"`
+	Sequential     bool                 `json:"sequential"`
+	AcceptedPrefix int                  `json:"accepted_prefix"`
+	Reason         string               `json:"reason"`
+	Slot           *RecurringSlotResult `json:"slot,omitempty"`
+	Inspect        RecurringNextInspect `json:"inspect"`
+	ReviewOnly     bool                 `json:"review_only"`
+}
+
+// RecurringNextInspect 标记应重新读取的证据类型，不包含命令授权或确认材料。
+type RecurringNextInspect string
+
+const (
+	RecurringInspectSeries   RecurringNextInspect = "series"
+	RecurringInspectSlot     RecurringNextInspect = "slot"
+	RecurringInspectWorkflow RecurringNextInspect = "workflow"
+	RecurringInspectTask     RecurringNextInspect = "task"
+)
+
+// ReadRecurringNext 从冷读的领取证据中定位阻塞；返回的未来时隙仍须走独立前台准入。
+func (service Service) ReadRecurringNext(ctx context.Context, scope TaskScope, id string) (RecurringNextView, error) {
+	if scope.Workspace == "" || scope.StateDir == "" {
+		return RecurringNextView{}, fmt.Errorf("%w: explicit workspace and state directory are required", workflow.ErrConflict)
+	}
+	consent, err := service.ReadRecurringSchedule(ctx, scope, id)
+	if err != nil {
+		return RecurringNextView{}, err
+	}
+	results, err := service.ReadRecurringScheduleResults(ctx, scope, id)
+	if err != nil {
+		return RecurringNextView{}, err
+	}
+	view, err := projectRecurringNext(consent, results, scope.Config.Fingerprint(), time.Now())
+	if err != nil || view.Reason != "future_slot_review" {
+		return view, err
+	}
+	// 只在预览未来时隙前确认原配方没有漂移；实际领取仍必须重新检查。
+	if _, err := service.checkRecurringSource(ctx, scope, consent.Terms); err != nil {
+		return RecurringNextView{}, fmt.Errorf("recurring source no longer matches the confirmed plan: %w", err)
+	}
+	return view, nil
+}
+
+// projectRecurringNext 用显式时间归类首个未验收槽位；不把现有工作流终态当作任务验收。
+func projectRecurringNext(consent RecurringScheduleView, results RecurringScheduleResults, fingerprint string, now time.Time) (RecurringNextView, error) {
+	if results.SeriesID != consent.Terms.Schedule.ID || len(results.Slots) != len(consent.Slots) || len(results.Slots) == 0 {
+		return RecurringNextView{}, ErrStateCorrupt
+	}
+	view := RecurringNextView{
+		SeriesID: results.SeriesID, SeriesState: results.State, Sequential: consent.Terms.Sequential, Inspect: RecurringInspectSeries, ReviewOnly: true,
+	}
+	switch results.State {
+	case "revoked":
+		view.Reason = "series_revoked"
+		return view, nil
+	case "clock_before_confirmation":
+		view.Reason = "clock_before_confirmation"
+		return view, nil
+	case "confirmed", "expired":
+	default:
+		return RecurringNextView{}, ErrStateCorrupt
+	}
+	if !view.Sequential {
+		view.Reason = "not_sequential"
+		return view, nil
+	}
+	seen := make(map[TaskID]struct{}, len(results.Slots))
+	for index, slot := range results.Slots {
+		if frozen := consent.Slots[index]; frozen.Index != slot.Index || !frozen.At.Equal(slot.At) || !frozen.ExpiresAt.Equal(slot.ExpiresAt) {
+			return RecurringNextView{}, ErrStateCorrupt
+		}
+		if slot.TaskID != "" {
+			if _, duplicate := seen[slot.TaskID]; duplicate {
+				return RecurringNextView{}, ErrStateCorrupt
+			}
+			seen[slot.TaskID] = struct{}{}
+		}
+		if view.Slot != nil {
+			continue
+		}
+		if slot.AcceptedPredecessorEvidence {
+			view.AcceptedPrefix++
+			continue
+		}
+		view.Slot = &slot
+	}
+	if view.Slot == nil {
+		view.Reason = "all_slots_accepted"
+		return view, nil
+	}
+	slot := *view.Slot
+	switch slot.State {
+	case "claimed_needs_reconciliation", "prepared":
+		view.Reason, view.Inspect = slot.State, RecurringInspectSlot
+	case "workflow_linked":
+		switch slot.WorkflowPhase {
+		case "waiting_human":
+			view.Reason, view.Inspect = "workflow_waiting_for_human", RecurringInspectWorkflow
+		case workflow.RunStateCompleted:
+			view.Reason, view.Inspect = "task_acceptance_not_verified", RecurringInspectTask
+		default:
+			view.Reason, view.Inspect = "workflow_requires_inspection", RecurringInspectWorkflow
+		}
+	case "unclaimed":
+		switch {
+		case results.State == "expired" || !now.Before(slot.ExpiresAt):
+			view.Reason = "missed_slot"
+		case !now.Before(slot.At):
+			view.Reason = "slot_not_future"
+		case fingerprint != consent.Terms.Schedule.ConfigFingerprint:
+			view.Reason = "configuration_changed"
+		default:
+			if slot.Index < len(results.Slots) {
+				for _, later := range results.Slots[slot.Index:] {
+					if later.State != "unclaimed" {
+						view.Reason = "later_claim_requires_inspection"
+						return view, nil
+					}
+				}
+			}
+			view.Reason = "future_slot_review"
+		}
+	default:
+		return RecurringNextView{}, ErrStateCorrupt
+	}
+	return view, nil
+}

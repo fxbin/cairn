@@ -1,0 +1,61 @@
+// [INPUT]: 显式工作区、状态目录、已验收任务版本及标准，以及本地对照输入路径。
+// [OUTPUT]: stdout 为冻结计划，stderr 为 stdout 原字节摘要；不给出对照结论。
+// [POS]: benchmark 的离线准备入口，不落盘状态、不执行任务或模型。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/benchmark"
+)
+
+// benchmarkPrepareExperience 仅输出准备好的计划及摘要，保留 stdout 给计划文件。
+func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments []string) int {
+	const label = "benchmark prepare-experience"
+	flags := command.appFlags(label, "<task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <file> --advice <file> --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	criterion := flags.String("criterion-id", "", "exact ID of the passed review criterion")
+	revision := flags.Uint64("task-revision", 0, "exact accepted task revision")
+	cases := flags.String("cases", "", "local case manifest with paths relative to its directory")
+	evaluator := flags.String("evaluator", "", "local evaluator bytes to hash, never executed")
+	advice := flags.String("advice", "", "local advice bytes to hash, never executed")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if *criterion == "" || *revision == 0 || *cases == "" || *evaluator == "" || *advice == "" ||
+		flags.workspace == "" || flags.stateDir == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	result, err := benchmark.PrepareProjectExperience(ctx, command.Service, scope, benchmark.ProjectExperiencePreparation{
+		TaskID: app.TaskID(flags.Arg(0)), TaskRevision: *revision, CriterionID: *criterion,
+		CaseManifestPath: *cases, EvaluatorPath: *evaluator, AdvicePath: *advice,
+	})
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitFailed
+	}
+	count, err := command.Stdout.Write(result.PlanJSON)
+	if err == nil && count != len(result.PlanJSON) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		markOutputErrorReported(command.Stdout)
+		fmt.Fprintln(command.Stderr, label+" output failed:", err)
+		return ExitFailed
+	}
+	if _, err := fmt.Fprintln(command.Stderr, result.PlanSHA256); err != nil {
+		return ExitFailed
+	}
+	return ExitOK
+}

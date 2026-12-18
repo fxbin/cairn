@@ -43,6 +43,12 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 观测文件含 `version: 1`、同一 `plan_sha256` 和 `records`。每案例恰有 `baseline`、`variant` 两条记录，分别填写 `case_id`、`arm`、`evaluator_sha256`、`input_sha256`、`decision`；只有 `variant` 填 `advice_sha256`，且必须与计划一致。使用精确的小写字段名，摘要和被对照的输入必须匹配，不同案例不能复用同一个输入摘要。报告只统计配对改进、退化和误建议，观测标记为 `caller_declared`，不是模型执行或因果收益的认证，不写入记忆。
 
+### 少手填 JSON
+
+- `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。
+- `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型；比较时可选 `--case-results` 查看每个案例的分类和两臂决定。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。
+- `workflow recurring-next` 查看首个阻塞或下一可审阅的已授权周期时隙，只读提示，不启动任务。
+
 ### 双轮续跑验收（隔离工作区）
 
 1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行授权时，才走已有的 `task plan-admission`、`task prepare-reviewed-plan` 和 `task run-reviewed-plan`，不得用预览作授权。
