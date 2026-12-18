@@ -22,7 +22,7 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, next-preview, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, replan-goal-sequence, next-preview, save-plan, plan-ready, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -56,6 +56,8 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskBuildGoalSequence(ctx, arguments[1:])
 	case "export-goal-handoff", "resume-goal-handoff":
 		return command.taskGoalHandoff(ctx, arguments[0], arguments[1:])
+	case "replan-goal-sequence":
+		return command.taskReplanGoalSequence(ctx, arguments[1:])
 	case "goal-criteria":
 		return command.taskGoalCriteria(ctx, arguments[1:])
 	case "goal-progress":
