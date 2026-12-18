@@ -7,9 +7,9 @@
 ## 成员
 
 AGENTS.md: 职责地图与完整成员入口。
-experience_observations.go: 将绑定同一计划摘要的两份人工声明整理为配对观测，不执行模型。
+experience_observations.go: 将绑定同一计划摘要的人工决策（两份单臂声明或一张回填表）整理为配对观测，不执行模型。
 experience_review_sheet.go: 校验精确计划摘要，生成不含答案和来源内容的空白评审表。
-experience_prepare.go: 用显式已验收来源和本地文件生成冻结计划，不泄露输入正文、不执行。
+experience_prepare.go: 用显式已验收来源和本地文件生成冻结计划；变体可改用该标准经合同核验的原文摘要，不泄露输入正文、不执行。
 experience_compare.go: 提取已验收任务锚，复核冻结案例的两臂对照证据与计分；不执行、不落库。
 freeze_eval_set.go: 冻结任务、变体、镜像与私有验证资产。启动前自检绑定同一指纹。
 freeze_eval_set_test.go: 冻结资产生成与自检回归。输出仅写测试目录。

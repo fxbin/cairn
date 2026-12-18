@@ -119,6 +119,12 @@ func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope Ta
 		return TaskView{}, err
 	}
 	defer lease.Release()
+	return service.prepareReviewedTaskWorkflowLocked(ctx, scope, hash, id, anchor, configFingerprint)
+}
+
+// prepareReviewedTaskWorkflowLocked 在调用方持有同一工作区锁并确认配置后复用既有准备绑定。
+// 它不创建实例或执行计划；普通任务与目标下一项共用同一准入、版本和落库路径。
+func (service Service) prepareReviewedTaskWorkflowLocked(ctx context.Context, scope TaskScope, hash string, id TaskID, anchor TaskPlanReviewAnchor, configFingerprint string) (TaskView, error) {
 	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), false)
 	if err != nil {
 		return TaskView{}, err

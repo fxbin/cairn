@@ -57,13 +57,19 @@ func (service Service) ExportGoalHandoff(ctx context.Context, scope TaskScope, g
 
 // ResumeGoalHandoff 只在原工作区和目标版本上重新计算验收及下一项；交接内容本身不能授权或跳步。
 func (service Service) ResumeGoalHandoff(ctx context.Context, scope TaskScope, raw []byte) (GoalNextTaskPreview, error) {
+	scan, err := service.scanGoalHandoff(ctx, scope, raw)
+	return scan.preview, err
+}
+
+// scanGoalHandoff 严格解码后重新读取同一工作区的进度，同时保留已验证的候选行。
+func (service Service) scanGoalHandoff(ctx context.Context, scope TaskScope, raw []byte) (goalSequenceScan, error) {
 	invalid := fmt.Errorf("%w: expected a complete versioned goal handoff", ErrTaskConflict)
 	if len(raw) == 0 || len(raw) > GoalHandoffMaxBytes || !utf8.Valid(raw) {
-		return GoalNextTaskPreview{}, invalid
+		return goalSequenceScan{}, invalid
 	}
 	canonical, err := canonicaljson.Marshal(json.RawMessage(raw))
 	if err != nil {
-		return GoalNextTaskPreview{}, invalid
+		return goalSequenceScan{}, invalid
 	}
 	var envelope struct {
 		Version    int             `json:"version"`
@@ -71,16 +77,15 @@ func (service Service) ResumeGoalHandoff(ctx context.Context, scope TaskScope, r
 		Checkpoint json.RawMessage `json:"checkpoint"`
 	}
 	if err := json.Unmarshal(canonical, &envelope); err != nil || envelope.Version != goalHandoffVersion {
-		return GoalNextTaskPreview{}, invalid
+		return goalSequenceScan{}, invalid
 	}
 	typed, err := canonicaljson.Marshal(envelope)
 	if err != nil || !bytes.Equal(canonical, typed) {
-		return GoalNextTaskPreview{}, invalid
+		return goalSequenceScan{}, invalid
 	}
 	var checkpoint GoalNextTaskPreview
 	if err := decodeGoalPreviewCheckpoint(envelope.Checkpoint, &checkpoint); err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
-	scan, err := service.scanGoalSequence(ctx, scope, checkpoint.GoalTaskID, checkpoint.GoalRevision, envelope.Sequence, &checkpoint)
-	return scan.preview, err
+	return service.scanGoalSequence(ctx, scope, checkpoint.GoalTaskID, checkpoint.GoalRevision, envelope.Sequence, &checkpoint)
 }

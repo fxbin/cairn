@@ -150,6 +150,7 @@ task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，
 task_plan_projection.go: 显式预览和冻结受保护路径未物化的本地基线；始终拒绝投影计划执行。
 task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来源与单次请求上限纳入审阅摘要和冻结模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
+task_goal_prepare.go: 在同一工作区锁内复核交接与操作者确认的下一项，并复用单任务准备；不启动。
 task_goal_handoff.go: 打包有界清单和本次重验进度；打开时重新核验，不移交授权。
 task_goal_replan.go: 从重验通过的目标交接文件保留已验收前缀，重排未启动后缀；不改状态。
 task_goal_criteria.go: 复用顺序扫描按目标标准汇总子项和清单空白，不宣称目标已获验收。
