@@ -65,7 +65,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 - 虚构练习材料可在本地一次配到全部票号，避免人工贴错。操作者私有 JSON 形如 `{"kind":"caller_declared_deidentified_fiction","version":1,"plan_sha256":"sha256:…","cases":{"case-1":{"baseline":"第一份虚构文本","variant":"第二份虚构文本"}}}`（列全冻结计划中的案例，填入实际已去除分组线索的文本）。在同一 `--mask-key` 和 `--expect-mask-key-sha256` 下传 `--fictional-materials <私有材料.json> --expect-materials-sha256 <sha256:完整文件摘要>`。输出只将随机票号映射到原样文本；操作者先检查文本本身没有答案、姓名或出处，再将这份输出和空编号表给评审者。不要分享输入 JSON、密钥或计划。工具不自动匿名、不联网、不证明独立执行，仍按调用者声明计分。
 - `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。也可直接填写默认双臂表的两组 `decisions`，其余字段原样保留，用 `--review-sheet <filled.json>` 代替两份文件。评审表隐藏参考答案，不隐藏组别；回填内容仍是操作者声明。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
 
-只想得到经验对照报告时，回填表可直接交给 `compare-experience --review-sheet <filled.json>`；分开的两组声明用 `--baseline <baseline.json> --variant <variant.json>`。沿用同一冻结计划、摘要和本地工作区参数，可省去生成中间观测文件。仍会重核已验收任务来源，不调用模型或写入记忆。需要留档时，原 `--observations` 流程不变。
+只想得到经验对照报告时，回填表可直接交给 `compare-experience --review-sheet <filled.json>`；分开的两组声明用 `--baseline <baseline.json> --variant <variant.json>`。沿用同一冻结计划、摘要和本地工作区参数，可省去生成中间观测文件。仍会重核已验收任务来源，不调用模型或写入记忆。需要留档时，原 `--observations` 流程不变。 匿名回填可直接使用 `--filled-masked-sheet <filled.json> --mask-key <私有映射.json> --expect-mask-key-sha256 <sha256:…>`，不落盘还原后的分组表；私有映射仍仅由操作者持有。
 
 ### 恢复首次派发前中断的任务
 
