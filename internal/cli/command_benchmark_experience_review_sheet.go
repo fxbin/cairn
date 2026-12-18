@@ -1,4 +1,4 @@
-// [INPUT]: 显式冻结计划及其固定摘要，可选单臂或分离的操作者映射。
+// [INPUT]: 显式冻结计划及其固定摘要，可选单臂、分离的操作者映射或固定的虚构材料。
 // [OUTPUT]: 导出复核表或还原人工声明；不证明执行，不推断因果。
 // [POS]: 离线制表命令，不读取或更改任务 state，不执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -21,7 +21,7 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	flags := flag.NewFlagSet(label, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--filled-masked-sheet <filled.json>]] [--json]")
+		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--filled-masked-sheet <filled.json> | --fictional-materials <operator.json> --expect-materials-sha256 <sha256:hex>]] [--json]")
 		flags.PrintDefaults()
 	}
 	plan := flags.String("plan", "", "frozen comparison plan")
@@ -31,6 +31,8 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	key := flags.String("mask-key", "", "private operator mapping: recreate its blank ticket sheet, or restore a filled one")
 	keyDigest := flags.String("expect-mask-key-sha256", "", "previously pinned private operator key byte digest (sha256:hex)")
 	filled := flags.String("filled-masked-sheet", "", "restore caller-declared decisions; send only masked materials to reviewers; not proof of blinding or execution")
+	material := flags.String("fictional-materials", "", "project operator-supplied de-identified fictional text under randomized tickets, without sending it or verifying independence")
+	materialDigest := flags.String("expect-materials-sha256", "", "previously pinned fictional materials file byte digest (sha256:hex)")
 	flags.Bool("json", false, "output is always JSON")
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
@@ -38,7 +40,8 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
 		(*arm != "" && *arm != "baseline" && *arm != "variant") ||
 		((*keyOut != "" || *key != "") && *arm != "") || (*keyOut != "" && *key != "") ||
-		((*key != "") != (*keyDigest != "")) || (*filled != "" && *key == "") {
+		((*key != "") != (*keyDigest != "")) || (*filled != "" && *key == "") ||
+		((*material != "") != (*materialDigest != "")) || (*material != "" && (*key == "" || *filled != "")) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -51,6 +54,8 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	switch {
 	case *keyOut != "":
 		sheet, err = benchmark.ExportMaskedExperienceReview(*plan, *digest, *keyOut)
+	case *material != "":
+		sheet, err = benchmark.BuildMaskedReviewMaterials(*plan, *digest, *key, *keyDigest, *material, *materialDigest)
 	case *key != "":
 		sheet, err = benchmark.UnmaskProjectExperienceReview(*plan, *digest, *key, *keyDigest, *filled)
 	default:
