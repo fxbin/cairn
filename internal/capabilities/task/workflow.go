@@ -1,5 +1,5 @@
 // [INPUT]: 依赖任务版本和冻结定义的制品引用。
-// [OUTPUT]: 持久绑定工作流实例、可选总请求限额和有限周期专用的公开定位信息。
+// [OUTPUT]: 持久绑定工作流实例、可选总请求限额、有限周期定位和首次挂接的目标摘要。
 // [POS]: 任务先固定实例身份。应用层核验工作流创建事实后完成绑定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -23,6 +23,7 @@ type WorkflowBinding struct {
 	RecurringSeriesID  string       `json:"recurring_series_id,omitempty"`
 	RecurringSlotIndex int          `json:"recurring_slot_index,omitempty"`
 	Attached           bool         `json:"attached"`
+	GoalSequenceDigest string       `json:"goal_sequence_digest,omitempty"`
 }
 
 // PrepareWorkflow 固定实例身份。应用层先持久化此状态再创建工作流。

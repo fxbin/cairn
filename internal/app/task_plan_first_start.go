@@ -1,5 +1,5 @@
 // [INPUT]: 用户明确发出的首次开始请求、当前任务修订和准备绑定身份；可显式限定目标交接。
-// [OUTPUT]: 只允许当前未挂接的审阅计划进入既有执行链，不将首启变为重试。
+// [OUTPUT]: 首启复用审阅绑定；目标首启可显式接回未派发的原实例，不重跑。
 // [POS]: App 在原工作区锁内复核绑定及可选目标前缀；限额周期只认内部领取；定时调度与后续继续各自独立。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -39,7 +39,7 @@ func (service Service) StartGoalNextTaskWorkflow(ctx context.Context, scope Task
 	return service.StartPreparedTaskWorkflow(ctx, scope, id, options)
 }
 
-// StartPreparedTaskWorkflow 不创建新的计划或准备绑定，拒绝已消费的首次开始入口。
+// StartPreparedTaskWorkflow 不创建计划或绑定；显式目标首启只可接回尚未派发的原实例。
 func (service Service) StartPreparedTaskWorkflow(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions) (TaskView, error) {
 	if options.Revision == 0 || options.WorkflowID == "" || options.DefinitionRevision == 0 {
 		return TaskView{}, fmt.Errorf("%w: first start requires the observed task and prepared workflow revisions", ErrTaskConflict)
@@ -54,6 +54,9 @@ func (service Service) StartPreparedTaskWorkflow(ctx context.Context, scope Task
 	}
 	if !attached {
 		return view, ErrTaskConflict
+	}
+	if options.goal != nil {
+		return service.driveTaskWorkflowAtSequence(ctx, scope, view, options.OnEvent, goalFirstDispatchSequence)
 	}
 	return service.driveTaskWorkflow(ctx, scope, view, options.OnEvent)
 }
@@ -77,4 +80,31 @@ func checkPreparedTaskFirstStart(ctx context.Context, scope TaskScope, hash stri
 		return err
 	}
 	return fmt.Errorf("%w: prepared workflow instance already exists; inspect it before continuing", ErrTaskConflict)
+}
+
+// 创建事件是唯一允许首派发的链头；任何后续事件都必须走原有继续或对账路径。
+const goalFirstDispatchSequence = 1
+
+// checkAttachedGoalFirstDispatch 只接回挂接后立即中断的实例，不做自动补跑。
+func (service Service) checkAttachedGoalFirstDispatch(ctx context.Context, scope TaskScope, hash string, view TaskView, options PreparedTaskFirstStartOptions) error {
+	b := view.WorkflowBinding
+	wf := view.Workflow
+	if !validIssueDigest(b.GoalSequenceDigest) || b.GoalSequenceDigest != options.goal.sequenceDigest ||
+		view.Revision <= options.Revision || view.Revision-options.Revision != 1 ||
+		options.Revision <= b.AuthorizedRevision || options.Revision-b.AuthorizedRevision != 1 ||
+		workflow.ID(b.WorkflowID) != options.WorkflowID || b.DefinitionRevision != options.DefinitionRevision ||
+		workflow.IsScheduleDispatchWorkflowID(options.WorkflowID) || len(view.Assignments) != 0 ||
+		wf == nil || wf.Sequence != goalFirstDispatchSequence || wf.Phase != "ready" || wf.ResumeIndex != 0 ||
+		wf.Finished || wf.Paused || wf.PendingApproval != nil || wf.PendingReconcile != nil || len(wf.RequiresReconcile) != 0 {
+		return ErrTaskConflict
+	}
+	for _, step := range wf.Steps {
+		if step.RunID != "" || len(step.Attempts) != 0 {
+			return ErrTaskConflict
+		}
+	}
+	if b.ConfigFingerprint != scope.Config.Fingerprint() {
+		return ErrConfigDrift
+	}
+	return service.checkActiveGoalWorkflow(ctx, scope, hash, view, options.goal.handoff, options.goal.sequenceDigest)
 }
