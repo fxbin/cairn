@@ -7,6 +7,7 @@
 ## 成员
 
 AGENTS.md: 职责地图与完整成员入口。
+experience_compare.go: 提取已验收任务锚，复核冻结案例的两臂对照证据与计分；不执行、不落库。
 freeze_eval_set.go: 冻结任务、变体、镜像与私有验证资产。启动前自检绑定同一指纹。
 freeze_eval_set_test.go: 冻结资产生成与自检回归。输出仅写测试目录。
 frozen_inputs.go: 执行计划摘要的唯一公式。冻结器和执行器共用。

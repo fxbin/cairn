@@ -1,4 +1,4 @@
-// benchmark 与评测集冻结子命令。
+// benchmark、评测集冻结与只读经验对照子命令。
 // Author: fxbin
 package cli
 
@@ -17,7 +17,7 @@ import (
 
 func (command Command) benchmark(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "benchmark requires the run or freeze-eval-set subcommand")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source or compare-experience")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -25,10 +25,73 @@ func (command Command) benchmark(ctx context.Context, arguments []string) int {
 		return command.benchmarkRun(ctx, arguments[1:])
 	case "freeze-eval-set":
 		return command.benchmarkFreezeEvalSet(ctx, arguments[1:])
+	case "experience-source":
+		return command.benchmarkExperienceSource(ctx, arguments[1:])
+	case "compare-experience":
+		return command.benchmarkCompareExperience(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "benchmark requires the run or freeze-eval-set subcommand")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source or compare-experience")
 		return ExitUsage
 	}
+}
+
+// benchmarkExperienceSource 只输出可原样填入比较计划 source 的 JSON，不复制正文或写入状态。
+func (command Command) benchmarkExperienceSource(ctx context.Context, arguments []string) int {
+	const label = "benchmark experience-source"
+	flags := command.appFlags(label, "<task-id> --criterion-id <id> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	criterion := flags.String("criterion-id", "", "exact ID of the passed review criterion")
+	revision := flags.Uint64("task-revision", 0, "exact accepted task revision")
+	if !flags.parse(arguments, 1) {
+		return ExitUsage
+	}
+	if *criterion == "" || *revision == 0 || flags.workspace == "" || flags.stateDir == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	source, err := benchmark.AcceptedProjectExperienceSource(ctx, command.Service, scope, app.TaskID(flags.Arg(0)), *revision, *criterion)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return ExitFailed
+	}
+	return command.writeJSONOutput(label, source)
+}
+
+// benchmarkCompareExperience 复核明确提供的本地两臂决策，不启动评测或写入记忆。
+func (command Command) benchmarkCompareExperience(ctx context.Context, arguments []string) int {
+	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	plan := flags.String("plan", "", "path to the frozen comparison plan")
+	expected := flags.String("expect-plan-sha256", "", "exact file digest pinned before collecting observations")
+	observations := flags.String("observations", "", "path to caller-declared comparison observations")
+	if !flags.parse(arguments, 0) {
+		return ExitUsage
+	}
+	if *plan == "" || *expected == "" || *observations == "" || flags.workspace == "" || flags.stateDir == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	report, err := benchmark.CompareProjectExperience(ctx, command.Service, scope, *plan, *expected, *observations)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "benchmark compare-experience failed:", err)
+		return ExitFailed
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput("benchmark compare-experience", report)
+	}
+	fmt.Fprintf(command.Stdout, "caller-declared observations; no execution verified (%s)\n", report.PlanSHA256)
+	fmt.Fprintf(command.Stdout, "pairs=%d expected_hold_pairs=%d both_correct=%d improved=%d regressed=%d both_wrong=%d baseline_false_recommend=%d variant_false_recommend=%d\n",
+		report.Pairs, report.ExpectedHoldPairs, report.BothCorrect, report.Improved, report.Regressed, report.BothWrong,
+		report.BaselineFalseRecommend, report.VariantFalseRecommend)
+	return ExitOK
 }
 
 // benchmarkRun 执行本地基准套件的准备或实际运行；目录 override 语义与冻结资

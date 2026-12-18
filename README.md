@@ -31,3 +31,20 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 投影计划仅适用于受保护文件从未落盘的独立副本。预览和保存时须指定同一 `--projected-base`。复核后在此停止：投影执行尚未开放，当前副本也不能证明过去的执行环境。
 
 即使 CI 全绿且离线材料一致，也不能据此认定 CI 实际检出了预期的合并提交。未独立核实检出时，不放行。接受本地交付与合并 PR 是两次独立的人工决定，以上命令都不会自动批准或合并。
+
+## 本地任务顺序与经验对照
+
+两个入口均需显式指定 `--workspace` 和 `--state-dir`。它们只读取本地证据，不启动任务或模型。
+
+- **查看下一项**：`cairn task next-preview <目标任务 ID> <清单.json> --task-revision <目标修订> --workspace <目录> --state-dir <目录> --json`。清单是 `{"candidates":[...]}`，最多 8 项，依操作者指定的顺序。每项填写 `task_id`、目标的 `criterion_id`，以及 `plan` 的 `task_revision`、`definition_revision`、`digest`，使用已留存的计划审阅值。仅跳过能重验原计划的已验收项。返回 `review_required`、`blocked` 或 `listed_tasks_accepted`；最后一种不等于目标已完成，也不授权调度。保存一次 `--json` 输出，新进程以同一目标修订、工作区和清单加 `--resume-from <上次输出.json>`，重查证据并拒绝清单或已验收进度漂移。
+- **对照一条经验**：`cairn benchmark compare-experience --plan <计划.json> --expect-plan-sha256 <sha256:...> --observations <观测.json> --workspace <目录> --state-dir <目录> --json`。收集观测前独立留存原始计划文件字节的 SHA-256（带 `sha256:` 前缀）。`version: 1` 的计划含 `source`、`evaluator_sha256`、`advice_sha256` 和 1–200 条 `cases`；每个案例填写 `id`、`input_sha256`、`expected_decision`，决定只能是 `hold_action` 或 `recommend_action`。
+
+用 `cairn benchmark experience-source <任务ID> --criterion-id <已通过标准ID> --task-revision <已验收修订> --workspace <目录> --state-dir <目录> --json` 得到可放入计划的 `source`。字段来自同工作区的 `task get --json`：记录 `workspace_hash`、`task_id`、`task_revision`、已通过的 `criterion_id`，以及 completion 的 `run_id`、`seq`、`event_hash`、`acceptance_digest`、`evidence_ref.sha256`（在计划中分别写为 `review_run_id`、`review_sequence`、`review_event_hash`、`acceptance_digest`、`evidence_sha256`）。不接受仅完成工作流但未验收任务的记录。
+
+观测文件含 `version: 1`、同一 `plan_sha256` 和 `records`。每案例恰有 `baseline`、`variant` 两条记录，分别填写 `case_id`、`arm`、`evaluator_sha256`、`input_sha256`、`decision`；只有 `variant` 填 `advice_sha256`，且必须与计划一致。使用精确的小写字段名，摘要和被对照的输入必须匹配，不同案例不能复用同一个输入摘要。报告只统计配对改进、退化和误建议，观测标记为 `caller_declared`，不是模型执行或因果收益的认证，不写入记忆。
+
+### 双轮续跑验收（隔离工作区）
+
+1. 用同一目标和固定顺序保存两项独立计划，分别记录任务修订、定义修订和计划摘要。用 `task next-preview` 确认第一项待复核；只有操作者另行授权时，才走已有的 `task plan-admission`、`task prepare-reviewed-plan` 和 `task run-reviewed-plan`，不得用预览作授权。
+2. 停在第一项待验收时退出进程。用新进程、同一工作区和状态目录重跑预览，必须仍在第一项 `blocked`。真实验收由操作者按 `workflow status` 显示的步骤和序号完成；只有工作流批准、但还未用准确任务修订和独立审查 Run 执行 `task complete` 时，预览也必须继续阻塞。
+3. 第一项验收完成后，再次从新进程读取同一份清单，预期第二项 `review_required`。按相同边界执行并验收第二项后，最终预览应显示 `listed_tasks_accepted`。保留两次任务验收证据和四次以上预览输出，分别记录程序退出和重启；不能用单一任务的重复执行替代，也不把清单状态当成目标验收。

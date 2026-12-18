@@ -1,4 +1,4 @@
-// [INPUT]: 同一操作冻结的目标、前后任务采样、独立 Run 与 PR/CI 观察。
+// [INPUT]: 同一操作冻结的非占位摘要与目标、前后任务采样、独立 Run 与 PR/CI 观察。
 // [OUTPUT]: 显示状态；无重试、审批、任务完成或合并能力。
 // [POS]: App 只读状态投影，不持久化，不认证证据来源，不连接控制器。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 )
 
 // PRReviewState 仅用于展示，不是审批或授权。
@@ -89,8 +88,8 @@ type PRReviewSample struct {
 func prAnchorOK(a PRAuditAnchor) bool {
 	return a.Repository == prAuditProject && a.BaseBranch == "main" && a.Policy == prAuditPolicy &&
 		a.WorkflowID == prReviewWorkflowID && a.Run != 0 && a.Attempt != 0 && a.Issue != 0 && a.Pull != 0 && a.Issue != a.Pull &&
-		prAuditDigest.MatchString(a.IssueRevision) && strings.Trim(strings.TrimPrefix(a.IssueRevision, "sha256:"), "0") != "" &&
-		prAuditDigest.MatchString(a.TaskDigest) && validPRAuditObject(a.Base) && validPRAuditObject(a.Head) &&
+		validIssueDigest(a.IssueRevision) && validIssueDigest(a.TaskDigest) &&
+		validPRAuditObject(a.Base) && validPRAuditObject(a.Head) &&
 		validPRAuditObject(a.Tree) && validPRAuditObject(a.ExpectedIntegration) &&
 		a.Base != a.Head && a.ExpectedIntegration != a.Head && a.ExpectedIntegration != a.Base
 }
@@ -109,7 +108,7 @@ func prCheckRecords(a PRAuditAnchor, s *PRReviewSample) PRReviewState {
 	}
 	first, last, p, r, o := *s.First, *s.Last, *s.Pull, *s.Run, *s.Observed
 	if !prLocalPresent(first) || !prLocalPresent(last) || !p.Complete ||
-		p.Repository == "" || p.HeadRepository == "" || p.Pull == 0 || p.Issue == 0 || p.LinkedIssue == 0 || p.IssueRevision == "" ||
+		p.Repository == "" || p.HeadRepository == "" || p.Pull == 0 || p.Issue == 0 || p.LinkedIssue == 0 || !validIssueDigest(p.IssueRevision) ||
 		!validPRAuditObject(p.Head) || !validPRAuditObject(p.Base) || !validPRAuditObject(p.Tree) || p.BaseBranch == "" ||
 		r.Repository == "" || r.Pull == 0 || r.Run == 0 || r.Attempt == 0 || r.WorkflowID == 0 || r.Workflow == "" || r.Event == "" ||
 		!validPRAuditObject(r.Head) || !validPRAuditObject(r.Base) ||
