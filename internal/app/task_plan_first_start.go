@@ -1,5 +1,5 @@
 // [INPUT]: 用户明确发出的首次开始请求、当前任务修订和准备绑定身份；可显式限定目标交接。
-// [OUTPUT]: 首启复用审阅绑定；目标首启可显式接回未派发的原实例，不重跑。
+// [OUTPUT]: 目标首启可接回已挂接但未派发的原实例；只有创建记录时给出只读核对命令，不补跑。
 // [POS]: App 在原工作区锁内复核绑定及可选目标前缀；限额周期只认内部领取；定时调度与后续继续各自独立。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -78,6 +78,11 @@ func checkPreparedTaskFirstStart(ctx context.Context, scope TaskScope, hash stri
 	}
 	if err != nil {
 		return err
+	}
+	if options.goal != nil {
+		// 此时仅有与任务绑定匹配的创建事件，不能把本次提供的目标摘要当作当时的授权。
+		return fmt.Errorf("%w: workflow created but task not attached; original goal authorization is not recorded; "+
+			"inspect with cairn workflow status %s using the same --workspace, --state-dir and config; do not resume from this status", ErrTaskConflict, binding.WorkflowID)
 	}
 	return fmt.Errorf("%w: prepared workflow instance already exists; inspect it before continuing", ErrTaskConflict)
 }

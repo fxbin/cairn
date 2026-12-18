@@ -1,5 +1,5 @@
 // [INPUT]: 工作区、状态目录及一次已明确启动的有限 Agent 周期 ID。
-// [OUTPUT]: 按持久化确认、退出、领取和 Workflow/Run 核对的时隙状态。
+// [OUTPUT]: 按持久化确认、退出、领取和 Workflow/Run 核对的时隙状态，以及退出后仍待查看的事项。
 // [POS]: 只读冷查，不读 Provider 配置、不派发、不推测前台进程或验收结果。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -72,15 +72,17 @@ type BuilderAgentSeriesExitStatus struct {
 	At      time.Time `json:"at"`
 }
 
+// BuilderAgentSeriesSlotStatus 区分已证实的时隙状态与退出后只读复查事项。
 type BuilderAgentSeriesSlotStatus struct {
-	Index         int        `json:"index"`
-	At            time.Time  `json:"at"`
-	ExpiresAt     time.Time  `json:"expires_at"`
-	ClaimedAt     *time.Time `json:"claimed_at,omitempty"`
-	State         string     `json:"state"`
-	WorkflowID    string     `json:"workflow_id,omitempty"`
-	WorkflowPhase string     `json:"workflow_phase,omitempty"`
-	RunIDs        []string   `json:"run_ids,omitempty"`
+	Index          int        `json:"index"`
+	At             time.Time  `json:"at"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	ClaimedAt      *time.Time `json:"claimed_at,omitempty"`
+	State          string     `json:"state"`
+	WorkflowID     string     `json:"workflow_id,omitempty"`
+	WorkflowPhase  string     `json:"workflow_phase,omitempty"`
+	RunIDs         []string   `json:"run_ids,omitempty"`
+	PostExitReview string     `json:"post_exit_review,omitempty"`
 }
 
 // ReadBuilderAgentSeries projects only persisted records and proven Run identities.
@@ -147,10 +149,25 @@ func (service Service) ReadBuilderAgentSeries(ctx context.Context, input Workflo
 			default:
 				row.State = "not_dispatched"
 			}
+			row.PostExitReview = agentSlotPostExitReview(row)
 		}
 		view.Slots = append(view.Slots, row)
 	}
 	return view, nil
+}
+
+// agentSlotPostExitReview 只解释已退出系列中尚须核对的持久事实；不产生新的执行或验收许可。
+func agentSlotPostExitReview(slot BuilderAgentSeriesSlotStatus) string {
+	switch {
+	case slot.State == "claimed_workflow_unconfirmed":
+		return "reconcile_claim_without_retry"
+	case slot.WorkflowID != "" && slot.WorkflowPhase == "waiting_human":
+		return "inspect_human_gate"
+	case slot.WorkflowID != "" && slot.WorkflowPhase != workflow.RunStateCompleted:
+		return "inspect_workflow"
+	default:
+		return ""
+	}
 }
 
 func (service Service) readBuilderAgentSlot(ctx context.Context, scope WorkflowScope, store *workflowsqlite.ScheduleContinuationStore, spec workflow.RecurringScheduleSpec, slot workflow.RecurringScheduleSlot, series BuilderAgentSeriesStatus) (BuilderAgentSeriesSlotStatus, error) {

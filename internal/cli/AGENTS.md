@@ -72,7 +72,7 @@ root.go: CLI 入口、分发与核心子命令。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
 session.go: 会话查询、分叉与续链命令。context 预览默认前情，未显式传入 --config 时不加载当前模型配置；snapshot 只读读取安全点。
 session_context_turns.go: 只读查询会话轮次及关闭锚点；默认不加载当前模型配置，显式 --config 仍须有效。
-session_recall.go: 只读检索当前运行的任务和可见答复。
+session_recall.go: 只读检索当前 Run 或同一前驱链；可用 --source task|assistant 限定命中，答复的 turn_id 可与 context-turns 核对。
 session_context_inspect.go: 只读展示历史用量、检查点、Pin 和手动压缩回执。
 session_compact.go: 手动压缩的只读预览或下一安全点排队。
 session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。列出与撤销默认不读取当前模型配置，显式 --config 仍须有效。

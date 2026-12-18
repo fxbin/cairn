@@ -1,5 +1,5 @@
-// [INPUT]: 同工作区的普通 Run、明确的查询和有界分页参数。
-// [OUTPUT]: 任务及用户可见答复中的脱敏片段，绑定原 Journal 事件。
+// [INPUT]: 同工作区的普通 Run、明确的查询、可选来源筛选和有界分页参数。
+// [OUTPUT]: 任务及用户可见答复中的脱敏片段，绑定原 Journal 事件及有记录的答复轮次。
 // [POS]: 只读历史检索。不访问工具正文、模型请求、内部推理或长期记忆。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -36,16 +36,18 @@ type ContextRecallOptions struct {
 	Scope     SideSessionScope
 	RunID     domain.RunID
 	Query     string
+	Source    string
 	BeforeSeq uint64
 	Limit     int
 }
 
 // ContextRecallHit 只展示可供人复核的来源位置和脱敏短片段。
 type ContextRecallHit struct {
-	Seq       uint64 `json:"seq"`
-	EventHash string `json:"event_hash"`
-	Source    string `json:"source"`
-	Excerpt   string `json:"excerpt"`
+	Seq       uint64        `json:"seq"`
+	EventHash string        `json:"event_hash"`
+	Source    string        `json:"source"`
+	TurnID    domain.TurnID `json:"turn_id,omitempty"`
+	Excerpt   string        `json:"excerpt"`
 }
 
 // ContextRecallPage 的游标标记扫描位置，即使一页没有命中也可继续查找。
@@ -57,10 +59,9 @@ type ContextRecallPage struct {
 
 // RecallContext 从当前同一 Run 的日志投影只读检索，不自动注入任何模型请求。
 func (service Service) RecallContext(ctx context.Context, options ContextRecallOptions) (ContextRecallPage, error) {
-	query := strings.ToLower(strings.TrimSpace(options.Query))
-	if query == "" || !utf8.ValidString(query) || utf8.RuneCountInString(query) > MaxContextRecallQueryRunes ||
-		options.Limit < 1 || options.Limit > MaxContextRecallLimit {
-		return ContextRecallPage{}, fmt.Errorf("%w: context recall requires a query and a bounded limit", ErrSessionContinuation)
+	query, err := options.normalizedQuery()
+	if err != nil {
+		return ContextRecallPage{}, err
 	}
 	events, _, _, err := readManualCompactionTarget(ctx, ManualCompactionOptions{Scope: options.Scope, RunID: options.RunID})
 	if err != nil {
@@ -83,15 +84,45 @@ func (service Service) RecallContext(ctx context.Context, options ContextRecallO
 		}
 		scanned++
 		lastSeq = event.Seq
-		text, source, err := contextRecallText(event)
+		hit, matched, err := contextRecallMatch(event, query, options.Source)
 		if err != nil {
 			return ContextRecallPage{}, fmt.Errorf("%w: decode recall source at sequence %d", ErrStateCorrupt, event.Seq)
 		}
-		if excerpt := contextRecallExcerpt(text, query); excerpt != "" {
-			page.Hits = append(page.Hits, ContextRecallHit{Seq: event.Seq, EventHash: "sha256:" + event.EventHash, Source: source, Excerpt: excerpt})
+		if matched {
+			page.Hits = append(page.Hits, hit)
 		}
 	}
 	return page, nil
+}
+
+// normalizedQuery 统一两种召回的查询与来源白名单；未筛选时保留原范围。
+func (options ContextRecallOptions) normalizedQuery() (string, error) {
+	query := strings.TrimSpace(options.Query)
+	if query == "" || !utf8.ValidString(query) || utf8.RuneCountInString(query) > MaxContextRecallQueryRunes ||
+		options.Limit < 1 || options.Limit > MaxContextRecallLimit {
+		return "", fmt.Errorf("%w: context recall requires a query and a bounded limit", ErrSessionContinuation)
+	}
+	if options.Source != "" && options.Source != "task" && options.Source != "assistant" {
+		return "", fmt.Errorf("%w: recall source must be task or assistant", ErrSessionContinuation)
+	}
+	return strings.ToLower(query), nil
+}
+
+// contextRecallMatch 只返回可见来源的脱敏命中。轮次来自答复事件本身，不推测归属。
+func contextRecallMatch(event domain.Event, query, filter string) (ContextRecallHit, bool, error) {
+	text, source, err := contextRecallText(event)
+	if err != nil || source == "" || (filter != "" && source != filter) {
+		return ContextRecallHit{}, false, err
+	}
+	excerpt := contextRecallExcerpt(text, query)
+	if excerpt == "" {
+		return ContextRecallHit{}, false, nil
+	}
+	hit := ContextRecallHit{Seq: event.Seq, EventHash: "sha256:" + event.EventHash, Source: source, Excerpt: excerpt}
+	if source == "assistant" && event.TurnID != nil {
+		hit.TurnID = *event.TurnID
+	}
+	return hit, true, nil
 }
 
 // contextRecallText 枚举用户可见来源，不从内部模型事件抽取文字。
