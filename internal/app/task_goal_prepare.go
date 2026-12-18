@@ -1,5 +1,5 @@
 // [INPUT]: 交接文件与操作者明确确认的清单摘要、子任务、计划摘要及配置指纹。
-// [OUTPUT]: 当前下一项已准备的单任务绑定；不创建 Run 或工作流实例。
+// [OUTPUT]: 当前下一项的单任务绑定或重新打开交接后的只读绑定位置；不创建 Run 或工作流实例。
 // [POS]: 在既有工作区写锁中重验有序前缀后走已有单任务准备路径，不移动或自动运行下一项。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,8 @@ package app
 import (
 	"context"
 	"fmt"
+
+	"github.com/fxbin/cairn/internal/capabilities/task"
 )
 
 // GoalNextPreparation 是操作者从独立审阅中固定的选择；交接文件本身不能授予准备权限。
@@ -50,4 +52,55 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 		return TaskView{}, fmt.Errorf("%w: next task plan differs from the reviewed digest", ErrTaskConflict)
 	}
 	return service.prepareReviewedTaskWorkflowLocked(ctx, scope, hash, next.TaskID, plan, choice.ConfigFingerprint)
+}
+
+// PreparedGoalTaskLocation 仅描述同一工作区冷读时命中的待挂接绑定，不授予启动或验收权限。
+type PreparedGoalTaskLocation struct {
+	TaskID            TaskID               `json:"task_id"`
+	WorkflowID        string               `json:"workflow_id"`
+	SequenceDigest    string               `json:"sequence_digest"`
+	Plan              TaskPlanReviewAnchor `json:"plan"`
+	ConfigFingerprint string               `json:"config_fingerprint"`
+	ReviewOnly        bool                 `json:"review_only"`
+}
+
+// LocatePreparedGoalNext 重核清单前缀后，只定位此位置已审阅、未挂接的单次任务绑定。
+// 不依赖原进程、上次输出或目录枚举；读取不代表可继续，实际启动仍由独立显式命令处理。
+func (service Service) LocatePreparedGoalNext(ctx context.Context, scope TaskScope, handoff []byte) (PreparedGoalTaskLocation, error) {
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return PreparedGoalTaskLocation{}, err
+	}
+	scan, err := service.scanGoalHandoff(ctx, scope, handoff)
+	if err != nil {
+		return PreparedGoalTaskLocation{}, err
+	}
+	next := scan.preview
+	if next.Status != goalNextBlocked {
+		return PreparedGoalTaskLocation{}, fmt.Errorf("%w: no prepared binding at the next goal position", ErrTaskConflict)
+	}
+	current, err := service.GetTask(ctx, scope, next.TaskID)
+	if err != nil {
+		return PreparedGoalTaskLocation{}, err
+	}
+	plan := scan.candidates[next.AcceptedPrefix].Plan
+	b := current.WorkflowBinding
+	if current.Definition.IssueSource != nil || current.State != task.Active || len(current.Assignments) != 0 ||
+		current.Workflow != nil || b == nil || b.Attached || b.RecurringSeriesID != "" ||
+		b.DefinitionID != string(taskPlanDefinitionID(next.TaskID)) || b.AuthorizedRevision != plan.TaskRevision ||
+		current.Revision-1 != b.AuthorizedRevision || b.DefinitionRevision != plan.DefinitionRevision || b.ReviewedPlanDigest != plan.Digest {
+		return PreparedGoalTaskLocation{}, fmt.Errorf("%w: next goal item has no matching unattached reviewed binding", ErrTaskConflict)
+	}
+	if b.ConfigFingerprint != scope.Config.Fingerprint() {
+		return PreparedGoalTaskLocation{}, ErrConfigDrift
+	}
+	definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, taskWorkflowDefinitionRef(*b))
+	if err != nil {
+		return PreparedGoalTaskLocation{}, err
+	}
+	if err := validateDeliveryPlan(current.Task, &definition); err != nil {
+		return PreparedGoalTaskLocation{}, err
+	}
+	return PreparedGoalTaskLocation{TaskID: current.ID, WorkflowID: b.WorkflowID, SequenceDigest: next.SequenceDigest,
+		Plan: plan, ConfigFingerprint: b.ConfigFingerprint, ReviewOnly: true}, nil
 }

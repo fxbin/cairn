@@ -39,18 +39,8 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 	if arm != "" && arm != sandboxeval.ArmBaseline && arm != sandboxeval.ArmVariant {
 		return nil, errors.New("review sheet arm must be baseline or variant")
 	}
-	var plan projectExperiencePlan
-	digest, err := readProjectExperienceJSON(planPath, &plan)
+	plan, digest, err := loadExperienceReviewPlan(planPath, expectedDigest)
 	if err != nil {
-		return nil, fmt.Errorf("comparison plan: %w", err)
-	}
-	if digest != expectedDigest {
-		return nil, errors.New("comparison plan does not match the pinned file digest")
-	}
-	if _, err := validateProjectExperienceCasePlan(plan); err != nil {
-		return nil, err
-	}
-	if err := validateProjectExperienceSourceDescriptor(plan.Source); err != nil {
 		return nil, err
 	}
 	sheet := blankProjectExperienceReviewSheet(plan, digest)
@@ -69,6 +59,25 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 		return nil, errors.New("experience review sheet exceeds 1 MiB")
 	}
 	return json.RawMessage(raw), nil
+}
+
+// loadExperienceReviewPlan 对普通表与匿名表复用同一份冻结校验。
+func loadExperienceReviewPlan(planPath, expectedDigest string) (projectExperiencePlan, string, error) {
+	var plan projectExperiencePlan
+	digest, err := readProjectExperienceJSON(planPath, &plan)
+	if err != nil {
+		return plan, "", fmt.Errorf("comparison plan: %w", err)
+	}
+	if digest != expectedDigest {
+		return plan, "", errors.New("comparison plan does not match the pinned file digest")
+	}
+	if _, err := validateProjectExperienceCasePlan(plan); err != nil {
+		return plan, "", err
+	}
+	if err := validateProjectExperienceSourceDescriptor(plan.Source); err != nil {
+		return plan, "", err
+	}
+	return plan, digest, nil
 }
 
 // blankProjectExperienceReviewSheet 共用空表合同，用于导出及核对回填表的索引。
