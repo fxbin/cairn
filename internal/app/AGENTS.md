@@ -151,6 +151,7 @@ task_plan_projection.go: 显式预览和冻结受保护路径未物化的本地�
 task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来源与单次请求上限纳入审阅摘要和冻结模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_goal_handoff.go: 打包有界清单和本次重验进度；打开时重新核验，不移交授权。
+task_goal_replan.go: 从重验通过的目标交接文件保留已验收前缀，重排未启动后缀；不改状态。
 task_goal_criteria.go: 复用顺序扫描按目标标准汇总子项和清单空白，不宣称目标已获验收。
 task_goal_sequence_build.go: 从明确的目标和子计划修订生成有序清单，不静默采用更新版本。
 task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；不派发，不建立父子关系。
@@ -215,6 +216,7 @@ workflow_schedule_recurring_budget.go: 只派生精确四段限额子计划，�
 workflow_schedule_recurring_draft.go: 冻结草案与已审核固定配方的有界线性对照；确认、领取与启动核对来源，不执行草案文字。
 workflow_schedule_recurring_slot.go: 唯一周期槽位领取及独立新 Task/计划。顺序模式在原工作区锁内核对前序归属和已验收终态；不启动执行。
 workflow_schedule_recurring_results.go: 按确认的时隙逐一只读核验结果，不发放授权，不补跑或推断进程状态。
+workflow_schedule_recurring_cycle_export.go: 同一系列内经重验的选定周期打包输出，不转授授权。
 workflow_schedule_recurring_start_review.go: 核验首启无历史领取、原配方、未来时隙与两段模型范围；只读且不授权。
 workflow_schedule_recurring_reviewed_start.go: 单独验证前台启动审阅和原确认、模型准入及窄能力范围，再复用前台执行器。
 workflow_schedule_recurring_run.go: 显式前台创建独立任务，核验后停人工。前台进入等待前核对原任务配方，领取与派发时重验；顺序模式在实际派发前再次复核前序验收；显式续跑仅核对已验收前缀并执行一个未领取的未来槽位。不安装、接管、补跑或替人验收。

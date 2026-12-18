@@ -96,6 +96,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowScheduleConsent(ctx, arguments[0], arguments[1:])
 	case "schedule-continuation-preview", "schedule-continuation-confirm", "schedule-continuation-status", "schedule-continuation-revoke", "schedule-continuation-run":
 		return command.workflowScheduleContinuation(ctx, arguments[0], arguments[1:])
+	case "recurring-cycle-export":
+		return command.workflowRecurringCycleExport(ctx, arguments[1:])
 	case "recurring-next":
 		return command.workflowRecurringNext(ctx, arguments[1:])
 	case "recurring-run", "recurring-continue":

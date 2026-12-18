@@ -228,27 +228,13 @@ func requireExperienceSource(ctx context.Context, service app.Service, scope app
 
 // compareExperienceObservations 拒绝不完整或漂移的套件；逐案结果沿用冻结计划顺序。
 func compareExperienceObservations(plan projectExperiencePlan, observations projectExperienceObservations, digest string, options ProjectExperienceCompareOptions) (ProjectExperienceReport, error) {
-	if plan.Version != projectExperienceVersion || observations.Version != projectExperienceVersion ||
-		observations.PlanSHA256 != digest || !validExperienceDigest(plan.AdviceSHA256) ||
-		!validExperienceDigest(plan.EvaluatorSHA256) || len(plan.Cases) == 0 || len(plan.Cases) > projectExperienceMaxCases ||
+	if observations.Version != projectExperienceVersion || observations.PlanSHA256 != digest ||
 		len(observations.Records) != 2*len(plan.Cases) {
 		return ProjectExperienceReport{}, errors.New("incomplete or incompatible project experience comparison")
 	}
-	expected := make(map[string]projectExperienceCase, len(plan.Cases))
-	inputs := make(map[string]bool, len(plan.Cases))
-	for _, item := range plan.Cases {
-		if strings.TrimSpace(item.ID) == "" || !validExperienceDecision(item.Expected) ||
-			!validExperienceDigest(item.InputSHA256) {
-			return ProjectExperienceReport{}, errors.New("invalid frozen comparison case")
-		}
-		if _, exists := expected[item.ID]; exists {
-			return ProjectExperienceReport{}, errors.New("duplicate comparison case")
-		}
-		if inputs[item.InputSHA256] {
-			return ProjectExperienceReport{}, errors.New("duplicate frozen comparison input digest")
-		}
-		inputs[item.InputSHA256] = true
-		expected[item.ID] = item
+	expected, err := validateProjectExperienceCasePlan(plan)
+	if err != nil {
+		return ProjectExperienceReport{}, err
 	}
 	baseline := make(map[string]string, len(plan.Cases))
 	variant := make(map[string]string, len(plan.Cases))
