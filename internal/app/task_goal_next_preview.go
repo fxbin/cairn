@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀及下一人工复核位置。
+// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与可选逐项进度。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -46,10 +46,57 @@ type GoalNextTaskPreview struct {
 	ReviewOnly      bool   `json:"review_only"`
 }
 
+// GoalProgressItem 表示有序清单中的一项；未读取的后续任务不推断实际状态。
+type GoalProgressItem struct {
+	Position    int    `json:"position"`
+	TaskID      TaskID `json:"task_id"`
+	CriterionID string `json:"criterion_id"`
+	Status      string `json:"status"`
+}
+
+// GoalProgressView 返回精确的预览检查点和各项状态；不宣告目标已验收。
+type GoalProgressView struct {
+	Preview GoalNextTaskPreview `json:"preview"`
+	Items   []GoalProgressItem  `json:"items"`
+}
+
+// ReadGoalProgress 与下一项预览共用一次顺序核验。previous 非 nil 时，按原预览格式重核。
+func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw, previous []byte) (GoalProgressView, error) {
+	var prior *GoalNextTaskPreview
+	if previous != nil {
+		prior = &GoalNextTaskPreview{}
+		if err := decodeGoalPreviewCheckpoint(previous, prior); err != nil {
+			return GoalProgressView{}, err
+		}
+	}
+	scan, err := service.scanGoalSequence(ctx, scope, goalID, revision, raw, prior)
+	if err != nil {
+		return GoalProgressView{}, err
+	}
+	result := GoalProgressView{Preview: scan.preview, Items: make([]GoalProgressItem, 0, len(scan.candidates))}
+	for index, candidate := range scan.candidates {
+		status := "not_evaluated"
+		switch {
+		case index < scan.preview.AcceptedPrefix:
+			status = "accepted"
+		case index == scan.preview.AcceptedPrefix:
+			status = scan.preview.Status
+		}
+		result.Items = append(result.Items, GoalProgressItem{Position: index + 1, TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, Status: status})
+	}
+	return result, nil
+}
+
+type goalSequenceScan struct {
+	preview    GoalNextTaskPreview
+	candidates []goalNextCandidate
+}
+
 // PreviewGoalNextTask 按操作者提供的顺序读取同一工作区；不会跳过尚待对账、暂停或未按锚点验收的任务。
 // 目标标准映射是输入声明，不是对目标达成或任务层次关系的证明。
 func (service Service) PreviewGoalNextTask(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte) (GoalNextTaskPreview, error) {
-	return service.previewGoalNextTask(ctx, scope, goalID, revision, raw, nil)
+	scan, err := service.scanGoalSequence(ctx, scope, goalID, revision, raw, nil)
+	return scan.preview, err
 }
 
 // ResumeGoalNextTask 读取操作者留存的完整版本化预览。历史前缀只用于发现回退，不代替本次证据。
@@ -58,30 +105,31 @@ func (service Service) ResumeGoalNextTask(ctx context.Context, scope TaskScope, 
 	if err := decodeGoalPreviewCheckpoint(previous, &prior); err != nil {
 		return GoalNextTaskPreview{}, err
 	}
-	return service.previewGoalNextTask(ctx, scope, goalID, revision, raw, &prior)
+	scan, err := service.scanGoalSequence(ctx, scope, goalID, revision, raw, &prior)
+	return scan.preview, err
 }
 
-func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview) (GoalNextTaskPreview, error) {
+func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview) (goalSequenceScan, error) {
 	if !taskPlannerTextAllowed(string(goalID)) || revision == 0 {
-		return GoalNextTaskPreview{}, ErrTaskConflict
+		return goalSequenceScan{}, ErrTaskConflict
 	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 	goal, err := service.GetTask(ctx, scope, goalID)
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 	if goal.Revision != revision || goal.State != task.Active || goal.Definition.IssueSource != nil {
-		return GoalNextTaskPreview{}, ErrTaskConflict
+		return goalSequenceScan{}, ErrTaskConflict
 	}
 	acceptance, structured, err := goal.Definition.Contract()
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 	if !structured {
-		return GoalNextTaskPreview{}, fmt.Errorf("%w: a structured local goal is required", ErrTaskConflict)
+		return goalSequenceScan{}, fmt.Errorf("%w: a structured local goal is required", ErrTaskConflict)
 	}
 	criteria := make(map[string]bool, len(acceptance.Criteria))
 	for _, criterion := range acceptance.Criteria {
@@ -89,7 +137,7 @@ func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope,
 	}
 	candidates, err := decodeGoalNextCandidates(raw, goalID, criteria)
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 
 	// 指纹固定清单身份而非实时状态；对象键顺序及空白不影响跨进程复核。
@@ -100,16 +148,16 @@ func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope,
 		Candidates    []goalNextCandidate `json:"candidates"`
 	}{hash, goalID, revision, candidates})
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 	if prior != nil {
 		if prior.GoalTaskID != goalID || prior.GoalRevision != revision || prior.SequenceDigest != digest || prior.Total != len(candidates) {
-			return GoalNextTaskPreview{}, fmt.Errorf("%w: prior preview does not match this goal sequence", ErrTaskConflict)
+			return goalSequenceScan{}, fmt.Errorf("%w: prior preview does not match this goal sequence", ErrTaskConflict)
 		}
 		if prior.AcceptedPrefix < prior.Total {
 			previousItem := candidates[prior.AcceptedPrefix]
 			if prior.TaskID != previousItem.TaskID || prior.CriterionID != previousItem.CriterionID {
-				return GoalNextTaskPreview{}, fmt.Errorf("%w: prior preview position does not match the sequence", ErrTaskConflict)
+				return goalSequenceScan{}, fmt.Errorf("%w: prior preview position does not match the sequence", ErrTaskConflict)
 			}
 		}
 	}
@@ -117,11 +165,11 @@ func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope,
 	for _, candidate := range candidates {
 		current, err := service.GetTask(ctx, scope, candidate.TaskID)
 		if err != nil {
-			return GoalNextTaskPreview{}, err
+			return goalSequenceScan{}, err
 		}
 		accepted, err := checkAcceptedGoalCandidate(current, candidate.Plan, scope.StateDir, hash)
 		if err != nil {
-			return GoalNextTaskPreview{}, err
+			return goalSequenceScan{}, err
 		}
 		if accepted {
 			result.AcceptedPrefix++
@@ -131,7 +179,7 @@ func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope,
 		if current.Definition.IssueSource == nil && current.State == task.Active &&
 			current.WorkflowBinding == nil && current.Workflow == nil && len(current.Assignments) == 0 {
 			if _, err := service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan); err != nil {
-				return GoalNextTaskPreview{}, err
+				return goalSequenceScan{}, err
 			}
 			result.Status = goalNextReview
 		}
@@ -139,15 +187,15 @@ func (service Service) previewGoalNextTask(ctx context.Context, scope TaskScope,
 	}
 	latest, err := service.GetTask(ctx, scope, goalID)
 	if err != nil {
-		return GoalNextTaskPreview{}, err
+		return goalSequenceScan{}, err
 	}
 	if latest.Revision != revision {
-		return GoalNextTaskPreview{}, ErrTaskConflict
+		return goalSequenceScan{}, ErrTaskConflict
 	}
 	if prior != nil && result.AcceptedPrefix < prior.AcceptedPrefix {
-		return GoalNextTaskPreview{}, fmt.Errorf("%w: previously accepted prefix no longer revalidates", ErrTaskConflict)
+		return goalSequenceScan{}, fmt.Errorf("%w: previously accepted prefix no longer revalidates", ErrTaskConflict)
 	}
-	return result, nil
+	return goalSequenceScan{preview: result, candidates: candidates}, nil
 }
 
 // decodeGoalPreviewCheckpoint 只接受当前预览的完整字段及合法位置；不信任调用者提供的验收事实。
