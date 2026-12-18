@@ -1,4 +1,4 @@
-// benchmark、评测集冻结与只读经验对照（汇总及可选逐案查看）。
+// benchmark、评测集冻结与只读经验对照（支持观测或直接回填，汇总及可选逐案查看）。
 // Author: fxbin
 package cli
 
@@ -69,15 +69,14 @@ func (command Command) benchmarkExperienceSource(ctx context.Context, arguments 
 
 // benchmarkCompareExperience 复核明确提供的本地两臂决策，不启动评测或写入记忆。
 func (command Command) benchmarkCompareExperience(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
-	plan := flags.String("plan", "", "path to the frozen comparison plan")
-	expected := flags.String("expect-plan-sha256", "", "exact file digest pinned before collecting observations")
+	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
+	input := bindExperienceDecisionFlags(flags.FlagSet)
 	observations := flags.String("observations", "", "path to caller-declared comparison observations")
 	caseResults := flags.Bool("case-results", false, "include case IDs and classified decisions in frozen order")
 	if !flags.parse(arguments, 0) {
 		return ExitUsage
 	}
-	if *plan == "" || *expected == "" || *observations == "" || flags.workspace == "" || flags.stateDir == "" {
+	if input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || flags.workspace == "" || flags.stateDir == "" || !validExperienceDecisionFlags(*observations, input) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -86,8 +85,13 @@ func (command Command) benchmarkCompareExperience(ctx context.Context, arguments
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	report, err := benchmark.CompareProjectExperienceWithOptions(ctx, command.Service, scope, *plan, *expected, *observations,
-		benchmark.ProjectExperienceCompareOptions{CaseResults: *caseResults})
+	options := benchmark.ProjectExperienceCompareOptions{CaseResults: *caseResults}
+	var report benchmark.ProjectExperienceReport
+	if *observations != "" {
+		report, err = benchmark.CompareProjectExperienceWithOptions(ctx, command.Service, scope, input.PlanPath, input.ExpectedPlanSHA256, *observations, options)
+	} else {
+		report, err = benchmark.CompareProjectExperienceDecisions(ctx, command.Service, scope, *input, options)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "benchmark compare-experience failed:", err)
 		return ExitFailed

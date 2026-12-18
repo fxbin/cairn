@@ -513,7 +513,7 @@ Usage:
   cairn benchmark prepare-experience <task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <local-file> --advice <local-file> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn benchmark experience-review-sheet --plan <plan.json> --expect-plan-sha256 <sha256:...> [--arm baseline|variant] [--json]
   cairn benchmark prepare-experience-observations --plan <plan.json> --expect-plan-sha256 <sha256:...> (--review-sheet <filled.json> | --baseline <baseline.json> --variant <variant.json>) [--json]
-  cairn benchmark compare-experience --plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]
+  cairn benchmark compare-experience --plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]
   cairn benchmark freeze-eval-set --local-config <yaml> --policy-profile-id <id> --suite-max-wall <duration> --comparator-version <label> --out-dir <dir> --max-prompt-tokens <n> --max-summary-bytes <n> --inventory-percent <n> --reserve-percent <n> [--task <id> ...] [--attempts-per-task <n>] [--cairn-root <path>] [--json]
   cairn memory candidate reject --reason insufficient_evidence|evaluation_failed|safety_violation|human_request [--cooldown <duration>] [--workspace <path>] [--state-dir <path>] [--config <path>] <candidate-id>
   cairn memory candidate invalidate [--workspace <path>] [--state-dir <path>] [--config <path>] <candidate-id>
@@ -552,8 +552,8 @@ Usage:
   cairn session context <run-id> [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session context-turns <run-id> [--before-seq <seq>] [--limit <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn session context-inspect <run-id> [scope flags] [--json]
-  cairn session recall <run-id> <query> [--before-seq <seq>] [--limit <n>] [scope flags] [--json]
-  cairn session recall <run-id> <query> --chain [--cursor-run <run-id> --before-seq <seq>] [--limit <n>] [scope flags] [--json]
+  cairn session recall <run-id> <query> [--source task|assistant] [--before-seq <seq>] [--limit <n>] [scope flags] [--json]
+  cairn session recall <run-id> <query> --chain [--source task|assistant] [--cursor-run <run-id> --before-seq <seq>] [--limit <n>] [scope flags] [--json]
   cairn session compact <run-id> [--preview] [scope flags] [--json]
   cairn session compact <run-id> --preview [--before-seq <seq> | --keep-last <n>] [scope flags] [--json]
   cairn session compact <run-id> --preview --range <first-close-seq:last-close-seq> [scope flags] [--json]

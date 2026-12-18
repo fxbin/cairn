@@ -1,5 +1,5 @@
 // [INPUT]: 交接文件与操作者明确确认的清单摘要、子任务、计划摘要及配置指纹。
-// [OUTPUT]: 当前下一项的单任务绑定或重新打开交接后的只读绑定位置；不创建 Run 或工作流实例。
+// [OUTPUT]: 当前下一项的单任务绑定，或重新打开原交接后可供显式首启的参数；不创建 Run 或工作流实例。
 // [POS]: 在既有工作区写锁中重验有序前缀后走已有单任务准备路径，不移动或自动运行下一项。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // GoalNextPreparation 是操作者从独立审阅中固定的选择；交接文件本身不能授予准备权限。
@@ -54,18 +55,19 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 	return service.prepareReviewedTaskWorkflowLocked(ctx, scope, hash, next.TaskID, plan, choice.ConfigFingerprint)
 }
 
-// PreparedGoalTaskLocation 仅描述同一工作区冷读时命中的待挂接绑定，不授予启动或验收权限。
+// PreparedGoalTaskLocation 返回同一工作区原绑定的首启参数。TaskRevision 总是准备后的修订，不是挂接后的修订。
 type PreparedGoalTaskLocation struct {
-	TaskID            TaskID               `json:"task_id"`
-	TaskRevision      uint64               `json:"task_revision"`
-	WorkflowID        string               `json:"workflow_id"`
-	SequenceDigest    string               `json:"sequence_digest"`
-	Plan              TaskPlanReviewAnchor `json:"plan"`
-	ConfigFingerprint string               `json:"config_fingerprint"`
-	ReviewOnly        bool                 `json:"review_only"`
+	TaskID                 TaskID               `json:"task_id"`
+	TaskRevision           uint64               `json:"task_revision"`
+	WorkflowID             string               `json:"workflow_id"`
+	SequenceDigest         string               `json:"sequence_digest"`
+	Plan                   TaskPlanReviewAnchor `json:"plan"`
+	ConfigFingerprint      string               `json:"config_fingerprint"`
+	ReviewOnly             bool                 `json:"review_only"`
+	AttachedBeforeDispatch bool                 `json:"attached_before_dispatch,omitempty"`
 }
 
-// LocatePreparedGoalNext 重核清单前缀后，只定位此位置已审阅、未挂接的单次任务绑定。
+// LocatePreparedGoalNext 重核清单前缀后，只定位待挂接或已挂接但尚未首派发的原目标绑定。
 // 不依赖原进程、上次输出或目录枚举；读取不代表可继续，实际启动仍由独立显式命令处理。
 func (service Service) LocatePreparedGoalNext(ctx context.Context, scope TaskScope, handoff []byte) (PreparedGoalTaskLocation, error) {
 	scope, hash, err := scope.resolve()
@@ -83,6 +85,18 @@ func (service Service) LocatePreparedGoalNext(ctx context.Context, scope TaskSco
 	current, err := service.GetTask(ctx, scope, next.TaskID)
 	if err != nil {
 		return PreparedGoalTaskLocation{}, err
+	}
+	if b := current.WorkflowBinding; b != nil && b.Attached {
+		plan := scan.candidates[next.AcceptedPrefix].Plan
+		// 首启命令绑定准备后的修订；挂接事件不能替操作者选择新修订。
+		options := PreparedTaskFirstStartOptions{
+			Revision: plan.TaskRevision + 1, WorkflowID: workflow.ID(b.WorkflowID), DefinitionRevision: plan.DefinitionRevision,
+			goal: &firstStartGoalBinding{handoff: handoff, sequenceDigest: next.SequenceDigest},
+		}
+		if err := service.checkAttachedGoalFirstDispatch(ctx, scope, hash, current, options); err != nil {
+			return PreparedGoalTaskLocation{}, err
+		}
+		return goalFirstStartLocation(current, scan, options.Revision), nil
 	}
 	return preparedGoalTaskLocation(scope, hash, scan, current)
 }
@@ -111,6 +125,13 @@ func preparedGoalTaskLocation(scope TaskScope, hash string, scan goalSequenceSca
 	if err := validateDeliveryPlan(current.Task, &definition); err != nil {
 		return PreparedGoalTaskLocation{}, err
 	}
-	return PreparedGoalTaskLocation{TaskID: current.ID, TaskRevision: current.Revision, WorkflowID: b.WorkflowID, SequenceDigest: next.SequenceDigest,
-		Plan: plan, ConfigFingerprint: b.ConfigFingerprint, ReviewOnly: true}, nil
+	return goalFirstStartLocation(current, scan, current.Revision), nil
+}
+
+// goalFirstStartLocation 只投影已核验的绑定，不保存授权或代替执行入口的持锁复查。
+func goalFirstStartLocation(current TaskView, scan goalSequenceScan, revision uint64) PreparedGoalTaskLocation {
+	b := current.WorkflowBinding
+	return PreparedGoalTaskLocation{TaskID: current.ID, TaskRevision: revision, WorkflowID: b.WorkflowID,
+		SequenceDigest: scan.preview.SequenceDigest, Plan: scan.candidates[scan.preview.AcceptedPrefix].Plan,
+		ConfigFingerprint: b.ConfigFingerprint, ReviewOnly: true, AttachedBeforeDispatch: b.Attached}
 }
