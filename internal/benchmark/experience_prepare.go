@@ -24,12 +24,13 @@ import (
 
 // ProjectExperiencePreparation 固定来源版本，并要求操作者显式提供本地比较输入。
 type ProjectExperiencePreparation struct {
-	TaskID           app.TaskID
-	TaskRevision     uint64
-	CriterionID      string
-	CaseManifestPath string
-	EvaluatorPath    string
-	AdvicePath       string
+	TaskID              app.TaskID
+	TaskRevision        uint64
+	CriterionID         string
+	CaseManifestPath    string
+	EvaluatorPath       string
+	AdvicePath          string
+	AdviceFromCriterion bool
 }
 
 // PreparedProjectExperience 封装比较器能读的准确计划字节，摘要包含结尾换行。
@@ -68,7 +69,7 @@ func PrepareProjectExperience(ctx context.Context, service app.Service, scope ap
 	if manifest.Version != projectExperienceVersion || len(manifest.Cases) == 0 || len(manifest.Cases) > projectExperienceMaxCases {
 		return PreparedProjectExperience{}, fmt.Errorf("experience case manifest must use version %d and contain 1–%d cases", projectExperienceVersion, projectExperienceMaxCases)
 	}
-	source, err := AcceptedProjectExperienceSource(ctx, service, scope, input.TaskID, input.TaskRevision, input.CriterionID)
+	source, definition, err := readAcceptedExperienceSource(ctx, service, scope, input.TaskID, input.TaskRevision, input.CriterionID)
 	if err != nil {
 		return PreparedProjectExperience{}, err
 	}
@@ -80,12 +81,22 @@ func PrepareProjectExperience(ctx context.Context, service app.Service, scope ap
 	if err != nil {
 		return PreparedProjectExperience{}, fmt.Errorf("experience evaluator: %w", err)
 	}
-	advice, err := digestExplicitExperienceFile(input.AdvicePath)
+	version, adviceSource := projectExperienceVersion, ""
+	var advice string
+	switch {
+	case input.AdviceFromCriterion && input.AdvicePath == "":
+		version, adviceSource = projectExperienceCriterionPlanVersion, projectExperienceCriterionAdvice
+		advice, err = acceptedCriterionAdviceDigest(source, definition)
+	case !input.AdviceFromCriterion && input.AdvicePath != "":
+		advice, err = digestExplicitExperienceFile(input.AdvicePath)
+	default:
+		return PreparedProjectExperience{}, fmt.Errorf("choose exactly one advice file or accepted criterion")
+	}
 	if err != nil {
 		return PreparedProjectExperience{}, fmt.Errorf("experience advice: %w", err)
 	}
 	raw, err := canonicaljson.Marshal(projectExperiencePlan{
-		Version: projectExperienceVersion, Source: source, EvaluatorSHA256: evaluator, AdviceSHA256: advice, Cases: cases,
+		Version: version, AdviceSource: adviceSource, Source: source, EvaluatorSHA256: evaluator, AdviceSHA256: advice, Cases: cases,
 	})
 	if err != nil {
 		return PreparedProjectExperience{}, fmt.Errorf("encode comparison plan: %w", err)

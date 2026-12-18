@@ -18,16 +18,17 @@ import (
 // benchmarkPrepareExperience 仅输出准备好的计划及摘要，保留 stdout 给计划文件。
 func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments []string) int {
 	const label = "benchmark prepare-experience"
-	flags := command.appFlags(label, "<task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <file> --advice <file> --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	flags := command.appFlags(label, "<task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <file> (--advice <file> | --advice-from-criterion) --workspace <path> --state-dir <path> [--config <path>] [--json]")
 	criterion := flags.String("criterion-id", "", "exact ID of the passed review criterion")
 	revision := flags.Uint64("task-revision", 0, "exact accepted task revision")
 	cases := flags.String("cases", "", "local case manifest with paths relative to its directory")
 	evaluator := flags.String("evaluator", "", "local evaluator bytes to hash, never executed")
 	advice := flags.String("advice", "", "local advice bytes to hash, never executed")
+	fromCriterion := flags.Bool("advice-from-criterion", false, "freeze the selected passed criterion statement's exact UTF-8 bytes as the variant input; no added newline or execution")
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if *criterion == "" || *revision == 0 || *cases == "" || *evaluator == "" || *advice == "" ||
+	if *criterion == "" || *revision == 0 || *cases == "" || *evaluator == "" || (*advice != "") == *fromCriterion ||
 		flags.workspace == "" || flags.stateDir == "" {
 		flags.Usage()
 		return ExitUsage
@@ -39,7 +40,7 @@ func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments
 	}
 	result, err := benchmark.PrepareProjectExperience(ctx, command.Service, scope, benchmark.ProjectExperiencePreparation{
 		TaskID: app.TaskID(flags.Arg(0)), TaskRevision: *revision, CriterionID: *criterion,
-		CaseManifestPath: *cases, EvaluatorPath: *evaluator, AdvicePath: *advice,
+		CaseManifestPath: *cases, EvaluatorPath: *evaluator, AdvicePath: *advice, AdviceFromCriterion: *fromCriterion,
 	})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)

@@ -1,4 +1,4 @@
-// [INPUT]: 显式冻结计划及摘要与两份本地臂声明，不接受任务或模型执行参数。
+// [INPUT]: 显式冻结计划及摘要与两份本地臂声明或一张完整回填表，不接受任务或模型执行参数。
 // [OUTPUT]: stdout 为比较器观测文件，stderr 为 stdout 原字节摘要；不是运行证据。
 // [POS]: benchmark 的离线装配入口，不读取工作区状态、不执行任务、不启用记忆。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -21,18 +21,21 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 	flags := flag.NewFlagSet(label, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> --baseline <baseline.json> --variant <variant.json> [--json]")
+		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> (--review-sheet <filled.json> | --baseline <baseline.json> --variant <variant.json>) [--json]")
 		flags.PrintDefaults()
 	}
 	plan := flags.String("plan", "", "frozen comparison plan")
 	digest := flags.String("expect-plan-sha256", "", "exact previously pinned plan byte digest")
 	baseline := flags.String("baseline", "", "caller-declared baseline decisions")
 	variant := flags.String("variant", "", "caller-declared variant decisions")
+	sheet := flags.String("review-sheet", "", "completed paired review sheet; use instead of --baseline and --variant")
 	flags.Bool("json", false, "output is always JSON")
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
-	if flags.NArg() != 0 || *plan == "" || *digest == "" || *baseline == "" || *variant == "" {
+	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
+		(*sheet == "" && (*baseline == "" || *variant == "")) ||
+		(*sheet != "" && (*baseline != "" || *variant != "")) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -41,7 +44,7 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 		return ExitFailed
 	}
 	result, err := benchmark.PrepareProjectExperienceObservations(benchmark.ProjectExperienceObservationsPreparation{
-		PlanPath: *plan, ExpectedPlanSHA256: *digest, BaselinePath: *baseline, VariantPath: *variant,
+		PlanPath: *plan, ExpectedPlanSHA256: *digest, BaselinePath: *baseline, VariantPath: *variant, ReviewSheetPath: *sheet,
 	})
 	if err == nil {
 		err = ctx.Err()

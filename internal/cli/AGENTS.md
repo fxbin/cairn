@@ -6,9 +6,9 @@
 ## 成员
 
 AGENTS.md: 模块职责地图与成员入口。
-command_benchmark_experience_observations.go: 从两份声明生成比较器可用观测 JSON，不声明是真实运行。
+command_benchmark_experience_observations.go: 从一张回填表或两份单臂声明生成比较器可用观测 JSON，不声明是真实运行。
 command_benchmark_experience_review_sheet.go: 从冻结计划生成供操作者填写的空白单臂或双臂评审表。
-command_benchmark_experience_prepare.go: 输出冻结计划 JSON，另外输出精确文件摘要，不写入工作区状态。
+command_benchmark_experience_prepare.go: 选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明，仅计分、不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
 command_memory_candidate.go: memory candidate 生命周期子命令。
@@ -24,6 +24,7 @@ command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --ex
 command_task.go: 持久任务分页、分配与自主推进。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
+command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
 command_task_goal_handoff.go: 输出或打开单文件目标交接，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。
@@ -68,7 +69,7 @@ render.go: CLI 输出渲染与退出码映射。
 review_regression_test.go: 回归模型筛选、内容模板与Preset安全写入。
 root.go: CLI 入口、分发与核心子命令。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
-session.go: 会话查询、分叉与续链命令。context 预览默认前情，snapshot 只读读取安全点。
+session.go: 会话查询、分叉与续链命令。context 预览默认前情，未显式传入 --config 时不加载当前模型配置；snapshot 只读读取安全点。
 session_context_turns.go: 只读查询会话轮次及关闭锚点。
 session_recall.go: 只读检索当前运行的任务和可见答复。
 session_context_inspect.go: 只读展示历史用量、检查点、Pin 和手动压缩回执。

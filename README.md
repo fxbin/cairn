@@ -56,7 +56,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 - `task replan-goal-sequence` 从旧交接文件重新核验已经验收的前缀，再用明确的同工作区任务修订替换未启动的后缀。命令输出新的交接文件，不覆盖旧文件，不改变验收标准或启动任务。
 - `task goal-criteria` 显示哪些验收标准仍未列进清单，以及每个标准对应的子项进度。子项验收不等同于标准或目标已验收。
 - `benchmark experience-review-sheet` 按精确计划摘要生成空白评审表。用 `--arm baseline` 与 `--arm variant` 可分别交给评审者；填完再用 `prepare-experience-observations` 整理。表不包含标准答案，也不替代实际执行。
-- `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
+- `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。也可直接填写默认双臂表的两组 `decisions`，其余字段原样保留，用 `--review-sheet <filled.json>` 代替两份文件。评审表隐藏参考答案，不隐藏组别；回填内容仍是操作者声明。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
 
 ### 双轮续跑验收（隔离工作区）
 

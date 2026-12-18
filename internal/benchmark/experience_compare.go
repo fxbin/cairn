@@ -27,15 +27,18 @@ import (
 )
 
 const (
-	projectExperienceVersion   = 1
-	projectExperienceMaxCases  = 200
-	projectExperienceMaxBytes  = 1 << 20
-	projectExperienceRecommend = "recommend_action"
-	projectExperienceHold      = "hold_action"
+	projectExperienceVersion              = 1
+	projectExperienceCriterionPlanVersion = 2
+	projectExperienceCriterionAdvice      = "accepted_criterion_statement"
+	projectExperienceMaxCases             = 200
+	projectExperienceMaxBytes             = 1 << 20
+	projectExperienceRecommend            = "recommend_action"
+	projectExperienceHold                 = "hold_action"
 )
 
 // ProjectExperienceReport 给出全部配对的计数，并明确两臂记录未经独立认证。
 type ProjectExperienceReport struct {
+	AdviceSource           string                        `json:"advice_source,omitempty"`
 	ObservationSource      string                        `json:"observation_source"`
 	PlanSHA256             string                        `json:"plan_sha256"`
 	ObservationsSHA256     string                        `json:"observations_sha256"`
@@ -90,6 +93,7 @@ type projectExperiencePlan struct {
 	Source          ProjectExperienceSource `json:"source"`
 	EvaluatorSHA256 string                  `json:"evaluator_sha256"`
 	AdviceSHA256    string                  `json:"advice_sha256"`
+	AdviceSource    string                  `json:"advice_source,omitempty"`
 	Cases           []projectExperienceCase `json:"cases"`
 }
 
@@ -134,7 +138,7 @@ func CompareProjectExperienceWithOptions(ctx context.Context, service app.Servic
 	if err != nil {
 		return ProjectExperienceReport{}, err
 	}
-	if err := requireExperienceSource(ctx, service, scope, plan.Source); err != nil {
+	if err := requireExperienceSource(ctx, service, scope, plan); err != nil {
 		return ProjectExperienceReport{}, err
 	}
 	report.ObservationsSHA256 = observationDigest
@@ -189,18 +193,24 @@ func readProjectExperienceJSON(path string, target any) (string, error) {
 
 // AcceptedProjectExperienceSource 仅从同工作区所选版本的已验收工作流导出一项通过标准的事实，不包含任务正文。
 func AcceptedProjectExperienceSource(ctx context.Context, service app.Service, scope app.TaskScope, id app.TaskID, revision uint64, criterionID string) (ProjectExperienceSource, error) {
+	source, _, err := readAcceptedExperienceSource(ctx, service, scope, id, revision, criterionID)
+	return source, err
+}
+
+// readAcceptedExperienceSource 从同一快照读取已验收事实及冻结定义，不导出任务原文。
+func readAcceptedExperienceSource(ctx context.Context, service app.Service, scope app.TaskScope, id app.TaskID, revision uint64, criterionID string) (ProjectExperienceSource, task.Definition, error) {
 	if strings.TrimSpace(string(id)) == "" || revision == 0 || strings.TrimSpace(criterionID) == "" {
-		return ProjectExperienceSource{}, errors.New("task, task revision and criterion are required")
+		return ProjectExperienceSource{}, task.Definition{}, errors.New("task, task revision and criterion are required")
 	}
 	view, err := service.GetTask(ctx, scope, id)
 	if err != nil {
-		return ProjectExperienceSource{}, fmt.Errorf("load accepted task source: %w", err)
+		return ProjectExperienceSource{}, task.Definition{}, fmt.Errorf("load accepted task source: %w", err)
 	}
 	// GetTask 已从绑定的工作流、审查终态及制品重核 Completion，不能仅凭任务状态导出。
 	completion := view.Completion
 	if view.ID != id || view.Revision != revision || view.State != task.Completed || view.Workflow == nil ||
 		view.Workflow.Verification == nil || completion == nil || completion.EvidenceRef == nil {
-		return ProjectExperienceSource{}, errors.New("comparison source does not match an accepted workflow")
+		return ProjectExperienceSource{}, task.Definition{}, errors.New("comparison source does not match an accepted workflow")
 	}
 	for _, criterion := range view.Workflow.Verification.Evaluation.Criteria {
 		if criterion.CriterionID == criterionID && criterion.Verdict == contract.VerdictPassed {
@@ -208,20 +218,44 @@ func AcceptedProjectExperienceSource(ctx context.Context, service app.Service, s
 				WorkspaceHash: view.WorkspaceHash, TaskID: view.ID, TaskRevision: view.Revision, CriterionID: criterionID,
 				ReviewRunID: string(completion.RunID), ReviewSequence: completion.Sequence, ReviewEventHash: completion.EventHash,
 				AcceptanceDigest: completion.AcceptanceDigest, EvidenceSHA256: completion.EvidenceRef.SHA256,
-			}, nil
+			}, view.Definition, nil
 		}
 	}
-	return ProjectExperienceSource{}, errors.New("comparison source criterion was not passed")
+	return ProjectExperienceSource{}, task.Definition{}, errors.New("comparison source criterion was not passed")
 }
 
-// requireExperienceSource 对照时重新读取来源，并核对全部冻结的字段；不能使用早前的导出代替重验。
-func requireExperienceSource(ctx context.Context, service app.Service, scope app.TaskScope, source ProjectExperienceSource) error {
-	current, err := AcceptedProjectExperienceSource(ctx, service, scope, source.TaskID, source.TaskRevision, source.CriterionID)
+// acceptedCriterionAdviceDigest 仅以验收合同中指定标准原文的 UTF-8 字节作为变体输入，不推断经验或因果。
+func acceptedCriterionAdviceDigest(source ProjectExperienceSource, definition task.Definition) (string, error) {
+	frozen, err := contract.NewAcceptanceContract(definition.Criteria)
+	if err != nil || frozen.Digest != source.AcceptanceDigest || definition.AcceptanceDigest != frozen.Digest {
+		return "", errors.New("accepted task definition no longer matches its acceptance digest")
+	}
+	for _, c := range frozen.Criteria {
+		if c.ID == source.CriterionID {
+			return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(c.Statement))), nil
+		}
+	}
+	return "", errors.New("accepted criterion is missing from the frozen definition")
+}
+
+// requireExperienceSource 对照时重查全部来源字段；声明使用历史标准时，还必须核对原文摘要。
+func requireExperienceSource(ctx context.Context, service app.Service, scope app.TaskScope, plan projectExperiencePlan) error {
+	source := plan.Source
+	current, definition, err := readAcceptedExperienceSource(ctx, service, scope, source.TaskID, source.TaskRevision, source.CriterionID)
 	if err != nil {
 		return err
 	}
 	if current != source {
 		return errors.New("comparison source does not match an accepted workflow")
+	}
+	if plan.AdviceSource == projectExperienceCriterionAdvice {
+		digest, err := acceptedCriterionAdviceDigest(current, definition)
+		if err != nil {
+			return err
+		}
+		if digest != plan.AdviceSHA256 {
+			return errors.New("comparison advice does not match the passed criterion statement")
+		}
 	}
 	return nil
 }
@@ -258,7 +292,7 @@ func compareExperienceObservations(plan projectExperiencePlan, observations proj
 		}
 		target[item.ID] = record.Decision
 	}
-	report := ProjectExperienceReport{ObservationSource: "caller_declared", PlanSHA256: digest, Pairs: len(plan.Cases)}
+	report := ProjectExperienceReport{AdviceSource: plan.AdviceSource, ObservationSource: "caller_declared", PlanSHA256: digest, Pairs: len(plan.Cases)}
 	if options.CaseResults {
 		report.CaseResults = make([]ProjectExperienceCaseResult, 0, len(plan.Cases))
 	}

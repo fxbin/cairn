@@ -53,6 +53,26 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 	if err := validateProjectExperienceSourceDescriptor(plan.Source); err != nil {
 		return nil, err
 	}
+	sheet := blankProjectExperienceReviewSheet(plan, digest)
+	var value any = sheet
+	switch arm {
+	case sandboxeval.ArmBaseline:
+		value = sheet.Baseline
+	case sandboxeval.ArmVariant:
+		value = sheet.Variant
+	}
+	raw, err := canonicaljson.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("encode experience review sheet: %w", err)
+	}
+	if len(raw)+1 > projectExperienceMaxBytes {
+		return nil, errors.New("experience review sheet exceeds 1 MiB")
+	}
+	return json.RawMessage(raw), nil
+}
+
+// blankProjectExperienceReviewSheet 共用空表合同，用于导出及核对回填表的索引。
+func blankProjectExperienceReviewSheet(plan projectExperiencePlan, digest string) projectExperienceReviewSheet {
 	cases := make([]projectExperienceReviewCase, 0, len(plan.Cases))
 	decisions := make(map[string]string, len(plan.Cases))
 	for _, item := range plan.Cases {
@@ -65,29 +85,17 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 	}
 	variant := baseline
 	variant.Arm = sandboxeval.ArmVariant
-	var value any = projectExperienceReviewSheet{
+	return projectExperienceReviewSheet{
 		Kind: "blank_operator_review_sheet", Version: projectExperienceVersion, PlanSHA256: digest,
 		DecisionChoices: []string{projectExperienceHold, projectExperienceRecommend}, Cases: cases, Baseline: baseline, Variant: variant,
 	}
-	switch arm {
-	case sandboxeval.ArmBaseline:
-		value = baseline
-	case sandboxeval.ArmVariant:
-		value = variant
-	}
-	raw, err := canonicaljson.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("encode experience review sheet: %w", err)
-	}
-	if len(raw)+1 > projectExperienceMaxBytes {
-		return nil, errors.New("experience review sheet exceeds 1 MiB")
-	}
-	return json.RawMessage(raw), nil
 }
 
 // validateProjectExperienceCasePlan 共用计划本体校验；不需要或制造观测。
 func validateProjectExperienceCasePlan(plan projectExperiencePlan) (map[string]projectExperienceCase, error) {
-	if plan.Version != projectExperienceVersion || !validExperienceDigest(plan.AdviceSHA256) ||
+	legacy := plan.Version == projectExperienceVersion && plan.AdviceSource == ""
+	criterion := plan.Version == projectExperienceCriterionPlanVersion && plan.AdviceSource == projectExperienceCriterionAdvice
+	if (!legacy && !criterion) || !validExperienceDigest(plan.AdviceSHA256) ||
 		!validExperienceDigest(plan.EvaluatorSHA256) || len(plan.Cases) == 0 || len(plan.Cases) > projectExperienceMaxCases {
 		return nil, errors.New("incomplete or incompatible project experience comparison")
 	}
