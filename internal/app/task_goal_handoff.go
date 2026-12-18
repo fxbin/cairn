@@ -61,6 +61,15 @@ func (service Service) ResumeGoalHandoff(ctx context.Context, scope TaskScope, r
 	return scan.preview, err
 }
 
+// ReadGoalHandoffProgress 从单个交接文件重核并展示完整进度；不授予执行或验收权限。
+func (service Service) ReadGoalHandoffProgress(ctx context.Context, scope TaskScope, raw []byte) (GoalProgressView, error) {
+	scan, err := service.scanGoalHandoff(ctx, scope, raw)
+	if err != nil {
+		return GoalProgressView{}, err
+	}
+	return projectGoalProgress(scan), nil
+}
+
 // scanGoalHandoff 严格解码后重新读取同一工作区的进度，同时保留已验证的候选行。
 func (service Service) scanGoalHandoff(ctx context.Context, scope TaskScope, raw []byte) (goalSequenceScan, error) {
 	invalid := fmt.Errorf("%w: expected a complete versioned goal handoff", ErrTaskConflict)

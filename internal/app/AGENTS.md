@@ -152,7 +152,7 @@ task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来�
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
 task_goal_prepare.go: 冷定位复用目标首启核验并返回原准备修订，区分待挂接和原清单已挂接但未首派发；显式准备在工作区锁内重验下一项，只读定位不派发。
 task_goal_complete.go: 持锁核对固定清单、前缀与当前项，复用单任务工作流验收，不启动下一项。
-task_goal_handoff.go: 打包有界清单和本次重验进度；打开时重新核验，不移交授权。
+task_goal_handoff.go: 支持直接从交接文件重核并投影视图； 打包有界清单和本次重验进度；打开时重新核验，不移交授权。
 task_goal_replan.go: 从重验通过的目标交接文件保留已验收前缀，重排未启动后缀；不改状态。
 task_goal_criteria.go: 复用顺序扫描按目标标准汇总子项和清单空白，不宣称目标已获验收。
 task_goal_sequence_build.go: 从明确的目标和子计划修订生成有序清单，不静默采用更新版本。

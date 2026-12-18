@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果及可选待挂接绑定位置。
+// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果、逐项进度或待挂接绑定位置。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -18,7 +18,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	label := "task " + subcommand
 	const scopeFlags = " --workspace <path> --state-dir <path>"
 	export := subcommand == "export-goal-handoff"
-	signature := "<handoff.json> [--locate-prepared]" + scopeFlags
+	signature := "<handoff.json> [--locate-prepared | --progress]" + scopeFlags
 	positions := 1
 	if export {
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
@@ -26,16 +26,17 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
-	var locatePrepared bool
+	var locatePrepared, progress bool
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
 	} else {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
+		flags.BoolVar(&progress, "progress", false, "show the verified per-task progress and the first blocker from this handoff")
 	}
 	if !flags.parse(arguments, positions) {
 		return ExitUsage
 	}
-	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) {
+	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || (locatePrepared && progress) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -60,6 +61,14 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			return exitFor(err)
 		}
 		return command.writeJSONOutput(label, handoff)
+	}
+	if progress {
+		result, err := command.Service.ReadGoalHandoffProgress(ctx, scope, raw)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		return command.renderGoalProgress(label, result, flags.jsonOutput)
 	}
 	if locatePrepared {
 		loc, err := command.Service.LocatePreparedGoalNext(ctx, scope, raw)
