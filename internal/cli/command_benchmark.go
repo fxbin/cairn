@@ -69,8 +69,11 @@ func (command Command) benchmarkExperienceSource(ctx context.Context, arguments 
 
 // benchmarkCompareExperience 复核明确提供的本地两臂决策，不启动评测或写入记忆。
 func (command Command) benchmarkCompareExperience(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
+	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json> | --filled-masked-sheet <json> --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
 	input := bindExperienceDecisionFlags(flags.FlagSet)
+	flags.StringVar(&input.MaskedSheetPath, "filled-masked-sheet", "", "completed masked review ticket sheet")
+	flags.StringVar(&input.MaskKeyPath, "mask-key", "", "private operator mapping; never share with reviewers")
+	flags.StringVar(&input.ExpectedMaskKeySHA256, "expect-mask-key-sha256", "", "exact previously pinned operator mapping byte digest")
 	observations := flags.String("observations", "", "path to caller-declared comparison observations")
 	caseResults := flags.Bool("case-results", false, "include case IDs and classified decisions in frozen order")
 	if !flags.parse(arguments, 0) {
