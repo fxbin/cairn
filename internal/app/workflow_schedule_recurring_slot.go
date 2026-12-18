@@ -1,6 +1,6 @@
 // [INPUT]: 当前有效的独立周期确认、显式槽位与仍未运行的原配方。
 // [OUTPUT]: 唯一持久领取、不继承 Issue 来源的独立 Task 和计划；限额任务首写即绑定，不暴露未授权中间态。
-// [POS]: 同工作区锁内复核顺序策略并先领取，再写 Task；中断后仅冷读，不重领。
+// [POS]: 同工作区锁内复核顺序策略并先领取，再写 Task；中断后仅冷读，不重领，冷读与顺序门共用单槽验收依据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -225,6 +225,14 @@ func (service Service) readRecurringSlotEvidence(ctx context.Context, scope Task
 	return result, TaskView{}, nil
 }
 
+// recurringSlotAccepted 只核对本槽领取关联、任务验收与工作流终态，不代表允许启动下一槽。
+// GetTask 已按实际 Run、通过报告和验收制品重验 Completion，不能用裸 Workflow 终态代替。
+func recurringSlotAccepted(result RecurringSlotPreparation, owner TaskView) bool {
+	return result.State == "workflow_linked" && owner.State == task.Completed && owner.Completion != nil &&
+		owner.Workflow != nil && owner.Workflow.Finished && owner.Workflow.FinishState == workflow.RunStateCompleted &&
+		!owner.Workflow.Paused && owner.Workflow.PendingReconcile == nil && len(owner.Workflow.RequiresReconcile) == 0
+}
+
 // requireRecurringPredecessors 在现有工作区锁内检查已选时隙的全部前序（最多七个）。
 // 缺失、过期未领取、领取未成形、尚未完成以及无完整验收锚点均不能推进。
 func (service Service) requireRecurringPredecessors(ctx context.Context, scope TaskScope, consent RecurringScheduleView, index int, currentTask TaskID) error {
@@ -253,10 +261,7 @@ func (service Service) requireRecurringPredecessors(ctx context.Context, scope T
 		if err != nil {
 			return err
 		}
-		// GetTask 已按实际 Run、通过报告和验收制品重验 Completion，不能用裸 Workflow 终态代替。
-		if result.State != "workflow_linked" || owner.State != task.Completed || owner.Completion == nil ||
-			owner.Workflow == nil || !owner.Workflow.Finished || owner.Workflow.FinishState != workflow.RunStateCompleted ||
-			owner.Workflow.Paused || owner.Workflow.PendingReconcile != nil || len(owner.Workflow.RequiresReconcile) != 0 {
+		if !recurringSlotAccepted(result, owner) {
 			return fmt.Errorf("%w: sequential slot %d requires completed workflow and accepted task for slot %d", workflow.ErrConflict, index, prior.Index)
 		}
 		if _, duplicate := seen[owner.ID]; duplicate {

@@ -6,7 +6,7 @@
 ## 成员
 
 AGENTS.md: 模块职责地图与成员入口。
-command_benchmark.go: benchmark 与评测集冻结子命令。
+command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明，仅计分、不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
 command_memory_candidate.go: memory candidate 生命周期子命令。
 command_memory_promotion.go: 晋升、沙箱激活与遥测。
@@ -21,6 +21,7 @@ command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --ex
 command_task.go: 持久任务分页、分配与自主推进。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
+command_task_next_preview.go: 从显式工作区、状态目录及给定清单预览下一项；可传入上次输出接续检查，不执行或宣称目标完成。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、独立候选冷核验、证据绑定的人审及终态收尾；不接收外部工作区。
 command_workflow_isolated_rehearsal_series.go: 有限前台合成时隙，逐个确认，输出独立排练身份。 支持按批次标识只读查询。
