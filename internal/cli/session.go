@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用层会话读取与运行入口。
-// [OUTPUT]: 提供会话查询、前情预览、快照、分叉和续链命令。
+// [OUTPUT]: 提供会话查询、前情预览、快照、分叉和续链命令；前情预览默认不加载当前模型配置。
 // [POS]: CLI 只解析参数和展示应用层返回的锚点。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -228,7 +228,7 @@ func (command Command) sessionContext(ctx context.Context, arguments []string) i
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
 	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
+	configPath := flags.String("config", "", "optional explicit configuration path (default: read journal without loading config)")
 	jsonOutput := flags.Bool("json", false, "write JSON to stdout")
 	if err := flags.Parse(normalizeFlagsThenPositionals(arguments, map[string]struct{}{
 		"--workspace": {}, "--state-dir": {}, "--config": {},
@@ -239,10 +239,14 @@ func (command Command) sessionContext(ctx context.Context, arguments []string) i
 		fmt.Fprintln(command.Stderr, "session context requires a run ID")
 		return ExitUsage
 	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
+	var configuration config.Config
+	if *configPath != "" {
+		explicit, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
+		if err != nil {
+			fmt.Fprintln(command.Stderr, "configuration error:", err)
+			return ExitUsage
+		}
+		configuration = explicit
 	}
 	preview, err := command.Service.PreviewSessionContext(ctx, *workspace, *stateDir, configuration, domain.RunID(flags.Arg(0)))
 	if err != nil {
