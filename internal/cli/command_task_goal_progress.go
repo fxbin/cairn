@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地目标、已审计划清单和可选上次预览。
-// [OUTPUT]: 有序逐项进度、未核验项和可供续读的检查点。
+// [OUTPUT]: 有序逐项进度、阻塞原因、未核验项和可供续读的检查点。
 // [POS]: 复用下一项预览的只读核验，不调度、不启动、不批准。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -68,6 +68,12 @@ func (command Command) taskGoalProgress(ctx context.Context, arguments []string)
 	fmt.Fprintf(command.Stdout, "Sequence: %s; accepted prefix: %d/%d\n", preview.SequenceDigest, preview.AcceptedPrefix, preview.Total)
 	for _, item := range result.Items {
 		fmt.Fprintf(command.Stdout, "%d. [%s] %s (goal criterion: %s)\n", item.Position, item.Status, item.TaskID, item.CriterionID)
+		if item.Blocker != nil {
+			fmt.Fprintf(command.Stdout, "   Blocker: %s (task state: %s)\n", item.Blocker.Reason, item.Blocker.TaskState)
+			if item.Blocker.WorkflowID != "" {
+				fmt.Fprintf(command.Stdout, "   Workflow to inspect: %s\n", item.Blocker.WorkflowID)
+			}
+		}
 	}
 	return ExitOK
 }

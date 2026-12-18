@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与可选逐项进度。
+// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因的可选逐项进度。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -48,10 +48,18 @@ type GoalNextTaskPreview struct {
 
 // GoalProgressItem 表示有序清单中的一项；未读取的后续任务不推断实际状态。
 type GoalProgressItem struct {
-	Position    int    `json:"position"`
-	TaskID      TaskID `json:"task_id"`
-	CriterionID string `json:"criterion_id"`
-	Status      string `json:"status"`
+	Position    int                  `json:"position"`
+	TaskID      TaskID               `json:"task_id"`
+	CriterionID string               `json:"criterion_id"`
+	Status      string               `json:"status"`
+	Blocker     *GoalProgressBlocker `json:"blocker,omitempty"`
+}
+
+// GoalProgressBlocker 仅展示首次阻塞项的已观察状态，不是授权、恢复或验收决定。
+type GoalProgressBlocker struct {
+	Reason     string     `json:"reason"`
+	TaskState  task.State `json:"task_state"`
+	WorkflowID string     `json:"workflow_id,omitempty"`
 }
 
 // GoalProgressView 返回精确的预览检查点和各项状态；不宣告目标已验收。
@@ -75,14 +83,15 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 	}
 	result := GoalProgressView{Preview: scan.preview, Items: make([]GoalProgressItem, 0, len(scan.candidates))}
 	for index, candidate := range scan.candidates {
-		status := "not_evaluated"
+		item := GoalProgressItem{Position: index + 1, TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, Status: "not_evaluated"}
 		switch {
 		case index < scan.preview.AcceptedPrefix:
-			status = "accepted"
+			item.Status = "accepted"
 		case index == scan.preview.AcceptedPrefix:
-			status = scan.preview.Status
+			item.Status = scan.preview.Status
+			item.Blocker = scan.blocker
 		}
-		result.Items = append(result.Items, GoalProgressItem{Position: index + 1, TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, Status: status})
+		result.Items = append(result.Items, item)
 	}
 	return result, nil
 }
@@ -90,6 +99,7 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 type goalSequenceScan struct {
 	preview    GoalNextTaskPreview
 	candidates []goalNextCandidate
+	blocker    *GoalProgressBlocker
 }
 
 // PreviewGoalNextTask 按操作者提供的顺序读取同一工作区；不会跳过尚待对账、暂停或未按锚点验收的任务。
@@ -162,6 +172,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		}
 	}
 	result := GoalNextTaskPreview{SequenceVersion: goalSequenceVersion, SequenceDigest: digest, Total: len(candidates), GoalTaskID: goalID, GoalRevision: revision, Status: goalNextListAccepted, ReviewOnly: true}
+	var blocker *GoalProgressBlocker
 	for _, candidate := range candidates {
 		current, err := service.GetTask(ctx, scope, candidate.TaskID)
 		if err != nil {
@@ -182,6 +193,8 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 				return goalSequenceScan{}, err
 			}
 			result.Status = goalNextReview
+		} else {
+			blocker = describeGoalProgressBlocker(current)
 		}
 		break
 	}
@@ -195,7 +208,34 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	if prior != nil && result.AcceptedPrefix < prior.AcceptedPrefix {
 		return goalSequenceScan{}, fmt.Errorf("%w: previously accepted prefix no longer revalidates", ErrTaskConflict)
 	}
-	return goalSequenceScan{preview: result, candidates: candidates}, nil
+	return goalSequenceScan{preview: result, candidates: candidates, blocker: blocker}, nil
+}
+
+// describeGoalProgressBlocker 用当前核验读取的任务区分本地阻塞；不重读、改写或建议启动。
+func describeGoalProgressBlocker(current TaskView) *GoalProgressBlocker {
+	result := &GoalProgressBlocker{TaskState: current.State}
+	if current.WorkflowBinding != nil {
+		result.WorkflowID = current.WorkflowBinding.WorkflowID
+	} else if current.Workflow != nil {
+		result.WorkflowID = current.Workflow.WorkflowID
+	}
+	switch {
+	case current.Definition.IssueSource != nil:
+		result.Reason = "external_issue_task"
+	case current.State == task.Completed:
+		result.Reason = "completion_not_verified_for_reviewed_plan"
+	case current.State != task.Active:
+		result.Reason = "task_not_active"
+	case current.WorkflowBinding != nil && !current.WorkflowBinding.Attached:
+		result.Reason = "workflow_not_attached"
+	case current.WorkflowBinding != nil || current.Workflow != nil:
+		result.Reason = "workflow_requires_follow_up"
+	case len(current.Assignments) != 0:
+		result.Reason = "existing_run_assignment"
+	default:
+		result.Reason = "unknown"
+	}
+	return result
 }
 
 // decodeGoalPreviewCheckpoint 只接受当前预览的完整字段及合法位置；不信任调用者提供的验收事实。

@@ -29,7 +29,7 @@ command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置�
 command_task_goal_handoff.go: 输出或打开单文件目标交接；可用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。
-command_task_goal_progress.go: 复用续跑预览输出逐项进度，未读取的后续任务明确标注。
+command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因，未读取的后续任务明确标注。
 command_task_next_preview.go: 从显式工作区、状态目录及给定清单预览下一项；可传入上次输出接续检查，不执行或宣称目标完成。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、独立候选冷核验、证据绑定的人审及终态收尾；不接收外部工作区。
