@@ -49,11 +49,8 @@ func PrepareProjectExperienceObservations(input ProjectExperienceObservationsPre
 	if plan.Version != projectExperienceVersion || len(plan.Cases) == 0 || len(plan.Cases) > projectExperienceMaxCases {
 		return PreparedProjectExperienceObservations{}, errors.New("incomplete or incompatible project experience comparison")
 	}
-	source := plan.Source
-	if source.WorkspaceHash == "" || source.TaskID == "" || source.TaskRevision == 0 || source.CriterionID == "" ||
-		source.ReviewRunID == "" || source.ReviewSequence == 0 || source.ReviewEventHash == "" ||
-		source.AcceptanceDigest == "" || source.EvidenceSHA256 == "" {
-		return PreparedProjectExperienceObservations{}, errors.New("comparison plan lacks a complete task source descriptor")
+	if err := validateProjectExperienceSourceDescriptor(plan.Source); err != nil {
+		return PreparedProjectExperienceObservations{}, err
 	}
 	baseline, err := readExperienceDecisions(input.BaselinePath, digest, sandboxeval.ArmBaseline, plan.Cases)
 	if err != nil {

@@ -511,6 +511,7 @@ Usage:
   cairn benchmark run --local-config <yaml> [--task <id> ...] [directory overrides] [--prepare-only] [--json]
   cairn benchmark experience-source <task-id> --criterion-id <id> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn benchmark prepare-experience <task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <local-file> --advice <local-file> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn benchmark experience-review-sheet --plan <plan.json> --expect-plan-sha256 <sha256:...> [--arm baseline|variant] [--json]
   cairn benchmark prepare-experience-observations --plan <plan.json> --expect-plan-sha256 <sha256:...> --baseline <baseline.json> --variant <variant.json> [--json]
   cairn benchmark compare-experience --plan <json> --expect-plan-sha256 <sha256:hex> --observations <json> --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]
   cairn benchmark freeze-eval-set --local-config <yaml> --policy-profile-id <id> --suite-max-wall <duration> --comparator-version <label> --out-dir <dir> --max-prompt-tokens <n> --max-summary-bytes <n> --inventory-percent <n> --reserve-percent <n> [--task <id> ...] [--attempts-per-task <n>] [--cairn-root <path>] [--json]
@@ -587,6 +588,7 @@ Usage:
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
   cairn task resume-goal-handoff <handoff.json> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task replan-goal-sequence <handoff.json> --item <criterion:task:task-revision:definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task goal-progress <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--resume-from <previous.json>] [--json]
   cairn task next-preview <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--resume-from <previous.json>] [--json]
@@ -712,6 +714,7 @@ Usage:
     Host manifest: {"entries":[{"schedule_id":"id","start_digest":"sha256:...","tail_digest":"sha256:..."}]}
   cairn workflow recurring-preview <series-id> <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--max-model-requests-per-slot <n>] [scope flags] [--json]
   cairn workflow recurring-confirm <series-id> <recipe-task> [same preview flags] --confirm-digest <sha256:...> [scope flags] [--json]
+  cairn workflow recurring-cycle-export <series-id> --slot <n> [--slot <n> ...] --workspace <path> --state-dir <path> [--config <path>] [--expect-digest <sha256:...>]
   cairn workflow recurring-next <series-id> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn workflow recurring-status <series-id> [--results] [scope flags] [--json]
   cairn workflow recurring-revoke <series-id> --confirm-digest <sha256:...> [scope flags] [--json]

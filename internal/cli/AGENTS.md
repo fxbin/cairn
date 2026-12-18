@@ -7,6 +7,7 @@
 
 AGENTS.md: 模块职责地图与成员入口。
 command_benchmark_experience_observations.go: 从两份声明生成比较器可用观测 JSON，不声明是真实运行。
+command_benchmark_experience_review_sheet.go: 从冻结计划生成供操作者填写的空白单臂或双臂评审表。
 command_benchmark_experience_prepare.go: 输出冻结计划 JSON，另外输出精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明，仅计分、不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
