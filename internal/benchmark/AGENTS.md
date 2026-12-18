@@ -7,6 +7,7 @@
 ## 成员
 
 AGENTS.md: 职责地图与完整成员入口。
+experience_review_materials.go: 依据固定的操作者映射，把明确声明为已去标识虚构文本的两臂材料投影至随机编号，不读取正文中引用的路径。
 experience_masked_review.go: 随机匿名编号、仅操作者保管的分配表与声明还原；不证明真实盲评或因果。
 experience_observations.go: 将绑定同一计划摘要的人工决策（两份单臂声明或一张回填表）整理为配对观测，不执行模型。
 experience_review_sheet.go: 校验精确计划摘要，生成不含答案和来源内容的空白评审表。

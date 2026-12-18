@@ -1,6 +1,6 @@
 // [INPUT]: 已冻结计划、显式保存在复核者之外的分配表，以及人工填写的匿名条目。
 // [OUTPUT]: 只有随机编号的复核表，或供操作者使用的已还原双臂表。均不证明执行。
-// [POS]: 带外隐藏分组和参考答案；不验证外部材料去标识化，不调用模型或写任务状态。
+// [POS]: 带外隐藏分组和参考答案；复用冻结映射进行本地材料投影，不验证外部材料去标识化，不调用模型或写任务状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -88,13 +88,9 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 	if err != nil {
 		return nil, err
 	}
-	var key privateReviewKey
-	keyDigest, err := readProjectExperienceJSON(keyPath, &key)
+	key, err := loadReviewAssignments(plan, digest, keyPath, expectedKeyDigest)
 	if err != nil {
-		return nil, fmt.Errorf("operator key: %w", err)
-	}
-	if keyDigest != expectedKeyDigest || key.Kind != privateReviewKeyKind || key.Version != 1 || key.PlanSHA256 != digest || len(key.Assignments) != len(plan.Cases)*2 {
-		return nil, errors.New("operator key does not match the pinned key, plan or assignment count")
+		return nil, err
 	}
 	var filled maskedReview
 	if filledPath != "" {
@@ -113,29 +109,15 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 	if filled.Kind != maskedReviewKind || filled.Version != 1 || !slices.Equal(filled.DecisionChoices, sheet.DecisionChoices) || len(filled.Decisions) != len(key.Assignments) {
 		return nil, errors.New("reviewer sheet header or ticket count mismatch")
 	}
-	seen := make(map[reviewAssignment]bool, len(key.Assignments))
 	for ticket, a := range key.Assignments {
-		token, err := hex.DecodeString(ticket)
-		if err != nil || len(token) != 16 || hex.EncodeToString(token) != ticket {
-			return nil, errors.New("invalid review ticket")
-		}
 		decision := filled.Decisions[ticket]
 		if filledPath != "" && !validExperienceDecision(decision) {
 			return nil, errors.New("missing or invalid caller-declared decision for a review ticket")
 		}
-		var target map[string]string
-		switch a.Arm {
-		case sandboxeval.ArmBaseline:
-			target = sheet.Baseline.Decisions
-		case sandboxeval.ArmVariant:
+		target := sheet.Baseline.Decisions
+		if a.Arm == sandboxeval.ArmVariant {
 			target = sheet.Variant.Decisions
-		default:
-			return nil, errors.New("operator key contains an invalid arm")
 		}
-		if _, ok := target[a.CaseID]; !ok || seen[a] {
-			return nil, errors.New("operator key repeats or adds a case/arm assignment")
-		}
-		seen[a] = true
 		target[a.CaseID] = decision
 	}
 	if filledPath == "" {
@@ -146,4 +128,32 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 		return nil, errors.New("restored review sheet exceeds 1 MiB")
 	}
 	return raw, err
+}
+
+// loadReviewAssignments 一次读取操作者密钥并检查每个冻结案例恰有两张不同的合法票。
+func loadReviewAssignments(plan projectExperiencePlan, digest, keyPath, expectedKeyDigest string) (privateReviewKey, error) {
+	var key privateReviewKey
+	keyDigest, err := readProjectExperienceJSON(keyPath, &key)
+	if err != nil {
+		return privateReviewKey{}, fmt.Errorf("operator key: %w", err)
+	}
+	if keyDigest != expectedKeyDigest || key.Kind != privateReviewKeyKind || key.Version != 1 || key.PlanSHA256 != digest || len(key.Assignments) != len(plan.Cases)*2 {
+		return privateReviewKey{}, errors.New("operator key does not match the pinned key, plan or assignment count")
+	}
+	remaining := make(map[reviewAssignment]bool, len(key.Assignments))
+	for _, c := range plan.Cases {
+		remaining[reviewAssignment{c.ID, sandboxeval.ArmBaseline}] = true
+		remaining[reviewAssignment{c.ID, sandboxeval.ArmVariant}] = true
+	}
+	for ticket, a := range key.Assignments {
+		token, err := hex.DecodeString(ticket)
+		if err != nil || len(token) != 16 || hex.EncodeToString(token) != ticket {
+			return privateReviewKey{}, errors.New("invalid review ticket")
+		}
+		if !remaining[a] {
+			return privateReviewKey{}, errors.New("operator key repeats or adds a case/arm assignment")
+		}
+		delete(remaining, a)
+	}
+	return key, nil
 }

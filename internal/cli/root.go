@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、下一项任务预览及准备、投影状态与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收、下一项任务预览及准备、投影状态与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -661,7 +661,7 @@ Usage:
   cairn task automate <task-id> --revision <n> [--rework-attempts <n>] [scope flags] [--json]
   cairn task continue <task-id> [scope flags] [--json]
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
-  cairn task complete <task-id> --revision <n> --run <run-id> [scope flags] [--json]
+  cairn task complete <task-id> --revision <n> --run <run-id> [--goal-handoff <file> --sequence-digest <digest> --workspace <path> --state-dir <path>] [scope flags] [--json]
   cairn workflow isolated-rehearse --retain --candidate [--json]
   cairn workflow isolated-candidate-status <launch-id>
   cairn workflow builder-preview <proposal.json> --intent <text> [scope flags] [--json]

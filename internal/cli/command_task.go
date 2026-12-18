@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
-// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览或准备确切的下一项。
+// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览、准备或验收确切的当前项。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -10,6 +10,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"strconv"
 	"strings"
@@ -386,24 +387,33 @@ func (command Command) taskChange(ctx context.Context, action string, arguments 
 	case "progress":
 		signature += " [--summary <text>] [--remaining <item> ...]"
 	case "complete":
-		signature += " --run <run-id>"
+		signature += " --run <run-id> [--goal-handoff <file> --sequence-digest <digest>]"
 	}
 	flags := command.appFlags(label, signature)
 	revision := flags.Uint64("revision", 0, "expected task revision")
 	var progress app.TaskProgress
 	var remaining stringListFlag
-	var run string
+	var run, handoffPath, sequenceDigest string
 	if action == "progress" {
 		flags.StringVar(&progress.Summary, "summary", "", "user-confirmed progress summary")
 		flags.Var(&remaining, "remaining", "remaining item (repeatable, replaces the previous list)")
 	}
 	if action == "complete" {
 		flags.StringVar(&run, "run", "", "latest run with trusted verification")
+		flags.StringVar(&handoffPath, "goal-handoff", "", "restrict completion to the current task in this goal handoff")
+		flags.StringVar(&sequenceDigest, "sequence-digest", "", "exact independently reviewed goal sequence")
 	}
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if *revision == 0 || (action == "complete" && strings.TrimSpace(run) == "") {
+	var goalScoped bool
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "goal-handoff" || f.Name == "sequence-digest" {
+			goalScoped = true
+		}
+	})
+	if *revision == 0 || (action == "complete" && strings.TrimSpace(run) == "") ||
+		(goalScoped && (handoffPath == "" || sequenceDigest == "" || flags.workspace == "" || flags.stateDir == "")) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -425,7 +435,16 @@ func (command Command) taskChange(ctx context.Context, action string, arguments 
 	case "cancel":
 		current, err = command.Service.CancelTask(ctx, scope, id, *revision)
 	case "complete":
-		current, err = command.Service.CompleteTask(ctx, scope, id, *revision, domain.RunID(run))
+		if goalScoped {
+			raw, readErr := readBoundedCandidate(handoffPath, app.GoalHandoffMaxBytes)
+			if readErr != nil {
+				fmt.Fprintln(command.Stderr, label+" failed:", readErr)
+				return ExitUsage
+			}
+			current, err = command.Service.CompleteGoalTask(ctx, scope, id, *revision, domain.RunID(run), raw, sequenceDigest)
+		} else {
+			current, err = command.Service.CompleteTask(ctx, scope, id, *revision, domain.RunID(run))
+		}
 	}
 	return command.reportTask(label, flags.jsonOutput, &current, nil, err)
 }
