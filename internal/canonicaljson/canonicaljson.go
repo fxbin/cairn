@@ -1,7 +1,7 @@
 // Package canonicaljson 提供指纹专用的严格规范化 JSON 序列化：对象键递归按
 // UTF-8 字节序排序，数组保持原顺序，拒绝重复键与浮点数，使相同语义的输入
 // 恒定映射到相同字节串。它是 EvalSet、凭据策略等冻结指纹的唯一序列化来源；
-// 运行观测类的宽松稳定编码仍属于 benchmark 包，两者合同不同不得混用。
+// 工具参数另有对象成员排序入口，保留 JSON 数字字面量，不可替代严格冻结指纹。
 //
 // Author: fxbin
 package canonicaljson
@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // fingerprintPrefix 分隔域前缀与规范化内容，避免跨域拼接歧义。
@@ -39,7 +40,7 @@ func Marshal(value any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("canonicaljson: encode value: %w", err)
 	}
-	tree, err := parseCanonical(bytes.NewReader(raw))
+	tree, err := parseCanonical(bytes.NewReader(raw), true)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +49,26 @@ func Marshal(value any) ([]byte, error) {
 		return nil, err
 	}
 	return buffer.Bytes(), nil
+}
+
+// NormalizeObjectMembers 对单个 JSON 对象递归排序键、拒绝重复键，并保留数组顺序和数字原文。
+// 与 Marshal 不同，此处保留小数、指数与负零，不应作为严格冻结指纹的规范。
+func NormalizeObjectMembers(raw []byte) (json.RawMessage, error) {
+	if !utf8.Valid(raw) {
+		return nil, errors.New("canonicaljson: invalid UTF-8 input")
+	}
+	tree, err := parseCanonical(bytes.NewReader(raw), false)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := tree.(map[string]canonicalValue); !ok {
+		return nil, errors.New("canonicaljson: expected one object")
+	}
+	var buffer bytes.Buffer
+	if err := writeValue(&buffer, tree); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(buffer.Bytes()), nil
 }
 
 // Fingerprint 以"版本化域前缀 || NUL || 规范化 JSON"计算 sha256，返回带算法
@@ -67,11 +88,11 @@ func Fingerprint(prefix string, value any) (string, error) {
 type canonicalValue any
 
 // parseCanonical 从 JSON 流读入单个完整值并构建中间树；流中残留多余内容视
-// 为输入合同破坏。重复键、非规范数字与小数/指数字面量全部失败关闭。
-func parseCanonical(source io.Reader) (canonicalValue, error) {
+// 为输入合同破坏。重复键一律拒绝；严格冻结指纹另外拒绝非规范整数、小数和指数。
+func parseCanonical(source io.Reader, integersOnly bool) (canonicalValue, error) {
 	decoder := json.NewDecoder(source)
 	decoder.UseNumber()
-	value, err := decodeValue(decoder)
+	value, err := decodeValue(decoder, integersOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -82,17 +103,17 @@ func parseCanonical(source io.Reader) (canonicalValue, error) {
 }
 
 // decodeValue 递归读取一个完整 JSON 值后委托给按首 token 的解析。
-func decodeValue(decoder *json.Decoder) (canonicalValue, error) {
+func decodeValue(decoder *json.Decoder, integersOnly bool) (canonicalValue, error) {
 	token, err := decoder.Token()
 	if err != nil {
 		return nil, fmt.Errorf("canonicaljson: decode token: %w", err)
 	}
-	return decodeValueAfterToken(decoder, token)
+	return decodeValueAfterToken(decoder, token, integersOnly)
 }
 
 // decodeValueAfterToken 从已消费的首 token 开始完成一个值的解析；容器场景
 // 中首 token 是开界定符，标量场景中它就是值本身。
-func decodeValueAfterToken(decoder *json.Decoder, first json.Token) (canonicalValue, error) {
+func decodeValueAfterToken(decoder *json.Decoder, first json.Token, integersOnly bool) (canonicalValue, error) {
 	switch typed := first.(type) {
 	case json.Delim:
 		switch typed {
@@ -113,7 +134,7 @@ func decodeValueAfterToken(decoder *json.Decoder, first json.Token) (canonicalVa
 				if _, duplicated := object[key]; duplicated {
 					return nil, fmt.Errorf("canonicaljson: duplicate object key %q", key)
 				}
-				item, err := decodeValue(decoder)
+				item, err := decodeValue(decoder, integersOnly)
 				if err != nil {
 					return nil, err
 				}
@@ -129,7 +150,7 @@ func decodeValueAfterToken(decoder *json.Decoder, first json.Token) (canonicalVa
 				if delimiter, ok := next.(json.Delim); ok && delimiter == ']' {
 					return array, nil
 				}
-				element, err := decodeValueAfterToken(decoder, next)
+				element, err := decodeValueAfterToken(decoder, next, integersOnly)
 				if err != nil {
 					return nil, err
 				}
@@ -139,8 +160,10 @@ func decodeValueAfterToken(decoder *json.Decoder, first json.Token) (canonicalVa
 			return nil, errors.New("canonicaljson: unexpected JSON delimiter")
 		}
 	case json.Number:
-		if err := validateIntegerLiteral(string(typed)); err != nil {
-			return nil, err
+		if integersOnly {
+			if err := validateIntegerLiteral(string(typed)); err != nil {
+				return nil, err
+			}
 		}
 		return typed, nil
 	case string, bool, nil:
