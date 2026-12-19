@@ -517,7 +517,7 @@ Usage:
   cairn runtime-host service stop <control-id> --workspace <path> --state-dir <path> [--expect-slot <n>]
   cairn runtime-host recovery status <run-id> --operation <id> (--started-hash <sha256> | --locate-start) --workspace <path> --state-dir <path> [--json]
   cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration> [--json]
-  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>] [--json]
+  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n> | --readback-slot <n> [--config <original-path>]] [--json]
   cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]
   cairn runtime-host run <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn inspect --host-observation [--operation-id <id> --started-event-hash <hash>] [scope flags] [--json] <run-id>

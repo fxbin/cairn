@@ -10,7 +10,7 @@ command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；单条私有停止请求由原进程消费，不是存活、接任或重跑依据。
 command_runtime_host_supervise.go: 只读预检列出每个受阻槽位及原任务复查入口；单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
 command_runtime_host_service_wait.go: 只读等待原宿主关闭回执，限定时长并拒绝目录身份漂移；可用 --json 区分已见关闭回执和到期未确认，不推断进程或任务结果。
-command_runtime_host_service_status.go: 冷读精确宿主控制回执，不加载配置或推断进程活性。
+command_runtime_host_service_status.go: 冷读精确宿主控制回执。--readback-slot 根据已尝试槽导出原任务与工作流的查询参数，不加载配置、执行命令或推断进程活性。
 command_runtime_host_recovery_status.go: 显式冷读原命令恢复证据，不输出证据正文、不新增权限。
 command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
 
