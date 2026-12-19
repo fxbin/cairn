@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
+	"github.com/fxbin/cairn/internal/domain"
 )
 
 // RecurringNextView 汇总有序周期的核验前缀和第一个需要人工查看的位置。
@@ -24,6 +25,30 @@ type RecurringNextView struct {
 	Slot           *RecurringSlotResult `json:"slot,omitempty"`
 	Inspect        RecurringNextInspect `json:"inspect"`
 	ReviewOnly     bool                 `json:"review_only"`
+	ContinueReview *RecurringNextReview `json:"continue_review,omitempty"`
+}
+
+// RecurringNextReview 只供操作者检查前序证据和原系列单槽上限，不签发启动材料。
+type RecurringNextReview struct {
+	Authorized              bool                    `json:"authorized"`
+	ConfigFingerprint       string                  `json:"config_fingerprint"`
+	RecipeDigest            string                  `json:"recipe_digest"`
+	MaxModelRequestsPerSlot uint64                  `json:"max_model_requests_per_slot"`
+	FutureSlotIndex         int                     `json:"future_slot_index,omitempty"`
+	Accepted                []RecurringAcceptedSlot `json:"accepted_predecessors"`
+}
+
+// RecurringAcceptedSlot 指向核验过的 Task 验收以及关联工作流和 Run，省略证据正文。
+type RecurringAcceptedSlot struct {
+	Index            int          `json:"index"`
+	TaskID           TaskID       `json:"task_id"`
+	TaskRevision     uint64       `json:"task_revision"`
+	WorkflowID       string       `json:"workflow_id"`
+	WorkflowSequence uint64       `json:"workflow_sequence"`
+	RunID            domain.RunID `json:"run_id"`
+	Sequence         uint64       `json:"seq"`
+	EventHash        string       `json:"event_hash"`
+	EvidenceDigest   string       `json:"evidence_digest,omitempty"`
 }
 
 // RecurringNextInspect 标记应重新读取的证据类型，不包含命令授权或确认材料。
@@ -38,6 +63,16 @@ const (
 
 // ReadRecurringNext 从冷读的领取证据中定位阻塞；返回的未来时隙仍须走独立前台准入。
 func (service Service) ReadRecurringNext(ctx context.Context, scope TaskScope, id string) (RecurringNextView, error) {
+	return service.readRecurringNext(ctx, scope, id, false)
+}
+
+// ReadRecurringNextForContinue 为原有只读查询补充前序验收锚点和该槽预算，不领取时隙。
+func (service Service) ReadRecurringNextForContinue(ctx context.Context, scope TaskScope, id string) (RecurringNextView, error) {
+	return service.readRecurringNext(ctx, scope, id, true)
+}
+
+// readRecurringNext 让普通查询与审阅包使用相同的时隙分类和配方复核。
+func (service Service) readRecurringNext(ctx context.Context, scope TaskScope, id string, includeReview bool) (RecurringNextView, error) {
 	if scope.Workspace == "" || scope.StateDir == "" {
 		return RecurringNextView{}, fmt.Errorf("%w: explicit workspace and state directory are required", workflow.ErrConflict)
 	}
@@ -45,19 +80,66 @@ func (service Service) ReadRecurringNext(ctx context.Context, scope TaskScope, i
 	if err != nil {
 		return RecurringNextView{}, err
 	}
-	results, err := service.ReadRecurringScheduleResults(ctx, scope, id)
+	var observeAccepted func(int, TaskView)
+	var accepted []RecurringAcceptedSlot
+	if includeReview {
+		accepted = make([]RecurringAcceptedSlot, 0, len(consent.Slots))
+		observeAccepted = func(index int, owner TaskView) {
+			item := RecurringAcceptedSlot{
+				Index: index, TaskID: owner.ID, TaskRevision: owner.Revision, WorkflowID: owner.Workflow.WorkflowID,
+				WorkflowSequence: owner.Workflow.Sequence, RunID: owner.Completion.RunID,
+				Sequence: owner.Completion.Sequence, EventHash: owner.Completion.EventHash,
+			}
+			if ref := owner.Completion.EvidenceRef; ref != nil {
+				item.EvidenceDigest = ref.SHA256
+			}
+			accepted = append(accepted, item)
+		}
+	}
+	results, err := service.readRecurringScheduleResults(ctx, scope, id, observeAccepted)
 	if err != nil {
 		return RecurringNextView{}, err
 	}
 	view, err := projectRecurringNext(consent, results, scope.Config.Fingerprint(), time.Now())
-	if err != nil || view.Reason != "future_slot_review" {
+	if err != nil {
 		return view, err
 	}
-	// 只在预览未来时隙前确认原配方没有漂移；实际领取仍必须重新检查。
-	if _, err := service.checkRecurringSource(ctx, scope, consent.Terms); err != nil {
-		return RecurringNextView{}, fmt.Errorf("recurring source no longer matches the confirmed plan: %w", err)
+	if view.Reason == "future_slot_review" {
+		// 只在预览未来时隙前确认原配方没有漂移；实际领取仍必须重新检查。
+		if _, err := service.checkRecurringSource(ctx, scope, consent.Terms); err != nil {
+			return RecurringNextView{}, fmt.Errorf("recurring source no longer matches the confirmed plan: %w", err)
+		}
+	}
+	if includeReview {
+		review, err := projectRecurringNextReview(consent, view, accepted)
+		if err != nil {
+			return RecurringNextView{}, err
+		}
+		view.ContinueReview = &review
 	}
 	return view, nil
+}
+
+// projectRecurringNextReview 只认连续、已核验的前序；未来槽编号不是启动许可。
+func projectRecurringNextReview(consent RecurringScheduleView, view RecurringNextView, accepted []RecurringAcceptedSlot) (RecurringNextReview, error) {
+	if view.AcceptedPrefix > len(accepted) {
+		return RecurringNextReview{}, ErrStateCorrupt
+	}
+	prefix := accepted[:view.AcceptedPrefix]
+	for i, item := range prefix {
+		if item.Index != i+1 || item.TaskID == "" || item.TaskRevision == 0 || item.WorkflowID == "" ||
+			item.WorkflowSequence == 0 || item.RunID == "" || item.Sequence == 0 || item.EventHash == "" {
+			return RecurringNextReview{}, ErrStateCorrupt
+		}
+	}
+	result := RecurringNextReview{
+		Authorized: false, Accepted: prefix, ConfigFingerprint: consent.Terms.Schedule.ConfigFingerprint,
+		RecipeDigest: consent.Terms.Schedule.RecipeDigest, MaxModelRequestsPerSlot: consent.Terms.MaxModelRequestsPerSlot,
+	}
+	if result.MaxModelRequestsPerSlot > 0 && view.AcceptedPrefix > 0 && view.Reason == "future_slot_review" && view.Slot != nil {
+		result.FutureSlotIndex = view.Slot.Index
+	}
+	return result, nil
 }
 
 // projectRecurringNext 用显式时间归类首个未验收槽位；不把现有工作流终态当作任务验收。
