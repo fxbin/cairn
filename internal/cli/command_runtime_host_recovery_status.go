@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/domain"
 )
 
@@ -49,6 +50,16 @@ func (command Command) runtimeHostRecovery(ctx context.Context, args []string) i
 	if view.ReconciledEventHash != "" {
 		fmt.Fprintf(command.Stdout, "recorded reconciliation event: %s\n", view.ReconciledEventHash)
 	}
-	fmt.Fprintln(command.Stdout, "Local journal evidence only. Does not authorize takeover or retry.")
+	switch view.OriginalOperationLiveness {
+	case app.OperationInFlight:
+		fmt.Fprintln(command.Stdout, "original command liveness: matching local executor handle")
+	case app.OperationOwnerLost:
+		fmt.Fprintln(command.Stdout, "original command liveness: recorded owner absent in same scope; outcome unknown")
+	case app.OperationLivenessUnknown:
+		fmt.Fprintln(command.Stdout, "original command liveness: unknown")
+	default:
+		fmt.Fprintln(command.Stdout, "original command liveness: not examined; original command is not pending in this snapshot")
+	}
+	fmt.Fprintln(command.Stdout, "Independent host liveness is not inferred. Does not authorize takeover or retry.")
 	return ExitOK
 }
