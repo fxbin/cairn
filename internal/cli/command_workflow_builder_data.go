@@ -12,7 +12,6 @@ import (
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // workflowBuilderData 预览或执行同步固定文本运算；无需发送素材或启动 Agent。
@@ -44,7 +43,7 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 		}
 	})
 	if options.Revision == 0 || options.DraftDigest == "" || (run && expected == "") ||
-		(parallel && (*limit < 1 || *limit > workflow.BuilderLocalParallelLimit || record)) {
+		(parallel && (*limit < 1 || *limit > app.BuilderDataParallelLimit || record)) {
 		flags.Usage()
 		return ExitUsage
 	}

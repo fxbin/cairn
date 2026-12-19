@@ -15,6 +15,9 @@ import (
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
+// BuilderDataParallelLimit 是调用端可展示的本地数据并行上限。
+const BuilderDataParallelLimit = workflow.BuilderLocalParallelLimit
+
 // BuilderDataOptions 锚定明确的冻结版本与供复核的运算输入。
 type BuilderDataOptions struct {
 	DraftID     string
