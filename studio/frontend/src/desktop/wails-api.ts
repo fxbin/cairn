@@ -27,6 +27,8 @@ import type {
   ContextCompactPreview,
   ContextCompactRequest,
   ContextInspection,
+  RuntimeHostObservation,
+  RuntimeHostObservationRequest,
   ContextPinRecord,
   ContextPinRequest,
   ContextRecallPage,
@@ -158,6 +160,7 @@ interface DesktopBindings {
   RenameSession(sessionID: string, title: string): Promise<OKResult>;
   SetSessionFlags(sessionID: string, pinned: boolean, archived: boolean): Promise<OKResult>;
   InspectRun(request: InspectRequest): Promise<RunDetail>;
+  InspectRuntimeHost(request: RuntimeHostObservationRequest): Promise<RuntimeHostObservation>;
   InspectContext(request: InspectRequest): Promise<ContextInspection>;
   ListContextPins(request: ContextPinRequest): Promise<ContextPinRecord[]>;
   AddContextPin(request: ContextPinRequest): Promise<ContextPinRecord>;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、目标交接核验和任务历史分页。
+ * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、Host 只读观察、目标交接核验和任务历史分页。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -217,6 +217,28 @@ export interface ContextCompactPreview {
 
 export interface ContextCompactAck {
   request_seq: number;
+}
+
+export interface RuntimeHostObservationRequest {
+  workspace: string;
+  run_id: string;
+}
+
+export interface RuntimeHostObservation {
+  run_id: string;
+  phase_label: string;
+  run_terminal: boolean;
+  journal_sequence: number;
+  pending_approval: boolean;
+  workflow_binding: string;
+  workflow_basis: string;
+  host_liveness: string;
+  pending_operation?: {
+    id: string;
+    started_event_hash: string;
+    liveness: string;
+    basis: string;
+  };
 }
 
 export interface ContextInspectionSource {

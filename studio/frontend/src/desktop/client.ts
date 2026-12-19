@@ -28,6 +28,8 @@ import type {
   ContextCompactPreview,
   ContextCompactRequest,
   ContextInspection,
+  RuntimeHostObservation,
+  RuntimeHostObservationRequest,
   ContextPinRecord,
   ContextPinRequest,
   ContextRecallPage,
@@ -338,6 +340,8 @@ export const desktop = {
     call(() => DesktopAPI.SetSessionFlags(sessionId, pinned, archived)),
   inspectRun: (request: InspectRequest): Promise<RunDetail> =>
     call(() => DesktopAPI.InspectRun(request)),
+  inspectRuntimeHost: (request: RuntimeHostObservationRequest): Promise<RuntimeHostObservation> =>
+    call(() => DesktopAPI.InspectRuntimeHost(request)),
   inspectContext: (request: InspectRequest): Promise<ContextInspection> =>
     call(() => DesktopAPI.InspectContext(request)),
   listContextPins: (request: ContextPinRequest): Promise<ContextPinRecord[]> =>
