@@ -1,6 +1,6 @@
 // [INPUT]: 已冻结的草案形状和操作者逐节点指定的小型文本运算。
-// [OUTPUT]: 可审阅的确定性执行计划；运行产生实际数据和人工门状态。
-// [POS]: 内置模式只处理文本；模型模式须显式注入窄端口，不解释草案文字、不读项目或调用工具。
+// [OUTPUT]: 可审阅的确定性执行计划、依赖波次及实际数据和人工门状态。
+// [POS]: 内置仅处理文本；模型须显式注入窄端口且保持串行，不读项目或调用工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -44,6 +44,7 @@ type BuilderDataStep struct {
 // BuilderDataPlan 是可展示的固定计划。创建时已独立于草案意图校验操作和依赖。
 type BuilderDataPlan struct {
 	steps     []BuilderDataStep
+	waveSizes []int
 	modelNode bool
 }
 
@@ -77,7 +78,7 @@ func compileBuilderDataPlan(draft BuilderDraft, raw []byte, model bool) (Builder
 	if len(raw) == 0 || len(raw) > builderDataLimit || !utf8.Valid(raw) || len(draft.Nodes) < 2 || len(draft.Nodes) > builderNodeLimit {
 		return BuilderDataPlan{}, bad
 	}
-	nodes, _, err := normalizeBuilderGraph(draft.Nodes)
+	nodes, waves, err := normalizeBuilderGraph(draft.Nodes)
 	if err != nil {
 		return BuilderDataPlan{}, err
 	}
@@ -101,6 +102,9 @@ func compileBuilderDataPlan(draft BuilderDraft, raw []byte, model bool) (Builder
 		bindings[binding.NodeID] = binding
 	}
 	plan := BuilderDataPlan{steps: make([]BuilderDataStep, 0, len(nodes))}
+	for _, wave := range waves {
+		plan.waveSizes = append(plan.waveSizes, len(wave))
+	}
 	for _, node := range nodes {
 		binding, exists := bindings[node.ID]
 		if node.Kind == "human" {
@@ -168,22 +172,8 @@ func executeBuilderDataPlan(ctx context.Context, plan BuilderDataPlan, model Bui
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		result := BuilderDataResult{NodeID: step.NodeID}
-		inputs := make([]string, 0, len(step.DependsOn))
-		for _, id := range step.DependsOn {
-			prior := byID[id]
-			if prior.Output == nil {
-				result.BlockedBy = append(result.BlockedBy, id)
-				continue
-			}
-			inputs = append(inputs, *prior.Output)
-		}
-		switch {
-		case len(result.BlockedBy) != 0:
-			result.State = "blocked_by_dependency"
-		case step.Operation == "":
-			result.State = "waiting_human"
-		default:
+		result, inputs, runnable := prepareBuilderDataStep(step, byID)
+		if runnable {
 			var output, reason string
 			if step.Operation == builderModelSummarize {
 				output, reason = summarizeBuilderData(ctx, inputs, model)
@@ -193,17 +183,46 @@ func executeBuilderDataPlan(ctx context.Context, plan BuilderDataPlan, model Bui
 			} else {
 				output, reason = runBuilderDataOperation(step, inputs)
 			}
-			if reason != "" {
-				result.State, result.Reason = "failed", reason
-			} else {
-				sum := sha256.Sum256([]byte(output))
-				result.State, result.Output, result.Digest = "completed", &output, fmt.Sprintf("sha256:%x", sum)
-			}
+			result = completeBuilderDataStep(result, output, reason)
 		}
 		byID[step.NodeID] = result
 		results = append(results, result)
 	}
 	return results, nil
+}
+
+// prepareBuilderDataStep 只从已发布的前序结果复制各节点声明的输入；人工门不交给 Worker。
+func prepareBuilderDataStep(step BuilderDataStep, byID map[string]BuilderDataResult) (BuilderDataResult, []string, bool) {
+	result := BuilderDataResult{NodeID: step.NodeID}
+	inputs := make([]string, 0, len(step.DependsOn))
+	for _, id := range step.DependsOn {
+		prior := byID[id]
+		if prior.Output == nil {
+			result.BlockedBy = append(result.BlockedBy, id)
+			continue
+		}
+		inputs = append(inputs, *prior.Output)
+	}
+	switch {
+	case len(result.BlockedBy) != 0:
+		result.State = "blocked_by_dependency"
+	case step.Operation == "":
+		result.State = "waiting_human"
+	default:
+		return result, inputs, true
+	}
+	return result, nil, false
+}
+
+// completeBuilderDataStep 统一串行和并行的结果状态、内容摘要与失败原因。
+func completeBuilderDataStep(result BuilderDataResult, output, reason string) BuilderDataResult {
+	if reason != "" {
+		result.State, result.Reason = "failed", reason
+	} else {
+		sum := sha256.Sum256([]byte(output))
+		result.State, result.Output, result.Digest = "completed", &output, fmt.Sprintf("sha256:%x", sum)
+	}
+	return result
 }
 
 // runBuilderDataOperation 限定单节点数据体积，并以稳定原因码报告正常校验失败。
