@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步，再按需展开原始证据。
+ * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步，保留原生按需展开的证据。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -482,10 +482,12 @@ function TaskCenterDetail({
         verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />
       <details className="wb-task-disclosure">
         <summary>验收条件与任务标识</summary>
-        {Boolean(detail.definition.acceptance?.length) ? (
-          <ul aria-label="冻结验收条件">{detail.definition.acceptance.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
-        ) : <p>此任务没有记录单独的验收条件。</p>}
-        <p>任务 <code>{detail.id}</code> · 修订 {detail.revision}</p>
+        <div className="wb-task-disclosure-body">
+          {Boolean(detail.definition.acceptance?.length) ? (
+            <ul aria-label="冻结验收条件">{detail.definition.acceptance.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+          ) : <p>此任务没有记录单独的验收条件。</p>}
+          <p>任务 <code>{detail.id}</code> · 修订 {detail.revision}</p>
+        </div>
       </details>
       {fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
         <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} onOpenRecurringTask={onOpenRecurringTask} />
@@ -517,7 +519,9 @@ function TaskCenterDetail({
           {workflow?.verification && (
             <details className="wb-task-disclosure">
               <summary>逐项验收证据</summary>
-              <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
+              <div className="wb-task-disclosure-body">
+                <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
+              </div>
             </details>
           )}
           {workflow && (
@@ -538,19 +542,21 @@ function TaskCenterDetail({
       {detail.assignments.length > 0 && (
         <details className="wb-task-disclosure">
           <summary>手工运行记录 · {detail.assignments.length}</summary>
-          <ul>{detail.assignments.map((assignment) => (
-            <li key={assignment.run_id}>
-              <button type="button" className="wb-ghost" onClick={() => onOpenRun(assignment.run_id)}>
-                查看运行 · {workflowPhaseLabel(assignment.run_state ?? assignment.phase)}
-                {assignment.run_id === liveRun?.run_id && stopLabel(liveRun) ? ` · ${stopLabel(liveRun)}` : ""}
-              </button>
-              {Boolean(assignment.verification.verification_seq) && (
-                <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(assignment.run_id)}>
-                  查看验证证据 #{assignment.verification.verification_seq}
+          <div className="wb-task-disclosure-body">
+            <ul>{detail.assignments.map((assignment) => (
+              <li key={assignment.run_id}>
+                <button type="button" className="wb-ghost" onClick={() => onOpenRun(assignment.run_id)}>
+                  查看运行 · {workflowPhaseLabel(assignment.run_state ?? assignment.phase)}
+                  {assignment.run_id === liveRun?.run_id && stopLabel(liveRun) ? ` · ${stopLabel(liveRun)}` : ""}
                 </button>
-              )}
-            </li>
-          ))}</ul>
+                {Boolean(assignment.verification.verification_seq) && (
+                  <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(assignment.run_id)}>
+                    查看验证证据 #{assignment.verification.verification_seq}
+                  </button>
+                )}
+              </li>
+            ))}</ul>
+          </div>
         </details>
       )}
       {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(detail.completion!.run_id)}>查看原运行证据</button></p>}
