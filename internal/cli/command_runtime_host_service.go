@@ -1,5 +1,5 @@
 // [INPUT]: 一次已准备任务的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
-// [OUTPUT]: 本地取消请求或原任务结果，控制标记不证明 Run 已经叫停。
+// [OUTPUT]: 本地等待关闭、取消请求或原任务结果，控制标记不证明 Run 已经叫停。
 // [POS]: 只作为操作者手动启动的进程运行，不安装、自启动、杀 PID、派发队列或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -31,13 +31,15 @@ func (command Command) runtimeHostService(ctx context.Context, args []string) in
 			return command.runtimeHostRun(ctx, args[1:], true)
 		case "supervise":
 			return command.runtimeHostSupervise(ctx, args[1:])
+		case "wait":
+			return command.runtimeHostServiceWait(ctx, args[1:])
 		case "status":
 			return command.runtimeHostServiceStatus(ctx, args[1:])
 		case "stop":
 			return command.runtimeHostServiceStop(ctx, args[1:])
 		}
 	}
-	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|supervise|stop|status} ...")
+	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|supervise|stop|status|wait} ...")
 	return ExitUsage
 }
 
@@ -50,20 +52,24 @@ func watchHostControl(ctx context.Context, cancel context.CancelFunc, scope app.
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			base, err := scope.OpenRuntimeHostControlBase(false)
-			if err != nil {
-				cancel()
-				return
-			}
-			current, err := base.Lstat(id)
-			_ = base.Close()
 			requested, requestErr := app.ReadRuntimeHostMarker(root, app.RuntimeHostCancelMarker)
-			if err != nil || !os.SameFile(info, current) || !scope.RuntimeHostWorkspaceUnchanged() || requestErr != nil || requested {
+			if requestErr != nil || requested || !hostControlStillBound(scope, id, info) {
 				cancel()
 				return
 			}
 		}
 	}
+}
+
+// hostControlStillBound 复核原工作区、状态根和原宿主私有目录；替换同名目录不构成同一身份。
+func hostControlStillBound(scope app.RuntimeHostControlScope, id string, info os.FileInfo) bool {
+	base, err := scope.OpenRuntimeHostControlBase(false)
+	if err != nil {
+		return false
+	}
+	defer base.Close()
+	current, err := base.Lstat(id)
+	return err == nil && current.IsDir() && current.Mode().Perm() == 0700 && os.SameFile(info, current) && scope.RuntimeHostWorkspaceUnchanged()
 }
 
 // runtimeHostControlledRun 将一次原首启连接到窄取消入口，不让控制文件参与执行许可。
