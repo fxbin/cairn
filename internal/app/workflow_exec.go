@@ -88,6 +88,7 @@ type WorkflowResumeOptions struct {
 	// Sequence 可选地将版本化实例续跑绑定到界面链头。
 	Sequence            uint64
 	builderAgentInitial bool
+	fanoutRoots         *goalFanoutRoots
 }
 
 // WorkflowAcceptOptions 描述通过人工审批门所需的输入。
@@ -263,7 +264,34 @@ func (service Service) WorkflowResume(ctx context.Context, options WorkflowResum
 		if err := execution.prepareVersionedWorkflow(ctx, snapshot); err != nil {
 			return WorkflowOutcome{}, err
 		}
+		if options.fanoutRoots != nil {
+			if options.Sequence != firstDispatchSequence || snapshot.TaskID == "" || snapshot.Paused ||
+				snapshot.ResumeIndex != 0 || len(snapshot.Steps) == 0 || snapshot.Steps[0].State != workflow.StepPending ||
+				execution.definition.Nodes[0].Kind != workflow.StepKindExecute {
+				return WorkflowOutcome{}, workflow.ErrConflict
+			}
+			if err := options.fanoutRoots.verified(scope.Workspace, scope.StateDir); err != nil {
+				return WorkflowOutcome{}, err
+			}
+			// 仅在既有实例锁下装配本机、无密钥、禁止重定向/适配器重试的首个 Worker。
+			execution.service.isolatedRehearsal = true
+			execution.service.NewProvider = func(cfg config.Config) (ports.Provider, error) {
+				if cfg.Provider.BaseURL != scope.Config.Provider.BaseURL || cfg.Provider.APIKeyEnv != goalFanoutNoCredential {
+					return nil, ErrConfigDrift
+				}
+				provider, err := service.providerWithRequestPolicy(cfg, scope.Workspace, refuseBuilderRedirect, true, true)
+				if err != nil {
+					return nil, err
+				}
+				return goalFanoutWorkerProvider{provider}, nil
+			}
+			_, _, workerErr := execution.advanceVersionedStep(ctx, snapshot)
+			return execution.versionedWorkflowOutcome(ctx, options.WorkflowID, "first Worker only; continue the original goal workflow explicitly", workerErr)
+		}
 		return execution.advance(ctx, options.WorkflowID)
+	}
+	if options.fanoutRoots != nil {
+		return WorkflowOutcome{}, workflow.ErrConflict
 	}
 	if snapshot.Finished {
 		return WorkflowOutcome{}, fmt.Errorf("%w: %s is %s", ErrWorkflowFinished, options.WorkflowID, snapshot.FinishState)

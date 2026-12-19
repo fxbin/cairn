@@ -1,5 +1,5 @@
 // [INPUT]: 模型端口、冻结消息与工具规格。
-// [OUTPUT]: 收集响应并校验协议、用量和调用结构。
+// [OUTPUT]: 收集响应并校验协议、用量、调用结构以及空截断终态。
 // [POS]: Loop 模型边界。请求前冻结授权作用域，受限工作流不发布委派工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/contract"
+	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 )
 
@@ -27,6 +28,33 @@ type modelResponsePayload struct {
 	UsageEstimated    bool             `json:"usage_estimated,omitempty"`
 	StopReason        string           `json:"stop_reason,omitempty"`
 	ProtocolBlocksRef *contract.Ref    `json:"protocol_blocks_ref,omitempty"`
+}
+
+// emptyModelTruncation 只识别明确 token 或上下文上限下的空响应。
+// 工具调用、正常结束及已经产生可见正文的响应都沿用既有行为。
+func emptyModelTruncation(text, stopReason string, toolCount int) (runFailurePayload, bool) {
+	if toolCount != 0 || strings.TrimSpace(text) != "" {
+		return runFailurePayload{}, false
+	}
+	switch stopReason {
+	case "length", "max_tokens", "max_output_tokens", "MAX_TOKENS", "model_context_window_exceeded":
+		return runFailurePayload{
+			Error:      "model reached its output or context limit before returning any visible text or tool calls",
+			ErrorClass: contract.FailureModelOutputTruncated,
+			Reason:     stopReason,
+		}, true
+	default:
+		return runFailurePayload{}, false
+	}
+}
+
+// modelTruncationForTurn 只检查该轮持久化的模型响应，不读取连续性制品或推断工作区结果。
+func modelTruncationForTurn(events []domain.Event, turnID domain.TurnID) (runFailurePayload, bool) {
+	payload, found := completedModelResponseForTurn(events, turnID)
+	if !found {
+		return runFailurePayload{}, false
+	}
+	return emptyModelTruncation(payload.Text, payload.StopReason, len(payload.ToolCalls))
 }
 
 // modelRequestPayload 是写入模型请求事件的可审计提供方信息。

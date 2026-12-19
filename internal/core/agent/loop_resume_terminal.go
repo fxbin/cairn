@@ -1,4 +1,7 @@
-// 缺失 Run 终态修复与失败证据装配。
+// [INPUT]: 已持久化的模型响应、轮次与副作用事件。
+// [OUTPUT]: 按同轮次证据补齐缺失终态，保留空截断失败原因。
+// [POS]: 冷恢复失败关闭，不重写已有终态。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 // Author: fxbin
 package agent
 
@@ -25,7 +28,15 @@ func (loop *Loop) repairMissingRunTerminal(ctx context.Context, projection *doma
 			return Result{RunID: input.RunID}, true, err
 		}
 		if !found {
-			return Result{}, false, nil
+			// 已有审批或待对账操作仍是原权威恢复点，不能由截断诊断跳过。
+			if projection.PendingApproval != nil || projection.PendingOperation != nil {
+				return Result{}, false, nil
+			}
+			failure, truncated := modelTruncationForTurn(events, *projection.CurrentTurn)
+			if !truncated {
+				return Result{}, false, nil
+			}
+			evidence.failure = failure
 		}
 		cause := errors.New(evidence.failure.Error)
 		if evidence.approvalDenied || evidence.policyDenied {
@@ -56,6 +67,11 @@ func (loop *Loop) repairMissingRunTerminal(ctx context.Context, projection *doma
 	}
 	switch closed.outcome {
 	case "final":
+		// 兼容旧版本可能已写入 final 轮次、但尚未写入运行终态的窗口。
+		if failure, found := modelTruncationForTurn(events[:closeIndex], closed.turnID); found {
+			result, persistErr := loop.persistRunFailure(commitContext, projection, input, nil, failure, nil)
+			return result, true, persistErr
+		}
 		if err := loop.requireCompletedVerificationObservation(events, closed.turnID, projection); err != nil {
 			return Result{RunID: input.RunID}, true, err
 		}
@@ -279,6 +295,17 @@ func failedTurnEvidence(events []domain.Event, closeIndex int, turnID domain.Tur
 				failure.Error = "model request failed"
 			}
 			return failure, payload.Retryable, nil
+		case domain.EventModelResponseFinished:
+			if !sameTurn {
+				continue
+			}
+			var payload modelResponsePayload
+			if err := json.Unmarshal(event.Payload, &payload); err != nil {
+				return runFailurePayload{}, false, fmt.Errorf("decode model_response_finished payload: %w", err)
+			}
+			if failure, found := emptyModelTruncation(payload.Text, payload.StopReason, len(payload.ToolCalls)); found {
+				return failure, false, nil
+			}
 		case domain.EventOperationFailed:
 			if !sameTurn {
 				continue

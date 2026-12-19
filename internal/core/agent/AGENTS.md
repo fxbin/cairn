@@ -39,7 +39,7 @@ loop_events.go: EventSink 只广播成功追加的事件。消息重建配对历
 loop_exec_feedback_test.go: 验证失败进程的事件、反馈和摘要一致脱敏。
 loop_guard.go: LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
 loop_guard_test.go: 回归 LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
-loop_model.go: Provider 请求冻结工具规格并收集完整响应。连续性制品与用量独立校验。
+loop_model.go: Provider 请求冻结工具规格并收集完整响应。连续性制品与用量独立校验；明确 token/上下文截断且无正文或工具调用时不认作有结果。
 loop_parallel.go: ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_parallel_test.go: 回归 ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_patch_feedback_test.go: 验证过期补丁反馈与重新读取后的唯一写入。
@@ -47,7 +47,7 @@ loop_resume.go: Resume 重放历史并恢复审批。悬挂副作用先对账，
 loop_resume_cancel.go: CancellationRepair 补齐取消请求和终态。恢复不猜测副作用结果。
 loop_resume_index.go: ToolEventIndex 配对历史调用与模型响应。索引只消费 Journal。
 loop_resume_repair.go: OperationRepair 补齐未启动终态和缺失回执。已启动副作用不自动重试。
-loop_resume_terminal.go: TerminalRepair 根据持久化证据补齐运行终态。缺少事实时拒绝收尾。
+loop_resume_terminal.go: TerminalRepair 根据持久化证据补齐运行终态。缺少事实时拒绝收尾，空截断重建失败而非成功。
 loop_resume_test.go: 回归 Resume 重放历史并恢复审批。悬挂副作用先对账，只读中断补写结果。
 loop_scripted.go: 固定工具计划复用授权和验证链。恢复从操作终态核验成功，失败关闭运行。
 loop_scripted_test.go: 回归 ScriptedPlan 不调用模型。固定工具计划复用授权、恢复和验证链。

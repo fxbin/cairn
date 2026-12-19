@@ -29,6 +29,11 @@ func (service Service) providerWithRedirectCheck(configuration config.Config, wo
 
 // providerWithSendPolicy 在窄文本出口禁止适配器重试，其他用例不受影响。
 func (service Service) providerWithSendPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt bool) (ports.Provider, error) {
+	return service.providerWithRequestPolicy(configuration, workspacePath, checkRedirect, singleAttempt, false)
+}
+
+// providerWithRequestPolicy 使已复核的本机扇出可以明确跳过凭据解析；其他调用的原行为完全不变。
+func (service Service) providerWithRequestPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool) (ports.Provider, error) {
 	if singleAttempt && configuration.Provider.Protocol != config.ProtocolOpenAIChatCompletions {
 		return nil, errors.New("single-attempt builder data requires chat completions")
 	}
@@ -38,9 +43,13 @@ func (service Service) providerWithSendPolicy(configuration config.Config, works
 	if configuration.Provider.BaseURL == "" || configuration.Provider.Model == "" {
 		return nil, errors.New("provider base URL and model are required")
 	}
-	apiKey, err := providerCredential(workspacePath, configuration.Provider.APIKeyEnv)
-	if err != nil {
-		return nil, err
+	var apiKey string
+	if !noCredential {
+		var err error
+		apiKey, err = providerCredential(workspacePath, configuration.Provider.APIKeyEnv)
+		if err != nil {
+			return nil, err
+		}
 	}
 	timeout, err := configuration.RequestTimeout()
 	if err != nil {

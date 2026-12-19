@@ -54,6 +54,8 @@ const (
 	FailurePaymentRequired = "payment_required"
 	// FailureProviderCapabilityMismatch 表示 Provider 违背冻结能力合同。
 	FailureProviderCapabilityMismatch = "provider_capability_mismatch"
+	// FailureModelOutputTruncated 表示提供方明确输出受限且未返回可见正文或完整工具调用。
+	FailureModelOutputTruncated = "model_output_truncated"
 	// FailureVerificationEnvironment 表示固定验证命令因执行环境前提不成立而没有启动。
 	FailureVerificationEnvironment = "verification_environment_unavailable"
 )
@@ -80,6 +82,7 @@ var knownTerminalFailureClasses = map[string]struct{}{
 	FailureRateLimited:                       {},
 	FailurePaymentRequired:                   {},
 	FailureProviderCapabilityMismatch:        {},
+	FailureModelOutputTruncated:              {},
 	FailureVerificationEnvironment:           {},
 }
 

@@ -1,5 +1,5 @@
 // [INPUT]: 一份有序目标清单，或同工作区重新打开的版本化交接文件。
-// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态与当前可审项准入信息。
+// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估。
 // [POS]: 复用顺序及验收证据核查；不写文件或数据库，不运行、批准或承诺任一任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -72,8 +72,9 @@ func (service Service) ReadGoalHandoffProgress(ctx context.Context, scope TaskSc
 
 // GoalNextAdmission 汇集同一次核验的目标位置和只读运行条件，不是准备凭证。
 type GoalNextAdmission struct {
-	Preview   GoalNextTaskPreview            `json:"preview"`
-	Admission ReviewedTaskExecutionAdmission `json:"admission"`
+	Preview          GoalNextTaskPreview            `json:"preview"`
+	Admission        ReviewedTaskExecutionAdmission `json:"admission"`
+	MemoryEvaluation *GoalMemoryEvaluation          `json:"memory_evaluation,omitempty"`
 }
 
 // ReviewGoalNextAdmission 只读当前可审项，不接受调用者自选后续项，不重复运行准入检查。
@@ -82,6 +83,11 @@ func (service Service) ReviewGoalNextAdmission(ctx context.Context, scope TaskSc
 	if err != nil {
 		return GoalNextAdmission{}, err
 	}
+	return goalNextAdmission(scan)
+}
+
+// goalNextAdmission 按共用的已读进度核验下一项仍处于人工审阅阶段。
+func goalNextAdmission(scan goalSequenceScan) (GoalNextAdmission, error) {
 	if scan.preview.Status != goalNextReview || scan.admission == nil {
 		return GoalNextAdmission{}, fmt.Errorf("%w: no reviewable goal item (status: %s)", ErrTaskConflict, scan.preview.Status)
 	}
