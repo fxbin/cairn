@@ -1,5 +1,5 @@
 // [INPUT]: 旧目标交接和操作者明确选择的替换后缀。
-// [OUTPUT]: 保留已核验前缀、范围不变的新冻结清单与检查点。
+// [OUTPUT]: 保留已核验前缀、范围不变的新冻结清单与检查点；原交接绑定待首派发时拒绝换单。
 // [POS]: 只读规划，不写任务和工作流，不变更审批，不绕开待对账工作。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -55,7 +55,7 @@ func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, 
 		return GoalHandoff{}, err
 	}
 	// 扫描只看至首个未完项；这里另行核对旧后缀中每项，不能跳过稍后已有绑定的任务。
-	if err := service.checkGoalReplanSuffix(ctx, scope, old.Sequence.Candidates[prefix:], suffix.Candidates); err != nil {
+	if err := service.checkGoalReplanSuffix(ctx, scope, reviewed, old.Sequence.Candidates[prefix:], suffix.Candidates); err != nil {
 		return GoalHandoff{}, err
 	}
 	current, err := service.ResumeGoalHandoff(ctx, scope, previous)
@@ -69,7 +69,7 @@ func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, 
 }
 
 // checkGoalReplanSuffix 要求不可移动的旧任务保留原位置与原锚；新选择只能是未启动的本地任务。
-func (service Service) checkGoalReplanSuffix(ctx context.Context, scope TaskScope, old, replacement []goalNextCandidate) error {
+func (service Service) checkGoalReplanSuffix(ctx context.Context, scope TaskScope, reviewed GoalNextTaskPreview, old, replacement []goalNextCandidate) error {
 	locked := make(map[TaskID]bool, len(old))
 	for index, item := range old {
 		view, err := service.GetTask(ctx, scope, item.TaskID)
@@ -78,6 +78,12 @@ func (service Service) checkGoalReplanSuffix(ctx context.Context, scope TaskScop
 		}
 		if view.Definition.IssueSource != nil {
 			return fmt.Errorf("%w: replanning requires a local goal sequence", ErrTaskConflict)
+		}
+		// 当前实例只记录了创建事件时，首派发仍钉住原清单；即使只替换后面的任务也会改变摘要。
+		b, wf := view.WorkflowBinding, view.Workflow
+		if index == 0 && view.ID == reviewed.TaskID && b != nil && b.Attached && b.GoalSequenceDigest == reviewed.SequenceDigest &&
+			wf != nil && wf.WorkflowID == b.WorkflowID && wf.Sequence == goalFirstDispatchSequence {
+			return fmt.Errorf("%w: current task %s is attached before first dispatch; keep the original goal handoff and retry replanning after this item is accepted", ErrTaskConflict, view.ID)
 		}
 		if !goalReplanLocked(view) {
 			continue

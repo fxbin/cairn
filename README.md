@@ -46,15 +46,15 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 ### 少手填 JSON
 
 - `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
-- `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型。可用 `--advice-from-criterion` 替代 `--advice <file>`，冻结所选且已通过验收的标准原文；这只证明输入来源，不证明采纳它会改善结果。比较时可选 `--case-results` 查看每个案例的分类和两臂决定。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。
+- `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型。可用 `--advice-from-criterion` 替代 `--advice <file>`，冻结所选且已通过验收的标准原文；这只证明输入来源，不证明采纳它会改善结果。比较时可选 `--case-results` 查看每个案例的分类和两臂决定。`--decision-errors` 补充应建议样本数以及两臂各自的错误暂缓数（应建议却选择暂缓），配合默认的错误推荐数区分漏荐与错荐。两类样本分别计数，不推断真实执行效果。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。 已有 `experience-source` 导出的来源时，用 `prepare-experience <source.json> --from-source` 代替任务 ID、修订及标准 ID，其余参数不变。工具从同一工作区重新核对全部验收字段；导出文件本身不代表授权。
 - 对已经确认的顺序周期，`workflow recurring-run --first-only` 仅运行第一个未来时隙并返回前台。验收第一期任务后，再按已冻结的时隙用 `workflow recurring-continue --slot 2` 显式续跑；不守候或补跑逾期时隙。
 - `workflow recurring-next` 查看首个阻塞或下一可审阅的已授权周期时隙，只读提示，不启动任务。
 - `workflow recurring-cycle-export` 导出操作者选定的已验收周期；任一指定周期无法核实则不输出部分交接。
 
 ### 交接与复核
 
-- `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。加 `--progress` 可直接查看逐项状态与首个阻塞原因，不必另找原始清单和目标修订。文件不是审批或执行授权，也不代表可换到另一工作区继续。
-- `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。先用 `task resume-goal-handoff` 确认下一任务与清单摘要，再查该任务的计划摘要及 `task plan-admission` 的配置指纹；将四项分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接或已挂接、尚未派发的首启参数，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
+- `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。加 `--progress` 可直接查看逐项状态与首个阻塞原因，不必另找原始清单和目标修订。加 `--criteria` 检查清单漏列的目标标准；即使所有已列子任务通过，也不等于整个目标获验收。文件不是审批或执行授权，也不代表可换到另一工作区继续。
+- `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。用 `task review-goal-next <交接.json> --workspace <目录> --state-dir <目录>` 一次只读核对当前可审项的位置、任务、清单与计划摘要、配置指纹和请求上限。仍须由操作者独立审阅所选计划；核对不授予准备或执行权限。确认后，将任务 ID、清单摘要、计划摘要和配置指纹分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接或已挂接、尚未派发的首启参数，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
 - 只首次运行已经准备的当前项，用 `task start-goal-next <任务ID> --goal-handoff <交接.json> --sequence-digest <清单摘要> --revision <准备后的任务修订> --workflow-id <工作流ID> --definition-revision <定义修订> --workspace <路径> --state-dir <路径>`。从定位结果读取这些值。命令须与原计划和原配置匹配；不会创建另一项计划，也不代为审批或启动下一项。
 - 中断后续跑已起跑的当前项，用 `task continue <任务ID> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。它只进入原工作流，不作首次启动、不代为审批、不推进下一任务；已结束的工作流按验收或终态处理。
 - 多个目标并行时，把验收限定在手上的交接文件：`task complete <任务ID> --revision <当前任务修订> --run <独立审查Run> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。与普通验收一样，须先由人批准工作流；即便另一个任务的修订与 Run 都真实，只要不是本清单当前项就拒绝，也不会启动下一项。

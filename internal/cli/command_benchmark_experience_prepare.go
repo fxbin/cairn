@@ -1,4 +1,4 @@
-// [INPUT]: 显式工作区、状态目录、已验收任务版本及标准，以及本地对照输入路径。
+// [INPUT]: 显式工作区、状态目录、已验收任务版本及标准或导出的来源 JSON，以及本地对照输入路径。
 // [OUTPUT]: stdout 为冻结计划，stderr 为 stdout 原字节摘要；不给出对照结论。
 // [POS]: benchmark 的离线准备入口，不落盘状态、不执行任务或模型。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 
@@ -18,7 +19,8 @@ import (
 // benchmarkPrepareExperience 仅输出准备好的计划及摘要，保留 stdout 给计划文件。
 func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments []string) int {
 	const label = "benchmark prepare-experience"
-	flags := command.appFlags(label, "<task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <file> (--advice <file> | --advice-from-criterion) --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	flags := command.appFlags(label, "(<task-id> --criterion-id <id> --task-revision <n> | <source.json> --from-source) --cases <manifest.json> --evaluator <file> (--advice <file> | --advice-from-criterion) --workspace <path> --state-dir <path> [--config <path>] [--json]")
+	fromSource := flags.Bool("from-source", false, "read the positional file as an experience-source export and recheck it in this scope")
 	criterion := flags.String("criterion-id", "", "exact ID of the passed review criterion")
 	revision := flags.Uint64("task-revision", 0, "exact accepted task revision")
 	cases := flags.String("cases", "", "local case manifest with paths relative to its directory")
@@ -28,7 +30,28 @@ func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if *criterion == "" || *revision == 0 || *cases == "" || *evaluator == "" || (*advice != "") == *fromCriterion ||
+	var taskID app.TaskID
+	var sourcePath string
+	if *fromSource {
+		var coordinates bool
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "criterion-id" || f.Name == "task-revision" {
+				coordinates = true
+			}
+		})
+		if coordinates {
+			flags.Usage()
+			return ExitUsage
+		}
+		sourcePath = flags.Arg(0)
+	} else {
+		if *criterion == "" || *revision == 0 {
+			flags.Usage()
+			return ExitUsage
+		}
+		taskID = app.TaskID(flags.Arg(0))
+	}
+	if *cases == "" || *evaluator == "" || (*advice != "") == *fromCriterion ||
 		flags.workspace == "" || flags.stateDir == "" {
 		flags.Usage()
 		return ExitUsage
@@ -39,7 +62,7 @@ func (command Command) benchmarkPrepareExperience(ctx context.Context, arguments
 		return ExitUsage
 	}
 	result, err := benchmark.PrepareProjectExperience(ctx, command.Service, scope, benchmark.ProjectExperiencePreparation{
-		TaskID: app.TaskID(flags.Arg(0)), TaskRevision: *revision, CriterionID: *criterion,
+		SourcePath: sourcePath, TaskID: taskID, TaskRevision: *revision, CriterionID: *criterion,
 		CaseManifestPath: *cases, EvaluatorPath: *evaluator, AdvicePath: *advice, AdviceFromCriterion: *fromCriterion,
 	})
 	if err != nil {

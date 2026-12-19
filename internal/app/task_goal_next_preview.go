@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因的可选逐项进度。
+// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因的可选逐项进度，保留本次读到的准入结果供人工预审。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -105,6 +105,7 @@ type goalSequenceScan struct {
 	preview    GoalNextTaskPreview
 	candidates []goalNextCandidate
 	blocker    *GoalProgressBlocker
+	admission  *ReviewedTaskExecutionAdmission
 }
 
 // PreviewGoalNextTask 按操作者提供的顺序读取同一工作区；不会跳过尚待对账、暂停或未按锚点验收的任务。
@@ -178,6 +179,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	}
 	result := GoalNextTaskPreview{SequenceVersion: goalSequenceVersion, SequenceDigest: digest, Total: len(candidates), GoalTaskID: goalID, GoalRevision: revision, Status: goalNextListAccepted, ReviewOnly: true}
 	var blocker *GoalProgressBlocker
+	var admission *ReviewedTaskExecutionAdmission
 	for _, candidate := range candidates {
 		current, err := service.GetTask(ctx, scope, candidate.TaskID)
 		if err != nil {
@@ -194,9 +196,11 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		result.TaskID, result.CriterionID, result.Status = candidate.TaskID, candidate.CriterionID, goalNextBlocked
 		if current.Definition.IssueSource == nil && current.State == task.Active &&
 			current.WorkflowBinding == nil && current.Workflow == nil && len(current.Assignments) == 0 {
-			if _, err := service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan); err != nil {
+			checked, err := service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan)
+			if err != nil {
 				return goalSequenceScan{}, err
 			}
+			admission = &checked
 			result.Status = goalNextReview
 		} else {
 			blocker = describeGoalProgressBlocker(current)
@@ -213,7 +217,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	if prior != nil && result.AcceptedPrefix < prior.AcceptedPrefix {
 		return goalSequenceScan{}, fmt.Errorf("%w: previously accepted prefix no longer revalidates", ErrTaskConflict)
 	}
-	return goalSequenceScan{preview: result, candidates: candidates, blocker: blocker}, nil
+	return goalSequenceScan{preview: result, candidates: candidates, blocker: blocker, admission: admission}, nil
 }
 
 // describeGoalProgressBlocker 用当前核验读取的任务区分本地阻塞；不重读、改写或建议启动。
