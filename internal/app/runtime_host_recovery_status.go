@@ -1,5 +1,5 @@
 // [INPUT]: 显式本机工作区、状态目录及原 Run/命令启动锚点。
-// [OUTPUT]: 同一只读 Journal 中的原操作未结算状态、已存围栏代次、原待决操作的瞬时观测。
+// [OUTPUT]: 同一只读 Journal 中的原操作结算事件、已存围栏代次、原待决操作的瞬时观测。
 // [POS]: 不装配配置、权限或工具；不创建围栏，不接管或重派。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 package app
@@ -26,6 +26,8 @@ type RuntimeHostRecoveryStatus struct {
 	JournalHeadHash           string                 `json:"journal_head_hash"`
 	RunPhase                  string                 `json:"run_phase"`
 	RunTerminal               bool                   `json:"run_terminal"`
+	SettlementType            domain.EventType       `json:"settlement_type,omitempty"`
+	SettlementEventHash       string                 `json:"settlement_event_hash,omitempty"`
 	OriginalUnsettled         bool                   `json:"original_unsettled"`
 	OriginalOperationLiveness OperationLivenessState `json:"original_operation_liveness,omitempty"`
 	FenceGeneration           uint64                 `json:"fence_generation"`
@@ -73,6 +75,7 @@ func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, wor
 		RunID: runID, OperationID: operationID, StartedEventHash: observed.StartedEventHash, JournalHeadHash: observed.JournalHeadHash,
 		RunPhase: observed.RunPhase, RunTerminal: observed.RunTerminal, OriginalUnsettled: observed.OriginalUnsettled,
 		OriginalOperationLiveness: originalLiveness,
-		FenceGeneration:           observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
+		SettlementType:            observed.SettlementType, SettlementEventHash: observed.SettlementEventHash,
+		FenceGeneration: observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
 	}, nil
 }
