@@ -61,3 +61,17 @@ func (service Service) ReadBuilderAgentWave(ctx context.Context, scope WorkflowS
 	out.Wave = &wave
 	return out, nil
 }
+
+// BuilderAgentUpstreamLabel 区分尚未开始和有启动记录未收束，不将账本状态宣称为实时存活。
+func BuilderAgentUpstreamLabel(state string) string {
+	switch workflow.StepState(state) {
+	case workflow.StepPending:
+		return "not started"
+	case workflow.StepRunning:
+		return "started; terminal result not recorded"
+	case workflow.StepUncertain:
+		return "outcome uncertain"
+	default:
+		return state
+	}
+}

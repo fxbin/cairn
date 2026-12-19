@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/domain"
 )
 
@@ -82,7 +81,7 @@ func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []st
 			for _, blocked := range view.Wave.BlockedNodes {
 				upstream := make([]string, 0, len(blocked.Upstream))
 				for _, prior := range blocked.Upstream {
-					upstream = append(upstream, fmt.Sprintf("%s (%s)", prior.ID, builderAgentUpstreamLabel(prior.State)))
+					upstream = append(upstream, fmt.Sprintf("%s (%s)", prior.ID, app.BuilderAgentUpstreamLabel(string(prior.State))))
 				}
 				fmt.Fprintf(command.Stdout, "Blocked %s: waiting on %s\n", blocked.ID, strings.Join(upstream, ", "))
 			}
@@ -102,20 +101,6 @@ func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []st
 	}
 	command.printWorkflowView(view)
 	return ExitOK
-}
-
-// builderAgentUpstreamLabel 区分尚未开始和有启动记录未收束，不将账本状态宣称为实时存活。
-func builderAgentUpstreamLabel(state workflow.StepState) string {
-	switch state {
-	case workflow.StepPending:
-		return "not started"
-	case workflow.StepRunning:
-		return "started; terminal result not recorded"
-	case workflow.StepUncertain:
-		return "outcome uncertain"
-	default:
-		return string(state)
-	}
 }
 
 // workflowBuilderAgentCancelPending 按原启动标识明确取消未派发步骤，不读当前配置。
