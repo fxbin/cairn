@@ -1,4 +1,4 @@
-// [INPUT]: 明确自然语言目标、已准入的当前预设与精确发送确认。
+// [INPUT]: 明确目标及本地固定模板，或已准入的当前预设与精确发送确认。
 // [OUTPUT]: 适用于现有受限 Agent 编排的待审阅候选及保存入口可复核的摘要。
 // [POS]: 只通过有界无工具候选端；不读取工作区正文、不保存、不排期、不启动 Worker。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
@@ -72,6 +73,7 @@ func (service Service) PreviewBuilderAgentDraftSource(ctx context.Context, scope
 	return view, nil
 }
 
+// GenerateBuilderAgentDraftCandidate 仅在精确确认后向已准入模型请求无工具候选。
 func (service Service) GenerateBuilderAgentDraftCandidate(ctx context.Context, scope WorkflowScope, preset, intent, digest string) (BuilderAgentDraftCandidate, error) {
 	v, err := service.PreviewBuilderAgentDraftSource(ctx, scope, preset, intent)
 	if err != nil {
@@ -91,6 +93,44 @@ func (service Service) GenerateBuilderAgentDraftCandidate(ctx context.Context, s
 	if err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
+	return service.sealBuilderAgentDraft(ctx, scope, v.Intent, review)
+}
+
+// TemplateBuilderAgentDraftCandidate 将目标组装成本地双角度审阅草案，不加载预设、不联网、不保存或启动。
+// 两个分支各自拿到目标；汇总依赖双方产出，人工门只接收汇总。
+func (service Service) TemplateBuilderAgentDraftCandidate(ctx context.Context, scope WorkflowScope, template, intent string) (BuilderAgentDraftCandidate, error) {
+	if template != "dual-review" {
+		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: unknown local Agent template (available: dual-review)", workflow.ErrConflict)
+	}
+	intent, err := workflow.ValidateBuilderIntent(intent)
+	if err != nil {
+		return BuilderAgentDraftCandidate{}, err
+	}
+	const evidencePrompt = "找出支持以下目标的证据，注明证据来源，没有证据就明确说明："
+	const gapsPrompt = "独立审阅以下目标，列出反例、缺口和无法判断之处："
+	const limit = workflow.BuilderNodeTextLimit - max(len(evidencePrompt), len(gapsPrompt))
+	if len(intent) > limit || strings.ContainsAny(intent, "\n\r\t") {
+		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: dual-review needs a single-line objective of at most %d UTF-8 bytes; shorten it and preview again", workflow.ErrConflict, limit)
+	}
+	draft := workflow.BuilderDraft{Name: "双角度交叉审阅", Nodes: []workflow.BuilderNode{
+		{ID: "evidence", Kind: "analyse", Goal: evidencePrompt + intent},
+		{ID: "gaps", Kind: "analyse", Goal: gapsPrompt + intent},
+		{ID: "summary", Kind: "summarize", Goal: "对照两路输入，区分支持项、冲突项和待核实项，不把推测写成结论。", DependsOn: []string{"evidence", "gaps"}},
+		{ID: "review", Kind: "human", Goal: "人工核对汇总结论和未决问题，决定是否接受。", DependsOn: []string{"summary"}},
+	}}
+	body, err := json.Marshal(draft)
+	if err != nil {
+		return BuilderAgentDraftCandidate{}, err
+	}
+	review, err := service.PreviewWorkflowBuilder(ctx, scope, intent, body)
+	if err != nil {
+		return BuilderAgentDraftCandidate{}, err
+	}
+	return service.sealBuilderAgentDraft(ctx, scope, intent, review)
+}
+
+// sealBuilderAgentDraft 让固定模板和模型候选共用编排兼容性、规范编码及摘要回读校验。
+func (service Service) sealBuilderAgentDraft(ctx context.Context, scope WorkflowScope, intent string, review workflow.ReviewedBuilderDraft) (BuilderAgentDraftCandidate, error) {
 	if _, err := builderAgentNodes(review.Draft.Nodes); err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
@@ -98,7 +138,7 @@ func (service Service) GenerateBuilderAgentDraftCandidate(ctx context.Context, s
 	if err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
-	roundtrip, err := service.PreviewWorkflowBuilder(ctx, scope, v.Intent, proposal)
+	roundtrip, err := service.PreviewWorkflowBuilder(ctx, scope, intent, proposal)
 	if err != nil || roundtrip.Digest != review.Digest {
 		return BuilderAgentDraftCandidate{}, workflow.ErrConflict
 	}
