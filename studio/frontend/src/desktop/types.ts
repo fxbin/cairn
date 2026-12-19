@@ -1270,6 +1270,30 @@ export interface TaskDetail {
   completion?: { run_id: string; evidence_ref?: { sha256: string } };
 }
 
+export interface PreparedTaskBindingReviewRequest {
+  workspace: string;
+  task_id: string;
+  task_revision: number;
+  workflow_id: string;
+  definition_revision: number;
+}
+
+export interface PreparedTaskBindingFacts extends Omit<PreparedTaskBindingReviewRequest, "workspace"> {
+  reviewed_task_revision: number;
+  definition_id: string;
+  reviewed_plan_digest: string;
+  frozen_artifact_digest: string;
+  max_model_requests?: number;
+  instance_observation: string;
+  config_matches: boolean;
+  stages: { id: string; kind: string }[];
+}
+
+export interface PreparedTaskBindingReview {
+  status: "verified" | "missing" | "stale";
+  facts?: PreparedTaskBindingFacts;
+}
+
 export interface PreparedTaskFirstStartRequest extends TaskContextReadRequest {
   revision: number;
   workflow_id: string;

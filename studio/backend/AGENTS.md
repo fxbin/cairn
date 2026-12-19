@@ -31,6 +31,7 @@ api_builder_data_series.go: 冷读当前工作区明确数据周期的结果，�
 api_recurring_slot_result.go: 仅冷读核验实际周期时隙结果，不启动或重试。
 api_schedule_continuation_run.go: 用户另行触发的显式续跑，沿用桌面运行事件与 App 审批。
 api_schedule_catalog.go: 只读调度登记目录，不接执行和授权。
+api_task_prepared_review.go: 查询选定任务的冻结工作流和实例，不允许指定其他状态根。
 api_task_plan_start.go: 用户再次确认才提交首启，复用持久事件并拒绝重试。
 api_task_plan.go: 从 Studio 预览、保存和复核计划；显式准备只写绑定，不创建 Run。
 api_task.go: 任务查询与控制绑定。时间线分页复用 App 的工作区和来源校验。
