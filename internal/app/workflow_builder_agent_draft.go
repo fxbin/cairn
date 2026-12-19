@@ -106,10 +106,15 @@ func (service Service) TemplateBuilderAgentDraftCandidate(ctx context.Context, s
 	if err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
-	goal := strings.Join(strings.Fields(intent), " ")
+	const evidencePrompt = "找出支持以下目标的证据，注明证据来源，没有证据就明确说明："
+	const gapsPrompt = "独立审阅以下目标，列出反例、缺口和无法判断之处："
+	const limit = workflow.BuilderNodeTextLimit - max(len(evidencePrompt), len(gapsPrompt))
+	if len(intent) > limit || strings.ContainsAny(intent, "\n\r\t") {
+		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: dual-review needs a single-line objective of at most %d UTF-8 bytes; shorten it and preview again", workflow.ErrConflict, limit)
+	}
 	draft := workflow.BuilderDraft{Name: "双角度交叉审阅", Nodes: []workflow.BuilderNode{
-		{ID: "evidence", Kind: "analyse", Goal: "找出支持以下目标的证据，注明证据来源，没有证据就明确说明：" + goal},
-		{ID: "gaps", Kind: "analyse", Goal: "独立审阅以下目标，列出反例、缺口和无法判断之处：" + goal},
+		{ID: "evidence", Kind: "analyse", Goal: evidencePrompt + intent},
+		{ID: "gaps", Kind: "analyse", Goal: gapsPrompt + intent},
 		{ID: "summary", Kind: "summarize", Goal: "对照两路输入，区分支持项、冲突项和待核实项，不把推测写成结论。", DependsOn: []string{"evidence", "gaps"}},
 		{ID: "review", Kind: "human", Goal: "人工核对汇总结论和未决问题，决定是否接受。", DependsOn: []string{"summary"}},
 	}}

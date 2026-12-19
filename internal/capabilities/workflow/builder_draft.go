@@ -27,8 +27,8 @@ const (
 	BuilderProposalLimit = 8192
 	// builderNodeLimit 约束只读原型的节点数。
 	builderNodeLimit = 8
-	// builderNodeTextLimit 约束单个名称和阶段描述的字节数。
-	builderNodeTextLimit = 512
+	// BuilderNodeTextLimit 约束单个名称和阶段描述的字节数。
+	BuilderNodeTextLimit = 512
 )
 
 // BuilderNode 只描述步骤目的和结果依赖；没有执行配置。
@@ -185,6 +185,6 @@ func normalizeBuilderGraph(nodes []BuilderNode) ([]BuilderNode, [][]string, erro
 
 // validBuilderText 不允许无意义、超量或识别到凭据的描述。
 func validBuilderText(value string) bool {
-	return len(value) > 0 && len(value) <= builderNodeTextLimit && utf8.ValidString(value) &&
+	return len(value) > 0 && len(value) <= BuilderNodeTextLimit && utf8.ValidString(value) &&
 		!strings.ContainsFunc(value, unicode.IsControl) && string(contract.Redact([]byte(value))) == value
 }
