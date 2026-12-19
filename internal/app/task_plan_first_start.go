@@ -1,6 +1,6 @@
 // [INPUT]: 用户明确发出的首次开始请求、当前任务修订和准备绑定身份；可显式限定目标交接。
 // [OUTPUT]: 目标首启可接回已挂接但未派发的原实例；只有创建记录时给出只读核对命令，不补跑。
-// [POS]: App 在原工作区锁内复核绑定及可选目标前缀；限额周期只认内部领取；定时调度与后续继续各自独立。
+// [POS]: App 在原工作区锁内复核绑定及可选目标前缀；限额周期只认内部领取；独立手动 Host 只允许已准备的有限单任务首次派发。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -22,6 +22,7 @@ type PreparedTaskFirstStartOptions struct {
 	OnEvent            EventSink
 	recurringClaim     *RecurringSlotClaim
 	goal               *firstStartGoalBinding
+	manualHost         bool
 }
 
 // firstStartGoalBinding 只在调用者显式选择目标首启时携带清单，不授予通用启动或重试权限。
@@ -55,8 +56,8 @@ func (service Service) StartPreparedTaskWorkflow(ctx context.Context, scope Task
 	if !attached {
 		return view, ErrTaskConflict
 	}
-	if options.goal != nil {
-		return service.driveTaskWorkflowAtSequence(ctx, scope, view, options.OnEvent, goalFirstDispatchSequence)
+	if options.goal != nil || options.manualHost {
+		return service.driveTaskWorkflowAtSequence(ctx, scope, view, options.OnEvent, firstDispatchSequence)
 	}
 	return service.driveTaskWorkflow(ctx, scope, view, options.OnEvent)
 }
@@ -68,6 +69,11 @@ func checkPreparedTaskFirstStart(ctx context.Context, scope TaskScope, hash stri
 		workflow.ID(binding.WorkflowID) != options.WorkflowID || binding.DefinitionRevision != options.DefinitionRevision ||
 		binding.ReviewedPlanDigest == "" || len(view.Assignments) != 0 {
 		return ErrTaskConflict
+	}
+	if options.manualHost {
+		if err := checkManualHostPreparedBinding(scope, hash, view); err != nil {
+			return err
+		}
 	}
 	if workflow.IsScheduleDispatchWorkflowID(options.WorkflowID) {
 		return ErrScheduleInitialStartRequired
@@ -88,7 +94,7 @@ func checkPreparedTaskFirstStart(ctx context.Context, scope TaskScope, hash stri
 }
 
 // 创建事件是唯一允许首派发的链头；任何后续事件都必须走原有继续或对账路径。
-const goalFirstDispatchSequence = 1
+const firstDispatchSequence = 1
 
 // checkAttachedGoalFirstDispatch 只接回挂接后立即中断的实例，不做自动补跑。
 func (service Service) checkAttachedGoalFirstDispatch(ctx context.Context, scope TaskScope, hash string, view TaskView, options PreparedTaskFirstStartOptions) error {
@@ -99,7 +105,7 @@ func (service Service) checkAttachedGoalFirstDispatch(ctx context.Context, scope
 		options.Revision <= b.AuthorizedRevision || options.Revision-b.AuthorizedRevision != 1 ||
 		workflow.ID(b.WorkflowID) != options.WorkflowID || b.DefinitionRevision != options.DefinitionRevision ||
 		workflow.IsScheduleDispatchWorkflowID(options.WorkflowID) || len(view.Assignments) != 0 ||
-		wf == nil || wf.Sequence != goalFirstDispatchSequence || wf.Phase != "ready" || wf.ResumeIndex != 0 ||
+		wf == nil || wf.Sequence != firstDispatchSequence || wf.Phase != "ready" || wf.ResumeIndex != 0 ||
 		wf.Finished || wf.Paused || wf.PendingApproval != nil || wf.PendingReconcile != nil || len(wf.RequiresReconcile) != 0 {
 		return ErrTaskConflict
 	}
