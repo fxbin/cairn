@@ -45,7 +45,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 少手填 JSON
 
-- `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
+- `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。若要跨进程续查，可在组批时加 `--handoff`，直接把输出保存为交接 JSON，再交给 `task resume-goal-handoff`，不用保存中间清单或再次输入目标修订。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
 - 已验收任务用 `cairn task get <任务ID> --memory-status` 查当前修订、已通过标准和本地候选。能区分未捕获、有效、已撤销、已替代、已过期，以及尚无可用验收来源。不需要先查候选 ID；不会创建、恢复或续期候选。普通 `task get` 不读取记忆。
 - 需要把某项已通过标准对应的审查 Run 留作本地记忆时，先执行 `cairn memory capture-task <任务ID> --task-revision <已验收修订> --criterion-id <标准ID> --workspace <工作区> --state-dir <状态目录> --json`，核对审查证据、候选 ID 和到期时间。原命令加 `--confirm-digest <预览摘要>` 才会写入。可按同一工作区用 `memory inspect <候选ID>` 查证或 `memory revoke` 撤回。库中仅存该次 Run 的结构化结果；同 Run 的不同标准不会生成多条记忆，标准正文不会进入记忆，也不会自动推荐或注入。
 - 冷续审阅目标时，在原有 `task review-goal-next` 加 `--evaluate-predecessor-memory`，可自动找出同一目标清单最近已验收项的有效本地候选，逐条对照下一计划中的标准 ID、原文、必需性与检查标识。不匹配、到期或撤销不产生可用引用；不显示标准正文、不假定检查语义等价。对照成功后，可把给出的 `--expect-memory-review <摘要>` 传给同一审阅命令（保留显式开启选项），或传给 `task prepare-goal-next`，在准备绑定前持锁重核并拒绝变化。省略记忆选项仍可按原流程独立审阅和准备；不会写记忆、改计划、注入模型、执行任务或替代人工验收。 如需实际复用做事标准，用同一审阅命令加 `--show-memory-guidance --expect-memory-review <预览摘要>`，查看精确匹配的原句、必需性和检查标识，作为下一项人工复验清单。失效摘要不会显示正文；不携带历史提示、日志或运行输出，也不能沿用历史合格结论。 另加 `--memory-criterion <标准ID>` 可只检查该项为何匹配或不匹配（例如原句、必需性或检查列表改变）；显式展示复验清单时只揭示该项正文，摘要仍固定整份审阅。

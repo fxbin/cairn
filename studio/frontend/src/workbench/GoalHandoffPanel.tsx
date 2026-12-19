@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
  * [OUTPUT]: 宿主核验的任务次序、本次阻塞原因、下一步复查线索和标准覆盖，不从文件直接渲染进度。
- * [POS]: 只读任务中心面板，无自动读取、轮询、保存或执行。
+ * [POS]: 只读任务中心面板，核验反馈不移动键盘焦点，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
@@ -69,12 +69,16 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
     }
   }
 
+  const preview = view?.progress.preview;
   return (
     <details className="wb-wf-history-record">
       <summary>目标任务与验收标准</summary>
       <p>选取由 <code>cairn task export-goal-handoff</code> 导出的 JSON。只核验当前工作区的记录，不启动或批准任务。</p>
       <label>目标交接文件 <input type="file" accept=".json,application/json" onChange={(event) => select(event.currentTarget.files?.[0] ?? null)} /></label>
-      <button type="button" disabled={!file || !workspace || busy} onClick={() => void inspect()}>{busy ? "正在核验…" : view ? "重新核验" : "读取进度"}</button>
+      <button type="button" disabled={!file || !workspace} aria-disabled={busy || undefined} onClick={() => void inspect()}>{busy ? "正在核验…" : view ? "重新核验" : "读取进度"}</button>
+      <p role="status" aria-atomic="true" className={preview ? undefined : "wb-sr-only"}>
+        {busy ? "正在核验目标交接文件。" : preview ? `${statuses[preview.status] ?? preview.status}；连续已验收 ${preview.accepted_prefix}/${preview.total} 项。不代表目标已验收。` : ""}
+      </p>
       {error && <p role="alert">{error}</p>}
       {view && <GoalFacts view={view} />}
     </details>
@@ -87,7 +91,6 @@ function GoalFacts({ view: { progress, coverage } }: { view: GoalHandoffInspecti
   return (
     <section aria-label="目标核验结果">
       <h3>目标 <code>{p.goal_task_id}</code> · 修订 {p.goal_revision}</h3>
-      <p role="status">{statuses[p.status] ?? p.status}；连续已验收 {p.accepted_prefix}/{p.total} 项。不代表目标已验收。</p>
       <ol aria-label="有序子任务">
         {progress.items.map((item) => <li key={item.position}>
           <code>{item.task_id}</code> · {item.criterion_id} · {statuses[item.status] ?? item.status}

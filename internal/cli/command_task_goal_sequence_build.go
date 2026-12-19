@@ -1,5 +1,5 @@
 // [INPUT]: 显式目标/子任务修订、顺序、标准映射或精确合同匹配及本地作用域。
-// [OUTPUT]: stdout 单个可传给 next-preview 的 JSON 清单；失败无部分输出。
+// [OUTPUT]: stdout 单个可传给 next-preview 的 JSON 清单，或带有重核检查点的交接封套；失败无部分输出。
 // [POS]: 只读 CLI 适配，不写文件、不绑定或运行计划。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,11 +16,12 @@ import (
 	"github.com/fxbin/cairn/internal/app"
 )
 
-// taskBuildGoalSequence 向 stdout 输出既有已保存计划的有序版本锚点。
+// taskBuildGoalSequence 向 stdout 输出既有已保存计划的有序版本锚点，可在同一调用中按原交接入口复核并导出。
 func (command Command) taskBuildGoalSequence(ctx context.Context, arguments []string) int {
 	const label = "task build-goal-sequence"
-	flags := command.appFlags(label, "<goal-task-id> --task-revision <n> (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path>")
+	flags := command.appFlags(label, "<goal-task-id> --task-revision <n> [--handoff] (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path>")
 	revision := flags.Uint64("task-revision", 0, "exact current goal task revision")
+	handoff := flags.Bool("handoff", false, "export a revalidated, resumable goal handoff instead of the ordered manifest; no start or approval")
 	var items []app.GoalSequenceItem
 	flags.Func("item", "ordered child plan criterion-id:task-id:task-revision:definition-revision (repeatable)", func(value string) error {
 		item, err := parseGoalSequenceItem(value)
@@ -47,10 +49,24 @@ func (command Command) taskBuildGoalSequence(ctx context.Context, arguments []st
 	if len(plans) != 0 {
 		build, items = command.Service.BuildMatchingGoalSequence, plans
 	}
-	manifest, err := build(ctx, scope, app.TaskID(flags.Arg(0)), *revision, items)
+	goalID := app.TaskID(flags.Arg(0))
+	manifest, err := build(ctx, scope, goalID, *revision, items)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
+	}
+	if *handoff {
+		raw, err := json.Marshal(manifest)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return ExitFailed
+		}
+		result, err := command.Service.ExportGoalHandoff(ctx, scope, goalID, *revision, raw)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		return command.writeJSONOutput(label, result)
 	}
 	return command.writeJSONOutput(label, manifest)
 }
