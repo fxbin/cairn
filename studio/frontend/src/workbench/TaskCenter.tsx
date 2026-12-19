@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步；已观察的步骤变化只提示一次。
+ * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -209,7 +209,7 @@ export default function TaskCenter(props: TaskCenterProps) {
           </aside>
           {selected.item.source_state === "known" ? (
             <TaskCenterDetail
-              key={selected.item.id}
+              key={JSON.stringify([workspace, selected.item.id])}
               {...props}
               item={selected.item}
               liveInstance={selected.instance}
@@ -319,11 +319,13 @@ interface ObservedSteps {
   workflowId: string;
   sequence: number;
   states: Map<string, string>;
+  phase?: string;
 }
 
-/** 仅为同任务、同绑定的更新序号中实际变化的步骤提示一次，不改展示状态。 */
-function useObservedStepFeedback(task: TaskDetail, workflow: WorkflowInstanceView | undefined, observable: boolean) {
+/** 仅对同任务、同绑定的持久状态变化提供反馈。读屏提示不依赖动画，也不改变焦点。 */
+function useObservedProgressFeedback(task: TaskDetail, workflow: WorkflowInstanceView | undefined, observable: boolean) {
   const previous = useRef<ObservedSteps | null>(null);
+  const [reviewNotice, setReviewNotice] = useState("");
   const list = useRef<HTMLOListElement | null>(null);
   const playing = useRef<Animation[]>([]);
 
@@ -347,13 +349,21 @@ function useObservedStepFeedback(task: TaskDetail, workflow: WorkflowInstanceVie
     if (!observable || !workflow || !sequence || !workflow.steps.length ||
         !task.workflow_binding?.attached || task.workflow_binding.workflow_id !== workflow.workflow_id ||
         task.workflow?.workflow_id !== workflow.workflow_id || task.workflow.sequence !== sequence ||
-        workflow.task_id !== task.id) return;
+        workflow.task_id !== task.id || task.workflow.task_id !== task.id ||
+        task.workflow.phase !== workflow.phase) return;
 
     const prior = previous.current;
     const same = prior?.workflowId === workflow.workflow_id && prior.taskId === task.id;
     if (same && sequence <= prior.sequence) return;
     const states = new Map(workflow.steps.map((step) => [step.id, step.state]));
-    previous.current = { taskId: task.id, workflowId: workflow.workflow_id, sequence, states };
+    previous.current = { taskId: task.id, workflowId: workflow.workflow_id, sequence, states, phase: workflow.phase };
+    const waitingForReview = workflow.phase === "waiting_human" && !workflow.finished && !workflow.paused &&
+      !workflow.pending_approval && !workflow.pending_reconcile && task.state === "active";
+    if (!same || !waitingForReview) {
+      setReviewNotice("");
+    } else if (prior.phase && prior.phase !== "waiting_human" && prior.phase !== "binding_unconfirmed") {
+      setReviewNotice("当前工作流已进入人工验收。请查看任务进度中的下一步。");
+    }
     for (const animation of playing.current) animation.cancel();
     playing.current = [];
     if (!same || !window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) return;
@@ -366,14 +376,15 @@ function useObservedStepFeedback(task: TaskDetail, workflow: WorkflowInstanceVie
         { duration: stepFeedbackDurationMs, easing: "ease-out" },
       ));
     }
-  }, [task.id, task.workflow_binding, task.workflow, workflow, observable]);
+  }, [task.id, task.state, task.workflow_binding, task.workflow, workflow, observable]);
 
-  return list;
+  return { stepList: list, reviewNotice };
 }
 
 /** 摘要只计同一工作流的已记录步骤，以人工决定、核验缺口优先。 */
-function TaskProgressSummary({ task, workflow, run, current, missingHistory, verificationFailed }: {
+function TaskProgressSummary({ task, workflow, liveWorkflow, run, current, missingHistory, verificationFailed }: {
   task: TaskDetail;
+  liveWorkflow?: WorkflowInstanceView;
   workflow?: WorkflowInstanceView;
   run?: RunHistoryView;
   current: boolean;
@@ -382,7 +393,7 @@ function TaskProgressSummary({ task, workflow, run, current, missingHistory, ver
 }) {
   const cue = taskStatusCue(task, workflow, run, current, missingHistory, verificationFailed);
   const observable = current && !missingHistory;
-  const stepList = useObservedStepFeedback(task, workflow, observable);
+  const { stepList, reviewNotice } = useObservedProgressFeedback(task, liveWorkflow, observable);
   const steps = observable ? workflow?.steps ?? [] : [];
   const kindCounts = new Map<string, number>();
   const positions = new Map<string, number>();
@@ -390,6 +401,7 @@ function TaskProgressSummary({ task, workflow, run, current, missingHistory, ver
   const complete = steps.filter((step) => step.state === "succeeded").length;
   return (
     <section className="wb-task-overview" aria-label="任务进度摘要">
+      <span className="wb-sr-only" role="status" aria-atomic="true">{reviewNotice}</span>
       <div className="wb-task-overview-heading">
         <h3>当前进度</h3>
         {steps.length > 0 && <span className="wb-task-step-count"><strong>{complete}</strong> / {steps.length} 步已完成</span>}
@@ -539,7 +551,7 @@ function TaskCenterDetail({
         <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
         <span className="wb-badge">{taskLabels[detail.state]}</span>
       </div>
-      <TaskProgressSummary task={detail} workflow={workflow} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
+      <TaskProgressSummary task={detail} workflow={workflow} liveWorkflow={instance} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
         verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />
       <details className="wb-task-disclosure">
         <summary>验收条件与任务标识</summary>
