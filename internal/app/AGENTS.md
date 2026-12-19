@@ -7,6 +7,9 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 ## 成员
 
 runtime_host_dispatch_gate_unix.go / runtime_host_dispatch_gate_unsupported.go: 协调手动监督宿主的下一项入场和取消请求，不授予执行或接管权限。
+runtime_host_control_scope.go: 共用独立宿主私有工作区和状态根核对、进程停止/关闭标记；不授予任务权限。
+runtime_host_control_receipt_unix.go / runtime_host_control_receipt_unsupported.go: 私有窄回执的只读非阻塞打开。
+runtime_host_service_status.go: 冷读有界私有宿主停止、关闭及监督槽回执，不读取模型或工作流。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
