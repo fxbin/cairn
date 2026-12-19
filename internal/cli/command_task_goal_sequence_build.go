@@ -56,10 +56,24 @@ func parseGoalSequenceItem(raw string) (app.GoalSequenceItem, error) {
 	if len(fields) != 4 || fields[0] == "" || fields[1] == "" {
 		return app.GoalSequenceItem{}, invalid
 	}
-	taskRevision, taskErr := strconv.ParseUint(fields[2], 10, 64)
-	definitionRevision, defErr := strconv.ParseUint(fields[3], 10, 64)
+	plan, err := parseGoalPlanRef(fields[1:])
+	if err != nil {
+		return app.GoalSequenceItem{}, invalid
+	}
+	plan.CriterionID = fields[0]
+	return plan, nil
+}
+
+// parseGoalPlanRef 只读显式任务标识和两级正整数修订，交由业务层核对已保存版本。
+func parseGoalPlanRef(fields []string) (app.GoalSequenceItem, error) {
+	invalid := fmt.Errorf("expected task-id:task-revision:definition-revision")
+	if len(fields) != 3 || fields[0] == "" {
+		return app.GoalSequenceItem{}, invalid
+	}
+	taskRevision, taskErr := strconv.ParseUint(fields[1], 10, 64)
+	definitionRevision, defErr := strconv.ParseUint(fields[2], 10, 64)
 	if taskErr != nil || defErr != nil || taskRevision == 0 || definitionRevision == 0 {
 		return app.GoalSequenceItem{}, invalid
 	}
-	return app.GoalSequenceItem{CriterionID: fields[0], TaskID: app.TaskID(fields[1]), TaskRevision: taskRevision, DefinitionRevision: definitionRevision}, nil
+	return app.GoalSequenceItem{TaskID: app.TaskID(fields[0]), TaskRevision: taskRevision, DefinitionRevision: definitionRevision}, nil
 }

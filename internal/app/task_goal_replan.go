@@ -1,4 +1,4 @@
-// [INPUT]: 旧目标交接和操作者明确选择的替换后缀或下一批缺项计划。
+// [INPUT]: 旧目标交接和操作者明确选择的替换后缀或下一批缺项计划、固定修订的候选子任务合同。
 // [OUTPUT]: 保留已核验前缀的冻结清单；普通重排保持范围，整批验收后可显式补入未覆盖标准。
 // [POS]: 只读规划，不写任务和工作流，不变更审批，不绕开待对账工作。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,18 +15,32 @@ import (
 	"github.com/fxbin/cairn/internal/capabilities/task"
 )
 
+// goalRevisionMode 区分替换、显式指定标准以及从冻结合同推导标准的续批。
+type goalRevisionMode uint8
+
+const (
+	goalReplaceSuffix goalRevisionMode = iota
+	goalExtendListed
+	goalExtendMatching
+)
+
 // ReplanGoalSequence 从可重验的旧交接显式替换未完成后缀，保留已验收及正在处理的原记录。
 func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem) (GoalHandoff, error) {
-	return service.reviseGoalSequence(ctx, scope, previous, replacement, false)
+	return service.reviseGoalSequence(ctx, scope, previous, replacement, goalReplaceSuffix)
 }
 
 // ExtendAcceptedGoalSequence 仅在原清单逐项验收后，为同一目标修订中尚未列入的标准追加待审计划。
 func (service Service) ExtendAcceptedGoalSequence(ctx context.Context, scope TaskScope, previous []byte, additions []GoalSequenceItem) (GoalHandoff, error) {
-	return service.reviseGoalSequence(ctx, scope, previous, additions, true)
+	return service.reviseGoalSequence(ctx, scope, previous, additions, goalExtendListed)
+}
+
+// ExtendMatchingGoalPlans 从显式给定的有序子计划生成下一批交接。标准 ID 只在各自合同内有效，不按名称猜测关联。
+func (service Service) ExtendMatchingGoalPlans(ctx context.Context, scope TaskScope, previous []byte, plans []GoalSequenceItem) (GoalHandoff, error) {
+	return service.reviseGoalSequence(ctx, scope, previous, plans, goalExtendMatching)
 }
 
 // reviseGoalSequence 共用交接重核、变更项准入及输出复核；追加模式不得替换任何已有任务。
-func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem, extendAccepted bool) (GoalHandoff, error) {
+func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem, mode goalRevisionMode) (GoalHandoff, error) {
 	if len(replacement) == 0 || len(replacement) > goalNextMaxCandidates {
 		return GoalHandoff{}, fmt.Errorf("%w: a nonempty bounded suffix is required", ErrTaskConflict)
 	}
@@ -39,9 +53,15 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	if prefix+len(replacement) > goalNextMaxCandidates {
 		return GoalHandoff{}, fmt.Errorf("%w: resulting sequence exceeds %d items", ErrTaskConflict, goalNextMaxCandidates)
 	}
-	if extendAccepted {
+	if mode != goalReplaceSuffix {
 		if reviewed.Status != goalNextListAccepted {
 			return GoalHandoff{}, fmt.Errorf("%w: extension requires every listed task to be accepted", ErrTaskConflict)
+		}
+		if mode == goalExtendMatching {
+			replacement, err = service.matchGoalPlans(ctx, scope, reviewed, replacement)
+			if err != nil {
+				return GoalHandoff{}, err
+			}
 		}
 		coverage, err := service.goalCriteriaFromProgress(ctx, scope, projectGoalProgress(scan))
 		if err != nil {
@@ -67,7 +87,7 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	if slices.Equal(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replacement did not change the sequence", ErrTaskConflict)
 	}
-	if !extendAccepted && !sameGoalSequenceCriteria(old, manifest.Candidates) {
+	if mode == goalReplaceSuffix && !sameGoalSequenceCriteria(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replanning must preserve exactly the original goal criterion coverage", ErrTaskConflict)
 	}
 	raw, err := canonicaljson.Marshal(manifest)
@@ -90,6 +110,63 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 		return GoalHandoff{}, fmt.Errorf("%w: goal sequence evidence changed during replanning", ErrTaskConflict)
 	}
 	return result, nil
+}
+
+// matchGoalPlans 只接受与唯一目标标准同正文、同必需性、同有序检查的子标准；不把匹配当作验收。
+func (service Service) matchGoalPlans(ctx context.Context, scope TaskScope, reviewed GoalNextTaskPreview, plans []GoalSequenceItem) ([]GoalSequenceItem, error) {
+	goal, err := service.GetTask(ctx, scope, reviewed.GoalTaskID)
+	if err != nil {
+		return nil, err
+	}
+	parent, structured, err := goal.Definition.Contract()
+	if err != nil {
+		return nil, err
+	}
+	if !structured || goal.Revision != reviewed.GoalRevision {
+		return nil, ErrTaskConflict
+	}
+	matched := slices.Clone(plans)
+	claimed := make(map[string]bool, len(plans))
+	for i, plan := range plans {
+		if plan.CriterionID != "" || !taskPlannerTextAllowed(string(plan.TaskID)) || plan.TaskID == goal.ID || plan.TaskRevision == 0 || plan.DefinitionRevision == 0 {
+			return nil, fmt.Errorf("%w: expected an unmapped, pinned child at item %d", ErrTaskConflict, i+1)
+		}
+		view, err := service.GetTask(ctx, scope, plan.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if view.Revision != plan.TaskRevision || view.State != task.Active || view.Definition.IssueSource != nil || goalReplanLocked(view) {
+			return nil, fmt.Errorf("%w: matching requires an exact unstarted local child at item %d", ErrTaskConflict, i+1)
+		}
+		child, structured, err := view.Definition.Contract()
+		if err != nil {
+			return nil, err
+		}
+		if !structured {
+			return nil, fmt.Errorf("%w: child at item %d lacks structured criteria", ErrTaskConflict, i+1)
+		}
+		id := ""
+		for _, c := range child.Criteria {
+			for _, p := range parent.Criteria {
+				if c.Statement != p.Statement || c.Required != p.Required || !slices.Equal(c.Checks, p.Checks) {
+					continue
+				}
+				if id != "" && id != p.ID {
+					return nil, fmt.Errorf("%w: ambiguous parent criteria at item %d; provide an explicit criterion mapping", ErrTaskConflict, i+1)
+				}
+				id = p.ID
+			}
+		}
+		if id == "" {
+			return nil, fmt.Errorf("%w: no exact parent criterion at item %d; provide an explicit criterion mapping", ErrTaskConflict, i+1)
+		}
+		if claimed[id] {
+			return nil, fmt.Errorf("%w: multiple proposed children match the same criterion; provide an explicit criterion mapping", ErrTaskConflict)
+		}
+		claimed[id] = true
+		matched[i].CriterionID = id
+	}
+	return matched, nil
 }
 
 // checkGoalReplanSuffix 要求不可移动的旧任务保留原位置与原锚；新选择只能是未启动的本地任务。

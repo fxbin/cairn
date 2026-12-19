@@ -1,5 +1,5 @@
 // [INPUT]: 工作区内已验收的任务锚点与显式冻结的本地两臂决策记录。
-// [OUTPUT]: 导出已验收来源，或报告指定案例的汇总及可选逐案对照，不认证试验来源、不写入记忆。
+// [OUTPUT]: 复用应用层来源锚，导出已验收来源，或报告指定案例的汇总及可选逐案对照，不认证试验来源、不写入记忆。
 // [POS]: 带外只读评测，不进入 Agent 执行、验收或晋升链。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -68,17 +68,7 @@ type ProjectExperienceCompareOptions struct {
 }
 
 // ProjectExperienceSource 只绑定一次已验收的任务事实，不证明某条经验导致任务成功。
-type ProjectExperienceSource struct {
-	WorkspaceHash    string     `json:"workspace_hash"`
-	TaskID           app.TaskID `json:"task_id"`
-	TaskRevision     uint64     `json:"task_revision"`
-	CriterionID      string     `json:"criterion_id"`
-	ReviewRunID      string     `json:"review_run_id"`
-	ReviewSequence   uint64     `json:"review_sequence"`
-	ReviewEventHash  string     `json:"review_event_hash"`
-	AcceptanceDigest string     `json:"acceptance_digest"`
-	EvidenceSHA256   string     `json:"evidence_sha256"`
-}
+type ProjectExperienceSource = app.AcceptedTaskCriterion
 
 // projectExperienceCase 冻结同样的输入和事先确定的判分决定。
 type projectExperienceCase struct {
@@ -199,29 +189,7 @@ func AcceptedProjectExperienceSource(ctx context.Context, service app.Service, s
 
 // readAcceptedExperienceSource 从同一快照读取已验收事实及冻结定义，不导出任务原文。
 func readAcceptedExperienceSource(ctx context.Context, service app.Service, scope app.TaskScope, id app.TaskID, revision uint64, criterionID string) (ProjectExperienceSource, task.Definition, error) {
-	if strings.TrimSpace(string(id)) == "" || revision == 0 || strings.TrimSpace(criterionID) == "" {
-		return ProjectExperienceSource{}, task.Definition{}, errors.New("task, task revision and criterion are required")
-	}
-	view, err := service.GetTask(ctx, scope, id)
-	if err != nil {
-		return ProjectExperienceSource{}, task.Definition{}, fmt.Errorf("load accepted task source: %w", err)
-	}
-	// GetTask 已从绑定的工作流、审查终态及制品重核 Completion，不能仅凭任务状态导出。
-	completion := view.Completion
-	if view.ID != id || view.Revision != revision || view.State != task.Completed || view.Workflow == nil ||
-		view.Workflow.Verification == nil || completion == nil || completion.EvidenceRef == nil {
-		return ProjectExperienceSource{}, task.Definition{}, errors.New("comparison source does not match an accepted workflow")
-	}
-	for _, criterion := range view.Workflow.Verification.Evaluation.Criteria {
-		if criterion.CriterionID == criterionID && criterion.Verdict == contract.VerdictPassed {
-			return ProjectExperienceSource{
-				WorkspaceHash: view.WorkspaceHash, TaskID: view.ID, TaskRevision: view.Revision, CriterionID: criterionID,
-				ReviewRunID: string(completion.RunID), ReviewSequence: completion.Sequence, ReviewEventHash: completion.EventHash,
-				AcceptanceDigest: completion.AcceptanceDigest, EvidenceSHA256: completion.EvidenceRef.SHA256,
-			}, view.Definition, nil
-		}
-	}
-	return ProjectExperienceSource{}, task.Definition{}, errors.New("comparison source criterion was not passed")
+	return service.ReadAcceptedTaskCriterion(ctx, scope, id, revision, criterionID)
 }
 
 // acceptedCriterionAdviceDigest 仅以验收合同中指定标准原文的 UTF-8 字节作为变体输入，不推断经验或因果。

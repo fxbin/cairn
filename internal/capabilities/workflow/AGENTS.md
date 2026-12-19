@@ -20,6 +20,7 @@ schedule_recurring.go: 有限周期合同和精确槽位键；纯观察、不授
 builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，不派发。
 builder_draft.go: 有界动态工作流依赖图提议，只读、不作为可执行定义。
 builder_data_plan.go: 冻结依赖图加独立提供的有界固定文本运算，消费实际数据、不触及外部资源。
+builder_data_waves.go: 按冻结拓扑波次以独立节点输入运行固定文本运算，最多六路，不改变现有 Agent 执行。
 schedule_test.go: 触发、错过策略、运行缺失、并发与所有者回归。
 step.go: 步骤状态机与恢复位置。不确定副作用先对账。
 step_test.go: 步骤迁移、取消、恢复与重复身份回归。

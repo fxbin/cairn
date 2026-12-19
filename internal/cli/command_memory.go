@@ -1,4 +1,4 @@
-// memory 系列子命令。
+// memory 系列子命令，包含已验收任务的显式证据捕获。
 // Author: fxbin
 package cli
 
@@ -11,10 +11,12 @@ import (
 
 func (command Command) memory(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "memory requires capture, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
+		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
 		return ExitUsage
 	}
 	switch arguments[0] {
+	case "capture-task":
+		return command.memoryCaptureTask(ctx, arguments[1:])
 	case "capture":
 		return command.memoryCapture(ctx, arguments[1:])
 	case "recall":
@@ -36,7 +38,7 @@ func (command Command) memory(ctx context.Context, arguments []string) int {
 	case "telemetry":
 		return command.memoryTelemetry(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "memory requires capture, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
+		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
 		return ExitUsage
 	}
 }

@@ -29,6 +29,7 @@ sideDiscussion.css: 旁路问答、选段、回执布局。
 ScheduleCatalog.tsx: 工作流页中的只读调度登记，按用户请求加载与分页，不推断执行状态。
 ScheduleDetail.tsx: 按需展示授权与执行证据；不把确认或领取当作运行。
 ScheduleContinuation.tsx: 单条登记的独立授权，确认不启动；另行续跑动作复用工作流审批。
+PreparedTaskBindingPanel.tsx: 按明确修订查看已绑定的冻结定义及责任步骤，不启动或确认。
 SavedTaskPlanReview.tsx: 独立查看已保存计划及前置条件；可显式准备但不开始运行。
 PlannerCandidateReview.tsx: 原计划旁边审阅用户提供的有界候选，不接保存或执行。
 RecurringAutomationPanel.tsx: 同页展示已审阅配方与可选冻结草案，管理精确时隙授权，分开审阅和明确确认前台运行，查询与取消不替代时隙事实；点击结果时重新核验后跳转到同工作区的任务。

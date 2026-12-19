@@ -1,5 +1,5 @@
 // [INPUT]: 明确冻结草案和操作员提供的确定性数据绑定。
-// [OUTPUT]: 精确审阅凭据或同步实际运算结果，完全不改变持久工作流状态。
+// [OUTPUT]: 精确审阅凭据或本地串行及有界并行运算结果，完全不改变持久工作流状态。
 // [POS]: 只处理显式数据、不外发、不创建 Agent Run 或调度。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -14,6 +14,9 @@ import (
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
+
+// BuilderDataParallelLimit 是调用端可展示的本地数据并行上限。
+const BuilderDataParallelLimit = workflow.BuilderLocalParallelLimit
 
 // BuilderDataOptions 锚定明确的冻结版本与供复核的运算输入。
 type BuilderDataOptions struct {
@@ -38,6 +41,7 @@ type BuilderDataReview struct {
 	Revision    uint64                `json:"draft_revision"`
 	DraftDigest string                `json:"draft_digest"`
 	Steps       []BuilderDataStepView `json:"steps"`
+	MaxParallel int                   `json:"max_parallel,omitempty"`
 	Digest      string                `json:"digest"`
 }
 
@@ -68,6 +72,42 @@ func (service Service) ExecuteBuilderData(ctx context.Context, scope WorkflowSco
 		return BuilderDataExecution{}, err
 	}
 	return BuilderDataExecution{Review: review, Results: results}, nil
+}
+
+// PreviewBuilderDataWaves 把明确的本地并发上限纳入同一冻结数据计划的审阅摘要。
+func (service Service) PreviewBuilderDataWaves(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, limit int) (BuilderDataReview, error) {
+	review, _, err := service.compileBuilderDataWaves(ctx, scope, options, limit)
+	return review, err
+}
+
+// ExecuteBuilderDataWaves 只接受同一有界并发计划的精确确认，不接受串行、模型或周期摘要。
+func (service Service) ExecuteBuilderDataWaves(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, limit int, expected string) (BuilderDataExecution, error) {
+	review, plan, err := service.compileBuilderDataWaves(ctx, scope, options, limit)
+	if err != nil {
+		return BuilderDataExecution{}, err
+	}
+	if expected == "" || expected != review.Digest {
+		return BuilderDataExecution{}, fmt.Errorf("%w: exact local wave review digest required", workflow.ErrConflict)
+	}
+	results, err := workflow.ExecuteBuilderLocalWaves(ctx, plan, limit)
+	if err != nil {
+		return BuilderDataExecution{}, err
+	}
+	return BuilderDataExecution{Review: review, Results: results}, nil
+}
+
+// compileBuilderDataWaves 只进入纯文本编译入口；并发模式与上限都绑定到确认。
+func (service Service) compileBuilderDataWaves(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, limit int) (BuilderDataReview, workflow.BuilderDataPlan, error) {
+	if limit < 1 || limit > workflow.BuilderLocalParallelLimit {
+		return BuilderDataReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
+	}
+	review, plan, err := service.compileBuilderData(ctx, scope, options)
+	if err != nil {
+		return BuilderDataReview{}, workflow.BuilderDataPlan{}, err
+	}
+	review.MaxParallel = limit
+	review.Digest, err = builderDataReviewDigest("cairn-builder-local-waves-v1", review)
+	return review, plan, err
 }
 
 // compileBuilderData 复用冻结草案完整性检查，并隔离文本运算与其他审阅模式的摘要。
@@ -102,11 +142,17 @@ func (service Service) compileBuilderDataMode(ctx context.Context, scope Workflo
 		}
 		view.Steps = append(view.Steps, row)
 	}
-	body, err := json.Marshal(view)
+	view.Digest, err = builderDataReviewDigest("cairn-builder-data-review-v1", view)
+	return view, plan, err
+}
+
+// builderDataReviewDigest 按原口径编码摘要为空的审阅正文。
+func builderDataReviewDigest(label string, review BuilderDataReview) (string, error) {
+	review.Digest = ""
+	body, err := json.Marshal(review)
 	if err != nil {
-		return BuilderDataReview{}, workflow.BuilderDataPlan{}, err
+		return "", err
 	}
-	sum := sha256.Sum256(append([]byte("cairn-builder-data-review-v1\x00"), body...))
-	view.Digest = fmt.Sprintf("sha256:%x", sum)
-	return view, plan, nil
+	sum := sha256.Sum256(append([]byte(label+"\x00"), body...))
+	return fmt.Sprintf("sha256:%x", sum), nil
 }
