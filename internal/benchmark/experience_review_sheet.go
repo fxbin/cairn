@@ -1,5 +1,5 @@
 // [INPUT]: 一份显式冻结的本地对照计划及其原始文件摘要。
-// [OUTPUT]: 案例摘要索引与两臂空白表，或一份可独立填写的臂声明。
+// [OUTPUT]: 案例摘要索引与两臂空白表，一份可独立填写的臂声明，或普通表仍待人工填写的位置。
 // [POS]: 带外离线制表，不读取案例、评估器、经验正文或任务状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -59,6 +59,49 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 		return nil, errors.New("experience review sheet exceeds 1 MiB")
 	}
 	return json.RawMessage(raw), nil
+}
+
+// ProjectExperienceReviewProgress 只说明填写覆盖度，不携带任何实际决定、预期或得分。
+type ProjectExperienceReviewProgress struct {
+	Kind              string                             `json:"kind"`
+	PlanSHA256        string                             `json:"plan_sha256"`
+	RequiredDecisions int                                `json:"required_decisions"`
+	FilledDecisions   int                                `json:"filled_decisions"`
+	Pending           []ProjectExperiencePendingDecision `json:"pending"`
+}
+
+// ProjectExperiencePendingDecision 标记一处需要操作者回到普通表填写的位置。
+type ProjectExperiencePendingDecision struct {
+	CaseID string               `json:"case_id"`
+	Arm    sandboxeval.SuiteArm `json:"arm"`
+}
+
+// InspectProjectExperienceReviewSheet 仅允许已有决策位置留白，结构漂移和非法值仍拒绝。
+func InspectProjectExperienceReviewSheet(planPath, expectedDigest, sheetPath string) (ProjectExperienceReviewProgress, error) {
+	plan, digest, err := loadExperienceReviewPlan(planPath, expectedDigest)
+	if err != nil {
+		return ProjectExperienceReviewProgress{}, err
+	}
+	pair, err := readExperienceDecisionPair(ProjectExperienceObservationsPreparation{ReviewSheetPath: sheetPath}, plan, digest)
+	if err != nil {
+		return ProjectExperienceReviewProgress{}, err
+	}
+	for i, arm := range []sandboxeval.SuiteArm{sandboxeval.ArmBaseline, sandboxeval.ArmVariant} {
+		if err := validateExperienceDecisions(pair[i], digest, arm, plan.Cases, true); err != nil {
+			return ProjectExperienceReviewProgress{}, err
+		}
+	}
+	progress := ProjectExperienceReviewProgress{Kind: "review_sheet_filling_progress", PlanSHA256: digest, RequiredDecisions: 2 * len(plan.Cases), Pending: []ProjectExperiencePendingDecision{}}
+	for _, item := range plan.Cases {
+		for _, manifest := range pair {
+			if manifest.Decisions[item.ID] == "" {
+				progress.Pending = append(progress.Pending, ProjectExperiencePendingDecision{CaseID: item.ID, Arm: manifest.Arm})
+			} else {
+				progress.FilledDecisions++
+			}
+		}
+	}
+	return progress, nil
 }
 
 // loadExperienceReviewPlan 对普通表与匿名表复用同一份冻结校验。
