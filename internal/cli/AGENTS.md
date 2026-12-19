@@ -16,7 +16,7 @@ command_runtime_host_observation.go: inspect 的本机窄视图；保留原操�
 
 AGENTS.md: 模块职责地图与成员入口。
 command_benchmark_experience_observations.go: 从一张回填表或两份单臂声明生成比较器可用观测 JSON，不声明是真实运行。
-command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；不提供外部分发。
+command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；--progress 仅列普通表缺填位置，不披露决定、不评分；不提供外部分发。
 command_benchmark_experience_recall.go: 仅对显式选择的来源做只读关键词召回，按需展示匹配的已验收标准，不注入模型。
 command_benchmark_experience_prepare.go: 用任务坐标或导出来源准备对照，选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明（接受既有观测、普通或匿名评审回填表、或配对声明），仅计分，可按需展示两臂的错荐与漏荐；不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。

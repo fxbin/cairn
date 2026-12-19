@@ -1,5 +1,5 @@
 // [INPUT]: 精确冻结的计划字节及其固定摘要，两份单臂声明或整张回填的评审表。
-// [OUTPUT]: 两臂规范观测字节及摘要，或重核历史验收后的同口径报告；不认证声明来源。
+// [OUTPUT]: 两臂规范观测字节及摘要（未评项不得计分），或重核历史验收后的同口径报告；不认证声明来源。
 // [POS]: 带外离线装配与只读对照；只有直接对照入口重读任务来源，不执行任何一臂。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -89,7 +89,7 @@ func prepareExperienceReview(input ProjectExperienceObservationsPreparation, opt
 		return preparedExperienceReview{}, err
 	}
 	for i, arm := range []sandboxeval.SuiteArm{sandboxeval.ArmBaseline, sandboxeval.ArmVariant} {
-		if err := validateExperienceDecisions(manifests[i], digest, arm, plan.Cases); err != nil {
+		if err := validateExperienceDecisions(manifests[i], digest, arm, plan.Cases, false); err != nil {
 			return preparedExperienceReview{}, err
 		}
 	}
@@ -170,7 +170,7 @@ func readExperienceDecisionPair(input ProjectExperienceObservationsPreparation, 
 }
 
 // validateExperienceDecisions 对两种输入方式统一核对冻结计划、臂及逐案决策完整性。
-func validateExperienceDecisions(manifest projectExperienceDecisionManifest, digest string, arm sandboxeval.SuiteArm, cases []projectExperienceCase) error {
+func validateExperienceDecisions(manifest projectExperienceDecisionManifest, digest string, arm sandboxeval.SuiteArm, cases []projectExperienceCase, allowBlank bool) error {
 	if manifest.Version != projectExperienceVersion || manifest.PlanSHA256 != digest || manifest.Arm != arm {
 		return fmt.Errorf("%s decisions do not match frozen plan/version/arm", arm)
 	}
@@ -179,7 +179,7 @@ func validateExperienceDecisions(manifest projectExperienceDecisionManifest, dig
 	}
 	for i, item := range cases {
 		decision, present := manifest.Decisions[item.ID]
-		if !present || !validExperienceDecision(decision) {
+		if !present || (!validExperienceDecision(decision) && !(allowBlank && decision == "")) {
 			return fmt.Errorf("%s decisions have a missing or invalid value for frozen case %d", arm, i+1)
 		}
 	}
