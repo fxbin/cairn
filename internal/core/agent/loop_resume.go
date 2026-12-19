@@ -311,6 +311,9 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 			}
 			return loop.failCurrentTurn(ctx, &projection, input, turnID, err)
 		}
+		if failure, found := modelTruncationForTurn(events, turnID); found {
+			return loop.persistRunFailure(ctx, &projection, input, &turnID, failure, nil)
+		}
 		finalResponse := loop.completionResponse(projection)
 		if err := loop.append(ctx, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventTurnClosed, TurnID: &turnID, Payload: mustJSON(domain.TurnClosedPayload{Outcome: "final"})}); err != nil {
 			return Result{}, err

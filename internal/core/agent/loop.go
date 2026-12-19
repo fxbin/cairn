@@ -1,5 +1,5 @@
 // [INPUT]: Provider、Journal、工具和显式上下文及生命周期端口。
-// [OUTPUT]: 串行驱动运行、恢复、模型请求准入、安全点合并和资源释放。
+// [OUTPUT]: 串行驱动运行、恢复、模型请求准入、空截断失败、安全点合并和资源释放。
 // [POS]: 单 Agent 主循环，不创建协议客户端。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -468,6 +468,10 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		usage.add(response.Usage)
 		if exceeded := loop.responseBudgetExceeded(usage); exceeded != nil {
 			return loop.persistBudgetExceeded(ctx, &projection, input, exceeded.Dimension)
+		}
+		// 先持久化原响应和用量，再拒绝空截断；不追加空助手消息或触发验证。
+		if failure, found := emptyModelTruncation(response.Text, response.StopReason, len(response.ToolCalls)); found {
+			return loop.persistRunFailure(ctx, &projection, input, &turnID, failure, nil)
 		}
 		messages = append(messages, ports.Message{Role: "assistant", Content: response.Text, ToolCalls: response.ToolCalls, ProtocolBlocks: response.ProtocolBlocks})
 		if len(response.ToolCalls) == 0 {

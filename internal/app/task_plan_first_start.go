@@ -23,6 +23,7 @@ type PreparedTaskFirstStartOptions struct {
 	recurringClaim     *RecurringSlotClaim
 	goal               *firstStartGoalBinding
 	manualHost         bool
+	fanoutRoots        *goalFanoutRoots
 }
 
 // firstStartGoalBinding 只在调用者显式选择目标首启时携带清单，不授予通用启动或重试权限。
@@ -55,6 +56,9 @@ func (service Service) StartPreparedTaskWorkflow(ctx context.Context, scope Task
 	}
 	if !attached {
 		return view, ErrTaskConflict
+	}
+	if options.fanoutRoots != nil {
+		return service.driveTaskWorkflowReviewed(ctx, scope, view, nil, firstDispatchSequence, options.fanoutRoots)
 	}
 	if options.goal != nil || options.manualHost {
 		return service.driveTaskWorkflowAtSequence(ctx, scope, view, options.OnEvent, firstDispatchSequence)

@@ -1,4 +1,4 @@
-// [INPUT]: 交接文件与操作者明确确认的清单摘要、子任务、计划摘要及配置指纹。
+// [INPUT]: 交接文件与操作者明确确认的清单摘要、子任务、计划摘要、配置指纹及可选前驱记忆审阅摘要。
 // [OUTPUT]: 当前下一项的单任务绑定，或重新打开原交接后可供显式首启的参数；不创建 Run 或工作流实例。
 // [POS]: 在既有工作区写锁中重验有序前缀后走已有单任务准备路径，不移动或自动运行下一项。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,10 +16,11 @@ import (
 
 // GoalNextPreparation 是操作者从独立审阅中固定的选择；交接文件本身不能授予准备权限。
 type GoalNextPreparation struct {
-	TaskID            TaskID
-	SequenceDigest    string
-	PlanDigest        string
-	ConfigFingerprint string
+	TaskID             TaskID
+	SequenceDigest     string
+	PlanDigest         string
+	ConfigFingerprint  string
+	MemoryReviewDigest string
 }
 
 // PrepareGoalNextTask 只准备操作者指明且现在仍待审的那一项。
@@ -31,6 +32,12 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return TaskView{}, err
+	}
+	if choice.MemoryReviewDigest != "" {
+		scope, hash, err = taskMemoryScope(scope)
+		if err != nil {
+			return TaskView{}, err
+		}
 	}
 	if choice.ConfigFingerprint == "" || choice.ConfigFingerprint != scope.Config.Fingerprint() {
 		return TaskView{}, ErrConfigDrift
@@ -51,6 +58,15 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 	plan := scan.candidates[next.AcceptedPrefix].Plan
 	if plan.Digest != choice.PlanDigest {
 		return TaskView{}, fmt.Errorf("%w: next task plan differs from the reviewed digest", ErrTaskConflict)
+	}
+	if choice.MemoryReviewDigest != "" {
+		evaluated, err := readGoalMemoryEvaluation(ctx, scope, hash, scan)
+		if err != nil {
+			return TaskView{}, err
+		}
+		if evaluated.Digest != choice.MemoryReviewDigest {
+			return TaskView{}, fmt.Errorf("%w: predecessor memory evidence no longer matches the reviewed digest", ErrTaskConflict)
+		}
 	}
 	return service.prepareReviewedTaskWorkflowLocked(ctx, scope, hash, next.TaskID, plan, choice.ConfigFingerprint)
 }

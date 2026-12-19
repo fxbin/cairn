@@ -6,6 +6,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 ## 成员
 
+runtime_host_dispatch_gate_unix.go / runtime_host_dispatch_gate_unsupported.go: 协调手动监督宿主的下一项入场和取消请求，不授予执行或接管权限。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
@@ -155,8 +156,10 @@ task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，
 task_plan_projection.go: 显式预览和冻结受保护路径未物化的本地基线；始终拒绝投影计划执行。
 task_plan.go: 离线预览和显式保存 Task 专属计划，可选 Issue 来源与单次请求上限纳入审阅摘要和冻结模板修订。通用 Workflow 入口限制其列出、保存和启动。
 task_planner_candidate.go: 基于精确任务版本复核外部规划文本；不存储、不调用模型或派发。
+task_goal_fanout.go: 在不同已准备目标工作区依原锁与本机准入并行运行首个 Worker；下游验证、人审及重试均不自动推进。
 task_goal_prepare.go: 冷定位复用目标首启核验并返回原准备修订，区分待挂接和原清单已挂接但未首派发；显式准备在工作区锁内重验下一项，只读定位不派发。
 task_goal_complete.go: 持锁核对固定清单、前缀与当前项，复用单任务工作流验收，不启动下一项。
+task_goal_memory_review.go: 显式比较同一目标已验收前驱的本地有效记忆和下一份冻结合同；可按摘要重核并作为准备护栏，不注入模型。
 task_goal_handoff.go: 从交接文件重核并投影视图，可从同次扫描取得首个可审项的只读准入；打包有界清单和本次重验进度，不移交授权。
 task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排未启动后缀；原交接待首派发时拒绝换单；仅显式续批可在整批验收后为同一目标未覆盖的标准追加待审计划；可从显式固定版本的子任务合同精确匹配，拒绝歧义或重复映射，不改状态。
 task_goal_criteria.go: 从清单或交接复用顺序扫描，可同时读取逐项进度、阻塞与逐标准覆盖，不宣称目标已获验收。

@@ -97,6 +97,14 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		}
 	}
 	if prepared != nil {
+		if prepared.fanoutRoots != nil {
+			if prepared.goal == nil || !prepared.manualHost || view.WorkflowBinding == nil || view.WorkflowBinding.Attached {
+				return view, false, ErrTaskConflict
+			}
+			if err := prepared.fanoutRoots.verified(scope.Workspace, scope.StateDir); err != nil {
+				return view, false, err
+			}
+		}
 		if goal := prepared.goal; goal != nil {
 			if binding := view.WorkflowBinding; binding != nil && binding.Attached {
 				err := service.checkAttachedGoalFirstDispatch(ctx, scope, hash, view, *prepared)
@@ -501,6 +509,11 @@ func (service Service) driveTaskWorkflow(ctx context.Context, scope TaskScope, v
 
 // driveTaskWorkflowAtSequence 在执行器锁内复核指定链头；零保留普通继续行为。
 func (service Service) driveTaskWorkflowAtSequence(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64) (TaskView, error) {
+	return service.driveTaskWorkflowReviewed(ctx, scope, view, onEvent, sequence, nil)
+}
+
+// driveTaskWorkflowReviewed 复用普通流程结果读取；扇出只停在首个 Worker，无权推进后续步骤。
+func (service Service) driveTaskWorkflowReviewed(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64, roots *goalFanoutRoots) (TaskView, error) {
 	if view.Workflow == nil || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached {
 		return view, ErrTaskTransition
 	}
@@ -509,7 +522,7 @@ func (service Service) driveTaskWorkflowAtSequence(ctx context.Context, scope Ta
 	}
 	_, runErr := service.WorkflowResume(ctx, WorkflowResumeOptions{
 		WorkflowID: workflow.ID(view.WorkflowBinding.WorkflowID), Workspace: scope.Workspace, StateDir: scope.StateDir,
-		Config: scope.Config, OnEvent: onEvent, Sequence: sequence,
+		Config: scope.Config, OnEvent: onEvent, Sequence: sequence, fanoutRoots: roots,
 	})
 	queryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskResultQueryTimeout)
 	defer cancel()
