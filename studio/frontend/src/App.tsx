@@ -21,6 +21,8 @@ import { desktop } from "./desktop/client";
 import { bridgeMode, demoBridgeActive } from "./desktop/wails-api";
 import { ReconciliationPanel, AbortRunPanel } from "./workbench/RecoveryPanel";
 import CapabilitySettings, {
+  countCapabilityLists,
+  readCapabilityLists,
   type CapabilityCounts,
   type CapabilitySection,
 } from "./workbench/CapabilitySettings";
@@ -471,7 +473,7 @@ function filterSettingsNavItems(
   });
 }
 
-/** 读取指定 Agent 能力分类对应的导航角标计数；未就绪或 MCP 非数组状态返回 null。 */
+/** 读取指定 Agent 能力分类对应的导航角标计数；未就绪或读取失败返回 null。 */
 function readCapabilityCount(
   counts: CapabilityCounts | null,
   section: CapabilitySection | undefined,
@@ -2381,41 +2383,9 @@ export default function App() {
     }
     let alive = true;
     const targetWorkspace = workspace;
-    void Promise.allSettled([
-      desktop.listSkills({ workspace: targetWorkspace }),
-      desktop.listHooks(targetWorkspace),
-      desktop.listMemories({ workspace: targetWorkspace }),
-      desktop.listCommands(),
-      desktop.listProjectInstructions(targetWorkspace),
-      desktop.mcpStatus({ workspace: targetWorkspace }),
-    ]).then((results) => {
+    void readCapabilityLists(targetWorkspace).then((lists) => {
       if (!alive || projectRef.current !== targetWorkspace) return;
-      setCapabilityCounts({
-        skills:
-          results[0].status === "fulfilled" && Array.isArray(results[0].value)
-            ? results[0].value.length
-            : 0,
-        hooks:
-          results[1].status === "fulfilled" && Array.isArray(results[1].value)
-            ? results[1].value.length
-            : 0,
-        memory:
-          results[2].status === "fulfilled" && Array.isArray(results[2].value)
-            ? results[2].value.length
-            : 0,
-        commands:
-          results[3].status === "fulfilled" && Array.isArray(results[3].value)
-            ? results[3].value.length
-            : 0,
-        instructions:
-          results[4].status === "fulfilled" && Array.isArray(results[4].value?.documents)
-            ? results[4].value.documents.length
-            : 0,
-        mcp:
-          results[5].status === "fulfilled" && Array.isArray(results[5].value)
-            ? results[5].value.length
-            : null,
-      });
+      setCapabilityCounts(countCapabilityLists(lists));
     });
     return () => {
       alive = false;
