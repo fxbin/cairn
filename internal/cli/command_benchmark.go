@@ -17,7 +17,7 @@ import (
 
 func (command Command) benchmark(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, prepare-experience, experience-review-sheet, prepare-experience-observations or compare-experience")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, recall-experience, prepare-experience, experience-review-sheet, prepare-experience-observations or compare-experience")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -27,6 +27,8 @@ func (command Command) benchmark(ctx context.Context, arguments []string) int {
 		return command.benchmarkFreezeEvalSet(ctx, arguments[1:])
 	case "experience-source":
 		return command.benchmarkExperienceSource(ctx, arguments[1:])
+	case "recall-experience":
+		return command.benchmarkRecallExperience(ctx, arguments[1:])
 	case "prepare-experience":
 		return command.benchmarkPrepareExperience(ctx, arguments[1:])
 	case "experience-review-sheet":
@@ -36,7 +38,7 @@ func (command Command) benchmark(ctx context.Context, arguments []string) int {
 	case "compare-experience":
 		return command.benchmarkCompareExperience(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, prepare-experience, experience-review-sheet, prepare-experience-observations or compare-experience")
+		fmt.Fprintln(command.Stderr, "benchmark requires run, freeze-eval-set, experience-source, recall-experience, prepare-experience, experience-review-sheet, prepare-experience-observations or compare-experience")
 		return ExitUsage
 	}
 }

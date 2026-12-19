@@ -226,13 +226,27 @@ func readAcceptedExperienceSource(ctx context.Context, service app.Service, scop
 
 // acceptedCriterionAdviceDigest 仅以验收合同中指定标准原文的 UTF-8 字节作为变体输入，不推断经验或因果。
 func acceptedCriterionAdviceDigest(source ProjectExperienceSource, definition task.Definition) (string, error) {
+	statement, err := acceptedCriterionStatement(source, definition)
+	if err != nil {
+		return "", err
+	}
+	return criterionStatementDigest(statement), nil
+}
+
+// criterionStatementDigest 计算标准原文精确 UTF-8 字节的摘要，不增添换行或归一化。
+func criterionStatementDigest(statement string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(statement)))
+}
+
+// acceptedCriterionStatement 在冻结合同摘要一致时，读取所选标准而非整份任务正文。
+func acceptedCriterionStatement(source ProjectExperienceSource, definition task.Definition) (string, error) {
 	frozen, err := contract.NewAcceptanceContract(definition.Criteria)
 	if err != nil || frozen.Digest != source.AcceptanceDigest || definition.AcceptanceDigest != frozen.Digest {
 		return "", errors.New("accepted task definition no longer matches its acceptance digest")
 	}
 	for _, c := range frozen.Criteria {
 		if c.ID == source.CriterionID {
-			return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(c.Statement))), nil
+			return c.Statement, nil
 		}
 	}
 	return "", errors.New("accepted criterion is missing from the frozen definition")
