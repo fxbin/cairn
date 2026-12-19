@@ -20,6 +20,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/canonicaljson"
+	"github.com/fxbin/cairn/internal/capabilities/task"
 )
 
 // ProjectExperiencePreparation 固定来源版本，并要求操作者显式提供本地比较输入。
@@ -70,23 +71,9 @@ func PrepareProjectExperience(ctx context.Context, service app.Service, scope ap
 	if manifest.Version != projectExperienceVersion || len(manifest.Cases) == 0 || len(manifest.Cases) > projectExperienceMaxCases {
 		return PreparedProjectExperience{}, fmt.Errorf("experience case manifest must use version %d and contain 1–%d cases", projectExperienceVersion, projectExperienceMaxCases)
 	}
-	// 来源文件只提供定位与对照，不是验收凭证；从当前作用域再读完整来源。
-	var exported ProjectExperienceSource
-	if input.SourcePath != "" {
-		if input.TaskID != "" || input.TaskRevision != 0 || input.CriterionID != "" {
-			return PreparedProjectExperience{}, fmt.Errorf("choose an exported source or explicit task coordinates, not both")
-		}
-		if _, err := readProjectExperienceJSON(input.SourcePath, &exported); err != nil {
-			return PreparedProjectExperience{}, fmt.Errorf("exported experience source: %w", err)
-		}
-		input.TaskID, input.TaskRevision, input.CriterionID = exported.TaskID, exported.TaskRevision, exported.CriterionID
-	}
-	source, definition, err := readAcceptedExperienceSource(ctx, service, scope, input.TaskID, input.TaskRevision, input.CriterionID)
+	source, definition, err := resolveExperiencePreparationSource(ctx, service, scope, input)
 	if err != nil {
 		return PreparedProjectExperience{}, err
-	}
-	if input.SourcePath != "" && source != exported {
-		return PreparedProjectExperience{}, fmt.Errorf("exported experience source does not match the current accepted task")
 	}
 	cases, err := projectExperienceCasesFromFiles(ctx, caseRoot, manifest.Cases)
 	if err != nil {
@@ -121,6 +108,17 @@ func PrepareProjectExperience(ctx context.Context, service app.Service, scope ap
 		return PreparedProjectExperience{}, fmt.Errorf("comparison plan exceeds 1 MiB")
 	}
 	return PreparedProjectExperience{PlanJSON: raw, PlanSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))}, nil
+}
+
+// resolveExperiencePreparationSource 拒绝组合使用显式坐标及来源文件。
+func resolveExperiencePreparationSource(ctx context.Context, service app.Service, scope app.TaskScope, input ProjectExperiencePreparation) (ProjectExperienceSource, task.Definition, error) {
+	if input.SourcePath == "" {
+		return readAcceptedExperienceSource(ctx, service, scope, input.TaskID, input.TaskRevision, input.CriterionID)
+	}
+	if input.TaskID != "" || input.TaskRevision != 0 || input.CriterionID != "" {
+		return ProjectExperienceSource{}, task.Definition{}, fmt.Errorf("choose an exported source or explicit task coordinates, not both")
+	}
+	return readAcceptedSourceExport(ctx, service, scope, input.SourcePath)
 }
 
 // readExperienceCaseManifest 使用与计划相同的严格语法，清单和案例同用一个目录根。

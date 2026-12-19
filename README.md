@@ -46,6 +46,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 ### 少手填 JSON
 
 - `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
+- 想在另一项任务中参考旧验收标准时，先用 `cairn benchmark recall-experience "marker" --source a.json --source b.json --workspace <目录> --state-dir <目录>`。只在这些导出的来源中检索标准原文，不区分大小写；重复来源只返回一次。需要读原话时再加 `--show-statement`。命中项的正文摘要与用该标准准备比较计划时的建议摘要一致；命中不是采纳建议，不会写入记忆或发送给模型。
 - `benchmark prepare-experience` 以已验收任务、案例清单、评估器和建议文件生成待冻结的对照计划；不运行案例或模型。可用 `--advice-from-criterion` 替代 `--advice <file>`，冻结所选且已通过验收的标准原文；这只证明输入来源，不证明采纳它会改善结果。比较时可选 `--case-results` 查看每个案例的分类和两臂决定。`--decision-errors` 补充应建议样本数以及两臂各自的错误暂缓数（应建议却选择暂缓），配合默认的错误推荐数区分漏荐与错荐。两类样本分别计数，不推断真实执行效果。 案例清单是 `{"version":1,"cases":[{"id":"c1","input_path":"cases/c1.json","expected_decision":"hold_action"}]}`。把计划标准输出重定向到文件，标准错误给出计划文件的精确 SHA-256。 已有 `experience-source` 导出的来源时，用 `prepare-experience <source.json> --from-source` 代替任务 ID、修订及标准 ID，其余参数不变。工具从同一工作区重新核对全部验收字段；导出文件本身不代表授权。
 - 对已经确认的顺序周期，`workflow recurring-run --first-only` 仅运行第一个未来时隙并返回前台。验收第一期任务后，再按已冻结的时隙用 `workflow recurring-continue --slot 2` 显式续跑；不守候或补跑逾期时隙。
 - `workflow recurring-next` 查看首个阻塞或下一可审阅的已授权周期时隙，只读提示，不启动任务。
