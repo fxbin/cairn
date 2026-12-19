@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 App 工作流历史及显式执行入口。
-// [OUTPUT]: 分派版本化工作流命令及独立合成候选核验。
+// [OUTPUT]: 分派工作流命令，状态文本标出已核验的当前 Run。
 // [POS]: CLI 展示 App 投影。JSON 标准输出为 NDJSON。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -263,7 +263,24 @@ func (command Command) workflowStatus(ctx context.Context, arguments []string) i
 		return command.writeJSONOutput("workflow status", view)
 	}
 	command.printWorkflowView(view)
+	command.printCurrentWorkflowRun(view)
 	return ExitOK
+}
+
+// printCurrentWorkflowRun 只给出当前步骤经 Journal 核验的 Run，不把预留或历史编号作为定位结果。
+func (command Command) printCurrentWorkflowRun(view app.WorkflowStatusView) {
+	if !view.Finished && view.ResumeIndex >= 0 && view.ResumeIndex < len(view.Steps) {
+		step := view.Steps[view.ResumeIndex]
+		if step.State == "running" && step.RunID != "" && step.RunPhase != "" && step.RunPhase != "binding_unconfirmed" {
+			fmt.Fprintf(command.Stdout, "current run: %s (%s: %s)\n", step.RunID, step.ID, step.RunPhase)
+			return
+		}
+		if step.RunPhase == "binding_unconfirmed" {
+			fmt.Fprintln(command.Stdout, "current run: not confirmed by the run journal")
+			return
+		}
+	}
+	fmt.Fprintln(command.Stdout, "current run: none")
 }
 
 // workflowRun 创建固定计划工作流并顺序推进；需要人工介入时按稳定退出码

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前主 Run、工作区、运行证据和标签动作。
- * [OUTPUT]: 伴随工作台的文件、证据、队列和旁路讨论标签。
+ * [OUTPUT]: 伴随工作台的文件、证据、只读宿主观察、队列和旁路讨论标签。
  * [POS]: 旁路面板通过独立桌面入口操作旁路；其余面板消费原运行投影。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -24,6 +24,7 @@ import type {
 import ContextPinPanel from "./ContextPinPanel";
 import ContextCompactionPanel from "./ContextCompactionPanel";
 import ContextRecallPanel from "./ContextRecallPanel";
+import RuntimeHostObservationPanel from "./RuntimeHostObservationPanel";
 import ContextInspectorPanel from "./ContextInspectorPanel";
 import ChangesReviewPanel from "./ChangesReviewPanel";
 import FilesPanel from "./FilesPanel";
@@ -1362,6 +1363,7 @@ export default function SidecarWorkbench({
                 </div>
               )}
               {workspace && runId && <ContextInspectorPanel key={JSON.stringify(["inspector", workspace, runId])} workspace={workspace} runId={runId} />}
+              {workspace && runId && <RuntimeHostObservationPanel key={JSON.stringify(["runtime-host", workspace, runId])} workspace={workspace} runId={runId} />}
               {workspace && runId && <ContextRecallPanel key={JSON.stringify(["recall", workspace, runId])} workspace={workspace} runId={runId} />}
               {workspace && runId && <ContextPinPanel key={JSON.stringify(["pin", workspace, runId])} workspace={workspace} runId={runId} canWrite={mainRunState === "running"} />}
               {workspace && runId && <ContextCompactionPanel key={JSON.stringify(["compaction", workspace, runId])} workspace={workspace} runId={runId} active={mainRunState === "running"} />}

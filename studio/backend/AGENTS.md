@@ -10,6 +10,7 @@ api.go: Wails 门面与装配。工作区和运行历史通过 App。
 api_files.go: 桌面文件选择、查看与受控操作入口。
 api_hooks.go: 桌面生命周期与轻量钩子偏好。
 api_provider_review.go: Provider 配置与审阅绑定入口。
+api_runtime_host_observation.go: 读取当前工作区中既有 Run 的 Host 观察，不启动或接管。
 api_runs.go: Run 发起、恢复、对账和证据绑定。
 api_schedule_detail.go: 显式读取单条调度登记的确认和对账事实。
 api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权，不经过执行控制器。
