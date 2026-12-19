@@ -106,7 +106,7 @@ func (service Service) checkGoalReplanSuffix(ctx context.Context, scope TaskScop
 		// 当前实例只记录了创建事件时，首派发仍钉住原清单；即使只替换后面的任务也会改变摘要。
 		b, wf := view.WorkflowBinding, view.Workflow
 		if index == 0 && view.ID == reviewed.TaskID && b != nil && b.Attached && b.GoalSequenceDigest == reviewed.SequenceDigest &&
-			wf != nil && wf.WorkflowID == b.WorkflowID && wf.Sequence == goalFirstDispatchSequence {
+			wf != nil && wf.WorkflowID == b.WorkflowID && wf.Sequence == firstDispatchSequence {
 			return fmt.Errorf("%w: current task %s is attached before first dispatch; keep the original goal handoff and retry replanning after this item is accepted", ErrTaskConflict, view.ID)
 		}
 		if !goalReplanLocked(view) {
