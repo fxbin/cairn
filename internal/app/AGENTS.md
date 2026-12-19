@@ -6,6 +6,8 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 ## 成员
 
+runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属和操作活性，不启动宿主。
+
 AGENTS.md: 模块职责地图与文件成员入口。
 task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行与尝试，不授权合并。
 task_pr_premerge.go: 显式双次核对开放 PR、公开主线和运行套件关联，不认证检出或合并资格。

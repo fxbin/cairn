@@ -5,6 +5,8 @@
 
 ## 成员
 
+command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
+
 AGENTS.md: 模块职责地图与成员入口。
 command_benchmark_experience_observations.go: 从一张回填表或两份单臂声明生成比较器可用观测 JSON，不声明是真实运行。
 command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；不提供外部分发。
