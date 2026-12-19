@@ -4,7 +4,7 @@
 工作台组件消费 desktop 门面。Workflow 历史来自 App；对话草案经用户显式确认。
 
 AGENTS.md: 工作台入口与成员。
-CapabilitySettings.tsx: 可选能力发现及工作区设置。
+CapabilitySettings.tsx: 可选能力发现及工作区设置。 六类读取与导航计数共用快照口径，读取失败不显示零条或旧记录。
 ChangesReviewPanel.tsx: 工作区变更及文件查看。
 CommandPalette.tsx: 工作台命令查找与界面路由。
 DiffViewer.tsx: 展示已取得的文件差异。
