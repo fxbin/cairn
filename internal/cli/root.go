@@ -752,7 +752,7 @@ Usage:
   cairn workflow recurring-preview <series-id> <recipe-task> --task-revision <n> --definition-revision <n> --plan-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [--sequential] [--max-model-requests-per-slot <n>] [scope flags] [--json]
   cairn workflow recurring-confirm <series-id> <recipe-task> [same preview flags] --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-cycle-export <series-id> --slot <n> [--slot <n> ...] --workspace <path> --state-dir <path> [--config <path>] [--expect-digest <sha256:...>]
-  cairn workflow recurring-next <series-id> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn workflow recurring-next <series-id> --workspace <path> --state-dir <path> [--config <path>] [--for-continue] [--json]
   cairn workflow recurring-status <series-id> [--results] [scope flags] [--json]
   cairn workflow recurring-revoke <series-id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow recurring-slot-prepare <series-id> --index <n> --confirm-digest <sha256:...> [scope flags] [--json]
