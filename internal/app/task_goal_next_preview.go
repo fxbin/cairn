@@ -1,6 +1,6 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
 // [OUTPUT]: 最多 32 个累计项、每批最多 8 个未验收项；可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
-// [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
+// [POS]: 可保留执行限额配置冲突之前的已验收前缀。仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
@@ -194,6 +195,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	result := GoalNextTaskPreview{SequenceVersion: goalSequenceVersion, SequenceDigest: digest, Total: len(candidates), GoalTaskID: goalID, GoalRevision: revision, Status: goalNextListAccepted, ReviewOnly: true}
 	var blocker *GoalProgressBlocker
 	var admission *ReviewedTaskExecutionAdmission
+	var admissionErr error
 	var predecessor *TaskView
 	for _, candidate := range candidates {
 		current, err := service.GetTask(ctx, scope, candidate.TaskID)
@@ -217,11 +219,17 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		if current.Definition.IssueSource == nil && current.State == task.Active &&
 			current.WorkflowBinding == nil && current.Workflow == nil && len(current.Assignments) == 0 {
 			checked, err := service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan)
-			if err != nil {
+			switch {
+			case err == nil:
+				admission = &checked
+				result.Status = goalNextReview
+			case errors.Is(err, errTaskBudgetAsyncDelegation):
+				// 继续完成前缀与目标版本重核，仅进度投影消费这个有界阻塞事实。
+				admissionErr = err
+				blocker = &GoalProgressBlocker{Reason: "request_budget_requires_no_async_delegation", TaskState: current.State}
+			default:
 				return goalSequenceScan{}, err
 			}
-			admission = &checked
-			result.Status = goalNextReview
 		} else {
 			blocker = describeGoalProgressBlocker(current)
 			switch blocker.Reason {
@@ -249,7 +257,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	if prior != nil && result.AcceptedPrefix < prior.AcceptedPrefix {
 		return goalSequenceScan{}, fmt.Errorf("%w: previously accepted prefix no longer revalidates", ErrTaskConflict)
 	}
-	return goalSequenceScan{preview: result, candidates: candidates, blocker: blocker, admission: admission, predecessor: predecessor}, nil
+	return goalSequenceScan{preview: result, candidates: candidates, blocker: blocker, admission: admission, predecessor: predecessor}, admissionErr
 }
 
 // describeGoalProgressBlocker 用当前核验读取的任务区分本地阻塞；不重读、改写或建议启动。
