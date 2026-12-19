@@ -270,7 +270,7 @@ func (command Command) runtimeHostServiceStop(ctx context.Context, args []string
 		return ExitFailed
 	}
 	defer root.Close()
-	release, err := hostControlDispatchGate(ctx, root, false)
+	release, err := app.AcquireHostControlDispatchGate(ctx, root, false)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+": host control is unavailable")
 		return ExitFailed

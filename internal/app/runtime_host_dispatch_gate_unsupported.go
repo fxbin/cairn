@@ -6,7 +6,7 @@
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
-package cli
+package app
 
 import (
 	"context"
@@ -14,7 +14,10 @@ import (
 	"os"
 )
 
-// hostControlDispatchGate 在缺少兼容私有锁的平台上拒绝运行。
-func hostControlDispatchGate(context.Context, *os.Root, bool) (func(), error) {
+// HostControlDispatchLock 在不支持平台上保留相同名称，避免改变调用端的合同。
+const HostControlDispatchLock = "dispatch.lock"
+
+// AcquireHostControlDispatchGate 在缺少兼容私有锁的平台上拒绝运行。
+func AcquireHostControlDispatchGate(context.Context, *os.Root, bool) (func(), error) {
 	return nil, errors.New("supervisor control is supported on macOS and Linux")
 }

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 const (
@@ -27,15 +26,15 @@ const (
 	hostSuperviseDefault = 30 * time.Minute
 	hostSuperviseMax     = 2 * time.Hour
 	// hostDispatchLock 是监督器下一项入场与停止请求共同使用的私有锁。
-	hostDispatchLock = "dispatch.lock"
+	hostDispatchLock = app.HostControlDispatchLock
 )
 
 // hostSuperviseEntry 仅有原任务身份，不保存任务正文、模型输出或执行授权。
 type hostSuperviseEntry struct {
-	Task               app.TaskID  `json:"task_id"`
-	Revision           uint64      `json:"prepared_revision"`
-	Workflow           workflow.ID `json:"workflow_id"`
-	DefinitionRevision uint64      `json:"definition_revision"`
+	Task               app.TaskID `json:"task_id"`
+	Revision           uint64     `json:"prepared_revision"`
+	Workflow           string     `json:"workflow_id"`
+	DefinitionRevision uint64     `json:"definition_revision"`
 }
 
 // runtimeHostSupervise 仅从显式参数加载一次固定清单；先整体复核再逐项首启。
@@ -114,7 +113,7 @@ func parseHostSuperviseEntry(raw string) (hostSuperviseEntry, error) {
 		definition, defErr := strconv.ParseUint(parts[3], 10, 64)
 		if err == nil && defErr == nil && revision > 0 && definition > 0 &&
 			strconv.FormatUint(revision, 10) == parts[1] && strconv.FormatUint(definition, 10) == parts[3] {
-			return hostSuperviseEntry{app.TaskID(parts[0]), revision, app.WorkflowID(parts[2]), definition}, nil
+			return hostSuperviseEntry{app.TaskID(parts[0]), revision, parts[2], definition}, nil
 		}
 	}
 	return hostSuperviseEntry{}, errors.New("expected task-id:prepared-revision:workflow-id:definition-revision")
@@ -125,7 +124,7 @@ func (entry hostSuperviseEntry) matches(view app.TaskView, scope app.TaskScope) 
 	b := view.WorkflowBinding
 	return view.ID == entry.Task && view.Revision == entry.Revision && string(view.State) == "active" &&
 		len(view.Assignments) == 0 && b != nil && !b.Attached && b.ReviewedPlanDigest != "" &&
-		b.MaxModelRequests > 0 && b.RecurringSeriesID == "" && b.WorkflowID == string(entry.Workflow) &&
+		b.MaxModelRequests > 0 && b.RecurringSeriesID == "" && b.WorkflowID == entry.Workflow &&
 		b.DefinitionRevision == entry.DefinitionRevision && b.ConfigFingerprint == scope.Config.Fingerprint()
 }
 
@@ -150,7 +149,7 @@ func (command Command) driveHostSupervisor(ctx context.Context, label string, ro
 			return ExitFailed
 		}
 		options := app.PreparedTaskFirstStartOptions{
-			Revision: entry.Revision, WorkflowID: entry.Workflow, DefinitionRevision: entry.DefinitionRevision,
+			Revision: entry.Revision, WorkflowID: app.WorkflowID(entry.Workflow), DefinitionRevision: entry.DefinitionRevision,
 		}
 		view, runErr := command.Service.StartManualHostPreparedTask(ctx, scope, entry.Task, options)
 		result := "requires_readback"
@@ -183,7 +182,7 @@ func admitHostSupervisorSlot(ctx context.Context, root *os.Root, slot string) er
 	if present, err := hostControlMarker(root, hostDispatchLock); err != nil || !present {
 		return errors.New("supervisor dispatch lock missing or invalid")
 	}
-	release, err := hostControlDispatchGate(ctx, root, true)
+	release, err := app.AcquireHostControlDispatchGate(ctx, root, true)
 	if err != nil {
 		return err
 	}

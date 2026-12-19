@@ -6,6 +6,7 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 ## 成员
 
+runtime_host_dispatch_gate_unix.go / runtime_host_dispatch_gate_unsupported.go: 协调手动监督宿主的下一项入场和取消请求，不授予执行或接管权限。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
