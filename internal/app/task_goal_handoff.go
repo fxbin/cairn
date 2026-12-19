@@ -1,5 +1,5 @@
 // [INPUT]: 一份有序目标清单，或同工作区重新打开的版本化交接文件。
-// [OUTPUT]: 导出或刷新只含精确引用和已重核检查点的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估、选定标准的差异与经确认的复验清单。
+// [OUTPUT]: 进度可显示已验收前缀及本次限额配置冲突。导出或刷新只含精确引用和已重核检查点的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估、选定标准的差异与经确认的复验清单。
 // [POS]: 复用顺序及验收证据核查；不写文件或数据库，不运行、批准或承诺任一任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
@@ -78,7 +79,7 @@ func (service Service) ResumeGoalHandoff(ctx context.Context, scope TaskScope, r
 // ReadGoalHandoffProgress 从单个交接文件重核并展示完整进度；不授予执行或验收权限。
 func (service Service) ReadGoalHandoffProgress(ctx context.Context, scope TaskScope, raw []byte) (GoalProgressView, error) {
 	scan, err := service.scanGoalHandoff(ctx, scope, raw)
-	if err != nil {
+	if err != nil && !errors.Is(err, errTaskBudgetAsyncDelegation) {
 		return GoalProgressView{}, err
 	}
 	return projectGoalProgress(scan), nil
