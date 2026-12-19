@@ -1176,6 +1176,31 @@ export interface GoalHandoffInspectionRequest {
   handoff: string;
 }
 
+/** 以当前原生工作区和已选交接查询草案，预算保持十进制字符串。 */
+export interface GoalBatchDraftRequest extends GoalHandoffInspectionRequest {
+  proposed_max_model_requests: string;
+}
+
+/** 仅显示可交给人工复核的简报和未配置检查，不含运行或审批命令。 */
+export interface GoalBatchDraftRow {
+  criterion_id: string;
+  statement: string;
+  goal: string;
+  deliverable: string;
+  stop_condition: string;
+  proposed_max_model_requests: string;
+  missing_checks?: string[];
+}
+
+/** 宿主重验的已验收前缀及建议，不用于启动或批准。 */
+export interface GoalBatchDraftView {
+  status: "drafted" | "no_required_gaps";
+  review_only: boolean;
+  accepted_prefix: number;
+  remaining_required: number;
+  items: GoalBatchDraftRow[];
+}
+
 export interface GoalHandoffInspection {
   progress: {
     preview: {
@@ -1191,6 +1216,7 @@ export interface GoalHandoffInspection {
   };
   coverage: {
     uncovered_criteria: number;
+    uncovered_required_criteria?: number;
     criteria: {
       criterion_id: string; statement: string; listed: number; verified_accepted: number; uncovered: boolean;
     }[];

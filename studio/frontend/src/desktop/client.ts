@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { Bindings as DesktopAPI } from "./wails-api";
+import { Bindings as DesktopAPI, bridgeMode } from "./wails-api";
 import type {
   ModelCatalogRequest,
   ModelCatalogView,
@@ -134,6 +134,8 @@ import type {
   TaskPlanPreviewView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
+  GoalBatchDraftRequest,
+  GoalBatchDraftView,
   PreparedTaskBindingReviewRequest,
   PreparedTaskBindingReview,
   SavedTaskPlanReviewRequest,
@@ -303,6 +305,9 @@ export const desktop = {
     call(() => DesktopAPI.PrepareReviewedTaskPlan(request)),
   inspectGoalHandoff: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection> =>
     call(() => DesktopAPI.InspectGoalHandoff(request)),
+  nativeGoalDraftAvailable: () => bridgeMode() === "wails",
+  previewGoalBatchDraft: (request: GoalBatchDraftRequest): Promise<GoalBatchDraftView> =>
+    call(() => DesktopAPI.PreviewGoalBatchDraft(request)),
   readPreparedTaskBinding: (request: PreparedTaskBindingReviewRequest): Promise<PreparedTaskBindingReview> =>
     call(() => DesktopAPI.ReadPreparedTaskBinding(request)),
   readSavedTaskPlanReview: (request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView> =>
