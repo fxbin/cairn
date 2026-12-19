@@ -1,5 +1,5 @@
 // [INPUT]: 显式要求保留的串行或有界并行本地文本 DAG 执行，或工作区内的回执摘要。
-// [OUTPUT]: 可冷读的有界节点证据；不存输入、输出正文或草案目标。
+// [OUTPUT]: 可冷读并按阻塞链定位的有界节点证据；不存输入、输出正文或草案目标。
 // [POS]: 独立的内容寻址数据，不是 Agent Run、人工验收或调度许可。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -50,6 +50,24 @@ type BuilderDataReceipt struct {
 	StartedAt     time.Time                `json:"started_at"`
 	FinishedAt    time.Time                `json:"finished_at"`
 	Nodes         []BuilderDataReceiptNode `json:"nodes"`
+}
+
+// BlockingTrace 从已校验且按拓扑排序的回执中，提取指定节点及阻塞它的全部未完成前驱；不推断其他因果。
+func (receipt BuilderDataReceipt) BlockingTrace(id string) []BuilderDataReceiptNode {
+	needed := map[string]bool{id: true}
+	var trace []BuilderDataReceiptNode
+	for i := len(receipt.Nodes) - 1; i >= 0; i-- {
+		node := receipt.Nodes[i]
+		if !needed[node.NodeID] {
+			continue
+		}
+		trace = append(trace, node)
+		for _, blocker := range node.BlockedBy {
+			needed[blocker] = true
+		}
+	}
+	slices.Reverse(trace)
+	return trace
 }
 
 // RecordBuilderDataExecution 执行已经单独确认的同步数据计划，并明确要求保存本次最小状态证据。
