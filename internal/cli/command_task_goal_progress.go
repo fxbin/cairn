@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地目标、已审计划清单和可选上次预览。
-// [OUTPUT]: 有序逐项进度、阻塞原因、未核验项和可供续读的检查点。
+// [OUTPUT]: 有序逐项进度、阻塞原因、未核验项、可供续读的检查点和人工下一步提示。
 // [POS]: 复用下一项预览的只读核验，不调度、不启动、不批准。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -80,5 +80,38 @@ func (command Command) renderGoalProgress(label string, result app.GoalProgressV
 			}
 		}
 	}
+	fmt.Fprintln(command.Stdout, "Next:", goalProgressOperatorHint(result))
 	return ExitOK
+}
+
+// goalProgressOperatorHint 只解释已读取的状态；不区分未证实的运行、待审批或恢复情形。
+func goalProgressOperatorHint(result app.GoalProgressView) string {
+	switch result.Preview.Status {
+	case "listed_tasks_accepted":
+		return "All tasks in this list are accepted. No next task to start."
+	case "review_required":
+		return "Review the listed task and its plan before deciding whether to prepare it. This check did not authorize a start."
+	case "blocked":
+		for _, item := range result.Items {
+			if item.Blocker == nil {
+				continue
+			}
+			switch item.Blocker.Reason {
+			case "workflow_not_attached":
+				return "Check the existing workflow binding before retrying. Do not create a replacement."
+			case "workflow_requires_follow_up":
+				return "Inspect the existing workflow before starting anything. Workflow approval alone does not accept the task."
+			case "existing_run_assignment":
+				return "Inspect the task's existing run assignment before retrying."
+			case "completion_not_verified_for_reviewed_plan":
+				return "Reconcile the completion evidence against the reviewed plan. Do not advance to the next task."
+			case "external_issue_task":
+				return "Follow the linked issue's review path; this local goal check cannot advance it."
+			case "task_not_active":
+				return "Inspect the task state and resolve it explicitly before advancing."
+			}
+			break
+		}
+	}
+	return "Inspect the current task and recorded evidence before taking action."
 }
