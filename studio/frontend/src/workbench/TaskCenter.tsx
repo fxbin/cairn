@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，按需筛选等待人工验收的工作流，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
+ * [OUTPUT]: 持续读取当前工作区任务目录，在目录内按标题、标识和状态筛选，人工验收不自动切换对象，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -102,6 +102,10 @@ export default function TaskCenter(props: TaskCenterProps) {
   const [catalogError, setCatalogError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
+  // null 表示尚未进入检索；清空输入也不自动打开下一条任务。
+  const [query, setQuery] = useState<string | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const needle = (query ?? "").trim().toLowerCase();
   const [selectedId, setSelectedId] = useState("");
   const [recurringTarget, setRecurringTarget] = useState<RecurringTaskTarget | null>(null);
 
@@ -150,11 +154,18 @@ export default function TaskCenter(props: TaskCenterProps) {
     review: rows.filter(({ review }) => review).length,
     completed: rows.filter(({ item }) => item.state === "completed").length,
   };
-  const visible = rows.filter(({ item, attention, review }) => filter === "all" ||
+  const inFilter = rows.filter(({ item, attention, review }) => filter === "all" ||
     (filter === "review" ? review : filter === "attention" ? Boolean(attention) : item.state === filter));
+  const visible = !needle ? inFilter : inFilter.filter(({ item, instance }) => {
+    // 不查询正文或其他工作区。来源不明时只匹配目录 ID，不借用未核实的关联。
+    const fields = item.source_state === "known"
+      ? [item.id, item.goal, instance?.workflow_id, item.latest_run?.state ? item.latest_run.run_id : undefined]
+      : [item.id];
+    return fields.some((field) => field?.toLowerCase().includes(needle));
+  });
   const requested = recurringTarget ? rows.find(({ item }) => item.id === recurringTarget.taskId &&
     item.source_state === "known" && (!recurringTarget.workflowId || item.workflow_id === recurringTarget.workflowId)) : undefined;
-  const selected = recurringTarget ? requested : filter === "review"
+  const selected = recurringTarget ? requested : (filter === "review" || query !== null)
     ? visible.find(({ item }) => item.id === selectedId)
     : rows.find(({ item }) => item.id === selectedId) ?? visible[0];
 
@@ -163,7 +174,13 @@ export default function TaskCenter(props: TaskCenterProps) {
     setSelectedId(id);
   }
 
+  function changeQuery(value: string) {
+    setRecurringTarget(null);
+    setQuery(value);
+  }
+
   function openRecurringTask(target: RecurringTaskTarget) {
+    setQuery(null);
     setFilter("all");
     setRecurringTarget(target);
     setSelectedId(target.taskId);
@@ -184,12 +201,25 @@ export default function TaskCenter(props: TaskCenterProps) {
         ))}
         <button className="wb-task-refresh" type="button" onClick={() => setRefresh((value) => value + 1)}>刷新任务</button>
       </div>
+      <div className="wb-cr-search-box" role="search" aria-label="当前工作区任务">
+        <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索标题、任务 ID、工作流 ID 或最近运行 ID"
+          value={query ?? ""} onChange={(event) => changeQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing && query) {
+              event.preventDefault();
+              event.stopPropagation();
+              changeQuery("");
+            }
+          }}
+        />
+        {query && <button type="button" className="wb-secondary" onClick={() => { changeQuery(""); searchInput.current?.focus(); }}>清除搜索</button>}
+      </div>
       <GoalHandoffPanel key={workspace} workspace={workspace} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注及待人工验收计数暂不可用。{historyError}</p>}
       {catalogError && <p role="alert">无法读取任务目录。{catalogError}</p>}
       {!catalog && !catalogError && <p role="status">正在读取任务目录</p>}
       {catalog?.length === 0 && <p>此工作区尚无持久任务。</p>}
-      {Boolean(catalog?.length) && visible.length === 0 && <p>{filter === "review" ? historyError
+      {Boolean(catalog?.length) && visible.length === 0 && <p role="status">{needle && inFilter.length > 0 ? "当前筛选下没有匹配的任务。可更换关键词或清除搜索。" : filter === "review" ? historyError
         ? "暂时无法核对待人工验收的工作流。"
         : "当前已核实的工作流中，没有等待人工验收的任务。" : "此筛选暂无任务。"}</p>}
       {recurringTarget && !requested && (
@@ -198,7 +228,7 @@ export default function TaskCenter(props: TaskCenterProps) {
           <button type="button" onClick={() => chooseTask("")}>返回任务列表</button>
         </div>
       )}
-      {(selected || (filter === "review" && visible.length > 0)) && (
+      {(selected || ((filter === "review" || query !== null) && visible.length > 0)) && (
         <div className="wb-wf-portal-grid">
           <aside className="wb-wf-directory" aria-label="持久任务列表">
             <div className="wb-wf-directory-head">任务列表 <span>{visible.length}</span></div>
@@ -219,7 +249,7 @@ export default function TaskCenter(props: TaskCenterProps) {
               ))}
             </div>
           </aside>
-          {!selected ? <p role="status">从列表选择一项，查看验收条件与证据。</p> : selected.item.source_state === "known" ? (
+          {!selected ? <p role="status">{filter === "review" ? "从列表选择一项，查看验收条件与证据。" : "从列表选择任务，查看详情。"}</p> : selected.item.source_state === "known" ? (
             <TaskCenterDetail
               key={JSON.stringify([workspace, selected.item.id])}
               {...props}
