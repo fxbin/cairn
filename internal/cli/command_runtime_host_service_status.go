@@ -31,6 +31,9 @@ func (command Command) runtimeHostServiceStatus(ctx context.Context, args []stri
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "host: %s\nstop requested: %t; close recorded: %t\n", view.HostID, view.StopRequestRecorded, view.CloseRecorded)
+	if view.ScopeRecorded {
+		fmt.Fprintf(command.Stdout, "conditional slot stop supported: %t\n", view.SlotStopSupported)
+	}
 	for _, slot := range view.Slots {
 		outcome := slot.Outcome
 		if outcome == "" {

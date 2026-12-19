@@ -11,9 +11,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -135,7 +135,16 @@ func (command Command) withRuntimeHostControl(ctx context.Context, label string,
 // runtimeHostServiceStop 仅请求停止一项准确选择的本机进程，不报告它已取消。
 func (command Command) runtimeHostServiceStop(ctx context.Context, args []string) int {
 	const label = "runtime-host service stop"
-	flags := command.appFlags(label, "<host-id> --workspace <path> --state-dir <path>")
+	flags := command.appFlags(label, "<host-id> --workspace <path> --state-dir <path> [--expect-slot <n>]")
+	var expected int
+	flags.Func("expect-slot", "only request cancellation if this supervisor slot still has an attempt without an outcome", func(raw string) error {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > app.RuntimeHostSupervisedSlotMax || strconv.Itoa(value) != raw || expected != 0 {
+			return fmt.Errorf("expected one slot index in 1..%d", app.RuntimeHostSupervisedSlotMax)
+		}
+		expected = value
+		return nil
+	})
 	if !flags.parse(args, 1) {
 		return ExitUsage
 	}
@@ -162,26 +171,12 @@ func (command Command) runtimeHostServiceStop(ctx context.Context, args []string
 		return ExitFailed
 	}
 	defer root.Close()
-	release, err := app.AcquireHostControlDispatchGate(ctx, root, false)
-	if err != nil {
-		fmt.Fprintln(command.Stderr, label+": host control is unavailable")
-		return ExitFailed
-	}
-	defer release()
-	closed, err := app.ReadRuntimeHostMarker(root, app.RuntimeHostClosedMarker)
-	if err != nil || closed {
-		fmt.Fprintln(command.Stderr, label+": host control closed or unavailable")
-		return ExitFailed
-	}
-	if ctx.Err() != nil {
-		return ExitCancelled
-	}
-	if err := app.WriteRuntimeHostMarker(root, app.RuntimeHostCancelMarker); err != nil {
-		requested, checkErr := app.ReadRuntimeHostMarker(root, app.RuntimeHostCancelMarker)
-		if !errors.Is(err, os.ErrExist) || checkErr != nil || !requested {
-			fmt.Fprintln(command.Stderr, label+": cancellation request could not be recorded")
-			return ExitFailed
+	if err := app.RequestRuntimeHostStop(ctx, root, expected); err != nil {
+		fmt.Fprintf(command.Stderr, "%s: %q\n", label, err)
+		if ctx.Err() != nil {
+			return ExitCancelled
 		}
+		return ExitFailed
 	}
 	fmt.Fprintln(command.Stdout, "Cancellation requested; inspect the original task and runs to verify the outcome.")
 	return ExitOK

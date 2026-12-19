@@ -1,5 +1,5 @@
 // [INPUT]: 一份有序目标清单，或同工作区重新打开的版本化交接文件。
-// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估与经确认的复验清单。
+// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估、选定标准的差异与经确认的复验清单。
 // [POS]: 复用顺序及验收证据核查；不写文件或数据库，不运行、批准或承诺任一任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -76,6 +76,7 @@ type GoalNextAdmission struct {
 	Admission        ReviewedTaskExecutionAdmission `json:"admission"`
 	MemoryEvaluation *GoalMemoryEvaluation          `json:"memory_evaluation,omitempty"`
 	MemoryGuidance   []GoalMemoryGuidance           `json:"memory_guidance,omitempty"`
+	MemoryCriterion  *GoalMemoryCriterionReview     `json:"memory_criterion,omitempty"`
 }
 
 // ReviewGoalNextAdmission 只读当前可审项，不接受调用者自选后续项，不重复运行准入检查。

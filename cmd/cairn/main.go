@@ -40,7 +40,7 @@ func main() {
 
 // credentialFreeCommand 保持精确只读命令与不需要凭据的入口绑定。
 func credentialFreeCommand(args []string) bool {
-	if len(args) >= 3 && args[0] == "runtime-host" && args[1] == "service" && args[2] == "status" {
+	if len(args) >= 3 && args[0] == "runtime-host" && (args[1] == "service" || args[1] == "recovery") && args[2] == "status" {
 		return true
 	}
 	return len(args) >= 2 && args[0] == "task" &&

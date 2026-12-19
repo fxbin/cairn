@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	goalFanoutLimit        = 6
+	// GoalFanoutMaxLanes 是单次本地扇出审阅和运行的硬上限。
+	GoalFanoutMaxLanes     = 6
 	goalFanoutRequestLimit = 60
 	// goalFanoutNoCredential 是准入身份占位符，扇出运行绝不从该引用读取密钥。
 	goalFanoutNoCredential = "CAIRN_LOCAL_FANOUT_NO_KEY"
@@ -150,7 +151,7 @@ type preparedGoalFanoutLane struct {
 
 // prepareGoalFanout 校验完整批次后再形成摘要，不创建任务、工作流、锁或 Run。
 func (service Service) prepareGoalFanout(ctx context.Context, items []GoalFanoutItem) (GoalFanoutReview, []preparedGoalFanoutLane, error) {
-	if len(items) < 2 || len(items) > goalFanoutLimit {
+	if len(items) < 2 || len(items) > GoalFanoutMaxLanes {
 		return GoalFanoutReview{}, nil, ErrTaskConflict
 	}
 	review := GoalFanoutReview{Lanes: make([]GoalFanoutLane, 0, len(items))}

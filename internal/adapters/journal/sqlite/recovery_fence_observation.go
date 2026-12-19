@@ -1,0 +1,105 @@
+// [INPUT]: 只读事务中原 Run、原进程操作和启动事件的确切锚点。
+// [OUTPUT]: 已验证原日志中的 Run 阶段及可选的围栏代次，不返回正文或操作者标记。
+// [POS]: 同一 SQLite 读快照；不初始化围栏、不修改权限。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/fxbin/cairn/internal/domain"
+)
+
+// RecoveryFenceObservation 是一个具体进程操作的本地 Journal 证据，不是运行或恢复许可。
+type RecoveryFenceObservation struct {
+	JournalHeadHash     string
+	RunPhase            string
+	RunTerminal         bool
+	OriginalUnsettled   bool
+	FenceGeneration     uint64
+	ReconciledEventHash string
+}
+
+// ObserveRecoveryFence 验证确切原操作并核对同一快照中的可选围栏记录。
+func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attempt RecoveryAttempt) (RecoveryFenceObservation, error) {
+	if attempt.WorkspaceHash == "" || attempt.RunID == "" || attempt.OperationID == "" || !validFenceHash(attempt.StartedEventHash) {
+		return RecoveryFenceObservation{}, ErrConflict
+	}
+	events, err := snapshot.Load(ctx, attempt.RunID)
+	if err != nil {
+		return RecoveryFenceObservation{}, err
+	}
+	if len(events) == 0 {
+		return RecoveryFenceObservation{}, ErrConflict
+	}
+	projection, err := domain.Replay(events)
+	if err != nil {
+		return RecoveryFenceObservation{}, fmt.Errorf("%w: %v", ErrPersistedContent, err)
+	}
+	if projection.WorkspaceHash != attempt.WorkspaceHash || !matchesFenceObservationStart(events, attempt) {
+		return RecoveryFenceObservation{}, ErrConflict
+	}
+	pending := projection.PendingOperation
+	view := RecoveryFenceObservation{
+		JournalHeadHash: events[len(events)-1].EventHash, RunPhase: projection.Phase(), RunTerminal: projection.Terminal(),
+		OriginalUnsettled: pending != nil && pending.ID == attempt.OperationID && pending.StartedEventHash == attempt.StartedEventHash,
+	}
+	var objectType string
+	const tableQuery = "SELECT type FROM sqlite_schema WHERE name = 'host_recovery_fences'"
+	if err := snapshot.tx.QueryRowContext(ctx, tableQuery).Scan(&objectType); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return view, nil
+		}
+		return RecoveryFenceObservation{}, err
+	}
+	if objectType != "table" {
+		return RecoveryFenceObservation{}, ErrPersistedContent
+	}
+
+	// 按主键找到行后须再验证原绑定；一行绑错不能伪装成没有记录。
+	var workspace, start, actor string
+	err = snapshot.tx.QueryRowContext(ctx, `SELECT workspace_hash, started_hash, actor, generation, reconciled_hash
+		FROM host_recovery_fences WHERE run_id = ? AND operation_id = ?`, attempt.RunID, attempt.OperationID).
+		Scan(&workspace, &start, &actor, &view.FenceGeneration, &view.ReconciledEventHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return view, nil
+	}
+	if err != nil {
+		return RecoveryFenceObservation{}, err
+	}
+	if workspace != attempt.WorkspaceHash || start != attempt.StartedEventHash || !validFenceActor(actor) {
+		return RecoveryFenceObservation{}, ErrPersistedContent
+	}
+	switch view.FenceGeneration {
+	case 1:
+		if view.ReconciledEventHash != "" {
+			return RecoveryFenceObservation{}, ErrPersistedContent
+		}
+	case 2:
+		if !view.RunTerminal || !validFenceHash(view.ReconciledEventHash) || !matchesManualFenceEvidence(events, attempt, view.ReconciledEventHash) {
+			return RecoveryFenceObservation{}, ErrPersistedContent
+		}
+	default:
+		return RecoveryFenceObservation{}, ErrPersistedContent
+	}
+	return view, nil
+}
+
+func matchesFenceObservationStart(events []domain.Event, attempt RecoveryAttempt) bool {
+	for _, event := range events {
+		if event.Type != domain.EventOperationStarted || event.OperationID == nil ||
+			*event.OperationID != attempt.OperationID || event.EventHash != attempt.StartedEventHash {
+			continue
+		}
+		var payload struct {
+			Tool  string `json:"tool_name"`
+			Class string `json:"side_effect_class"`
+		}
+		return json.Unmarshal(event.Payload, &payload) == nil && payload.Tool == "exec_command" && payload.Class == "process"
+	}
+	return false
+}
