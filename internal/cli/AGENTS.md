@@ -42,6 +42,7 @@ command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置�
 command_task_goal_fanout.go: 本地多路目标入口只核验明确列出的配置与已准备交接，不执行 Worker 或取得其他权限。
 command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准、--check-remaining 只读核对尚未轮到的计划锚点，用 --refresh-checkpoint 把原清单与最新核实的检查点输出到新文件（不可重定向至输入文件），或用 --locate-prepared 冷查已准备或已挂接未派发的绑定；--start-arguments 输出同一绑定的首启 argv 和工作目录供人工复查，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准，区分必需与可选缺项；直接清单与交接 --criteria 均可加 --require-covered，只有必需项未列入才触发该覆盖门槛，报告仍输出，不视为验收。
+command_task_goal_draft.go: 从已验收交接输出下一批本地人工审阅简报，要求单独建议的预算和显式作用域；不创建、不批准、不启动。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON；--match-plan 初次组批只从固定子合同精确匹配唯一目标标准，不可与 --item 混用。--handoff 可直接输出原工作区实时核验的交接文件，不再需要中间清单。
 command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因和基于现有记录的人工复查入口，未读取的后续任务明确标注；保留既有 JSON 字段语义。
