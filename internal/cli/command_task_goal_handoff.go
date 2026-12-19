@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
+// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、可显式设门的标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,7 +21,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	const scopeFlags = " --workspace <path> --state-dir <path>"
 	export := subcommand == "export-goal-handoff"
 	review := subcommand == "review-goal-next"
-	signature := "<handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria | --check-remaining | --refresh-checkpoint]" + scopeFlags
+	signature := "<handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria [--require-covered] | --check-remaining | --refresh-checkpoint]" + scopeFlags
 	positions := 1
 	if export {
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
@@ -31,7 +31,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
-	var locatePrepared, startArguments, progress, criteria, checkRemaining, refreshCheckpoint, evaluateMemory, showGuidance bool
+	var locatePrepared, startArguments, progress, criteria, requireCovered, checkRemaining, refreshCheckpoint, evaluateMemory, showGuidance bool
 	var memoryReview, memoryCriterion string
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
@@ -43,6 +43,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	} else {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
 		flags.BoolVar(&startArguments, "start-arguments", false, "print a read-only JSON argument vector for the separately invoked first start; never execute it")
+		flags.BoolVar(&requireCovered, "require-covered", false, goalRequireCoveredHelp)
 		flags.BoolVar(&criteria, "criteria", false, "show coverage for every goal criterion, including criteria missing from this handoff")
 		flags.BoolVar(&checkRemaining, "check-remaining", false, "show current progress and check only the later frozen plan anchors; never authorize or start them")
 		flags.BoolVar(&refreshCheckpoint, "refresh-checkpoint", false, "write a refreshed handoff JSON to stdout using the revalidated progress; redirect to a NEW file, not the input")
@@ -57,7 +58,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			outputModes++
 		}
 	}
-	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
+	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (requireCovered && !criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -97,7 +98,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			fmt.Fprintln(command.Stderr, label+" failed:", err)
 			return exitFor(err)
 		}
-		return command.renderGoalCriteria(label, result, flags.jsonOutput)
+		return command.renderGoalCriteria(label, result, flags.jsonOutput, requireCovered)
 	}
 	if review {
 		var result app.GoalNextAdmission
