@@ -58,7 +58,7 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 			return GoalHandoff{}, fmt.Errorf("%w: extension requires every listed task to be accepted", ErrTaskConflict)
 		}
 		if mode == goalExtendMatching {
-			replacement, err = service.matchGoalPlans(ctx, scope, reviewed, replacement)
+			replacement, err = service.matchGoalPlans(ctx, scope, reviewed.GoalTaskID, reviewed.GoalRevision, replacement)
 			if err != nil {
 				return GoalHandoff{}, err
 			}
@@ -113,8 +113,8 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 }
 
 // matchGoalPlans 只接受与唯一目标标准同正文、同必需性、同有序检查的子标准；不把匹配当作验收。
-func (service Service) matchGoalPlans(ctx context.Context, scope TaskScope, reviewed GoalNextTaskPreview, plans []GoalSequenceItem) ([]GoalSequenceItem, error) {
-	goal, err := service.GetTask(ctx, scope, reviewed.GoalTaskID)
+func (service Service) matchGoalPlans(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, plans []GoalSequenceItem) ([]GoalSequenceItem, error) {
+	goal, err := service.GetTask(ctx, scope, goalID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (service Service) matchGoalPlans(ctx context.Context, scope TaskScope, revi
 	if err != nil {
 		return nil, err
 	}
-	if !structured || goal.Revision != reviewed.GoalRevision {
+	if !structured || goal.Revision != revision || goal.State != task.Active || goal.Definition.IssueSource != nil {
 		return nil, ErrTaskConflict
 	}
 	matched := slices.Clone(plans)

@@ -9,7 +9,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
 )
@@ -29,14 +28,7 @@ func (command Command) taskReplanGoalSequence(ctx context.Context, arguments []s
 		return nil
 	})
 	var plans []app.GoalSequenceItem
-	flags.Func("match-plan", "for --extend-accepted: derive one exact parent criterion per pinned child from the frozen contracts (repeatable, exclusive with --item)", func(value string) error {
-		plan, err := parseGoalPlanRef(strings.Split(value, ":"))
-		if err != nil {
-			return err
-		}
-		plans = append(plans, plan)
-		return nil
-	})
+	flags.Func("match-plan", "for --extend-accepted: derive one exact parent criterion per pinned child from the frozen contracts (repeatable, exclusive with --item)", collectGoalPlanRef(&plans))
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}

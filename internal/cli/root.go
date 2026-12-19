@@ -610,7 +610,7 @@ Usage:
   cairn task plan <task-id> [--expected-revision <n>] [--max-model-requests <n>] [--projected-base <sha>] [scope flags] [--json]
   cairn task planner-review <task-id> <proposal.json> --task-revision <n> [scope flags] [--json]
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
-  cairn task build-goal-sequence <goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
+  cairn task build-goal-sequence <goal-task-id> --task-revision <n> (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
   cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria | --check-remaining | --refresh-checkpoint] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>] [--config <path>] [--json]
