@@ -676,7 +676,7 @@ Usage:
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json
   cairn workflow builder-agent-preview <draft-id> --revision <n> --preset <name> --launch-id <id> [scope flags] [--json]
-  cairn workflow builder-agent-status <launch-id> [--workspace <path>] [--state-dir <path>] [--json]
+  cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]
