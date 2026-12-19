@@ -7,7 +7,7 @@ MCP 协议与本机认证的叶子适配。仅由应用层显式装配。
 ## 成员
 
 AGENTS.md: 模块职责地图与文件成员入口。
-catalog.go: Manager 持有惰性 MCP 会话与目录投影。发现结果先形成待持久化证据。
+catalog.go: Manager 持有惰性 MCP 会话与目录投影。发现结果先形成待持久化证据；实际工具调用复用审批用的无歧义参数对象。
 catalog_http_test.go: 通过本地真实 HTTP 验证发现、漂移与 Journal 冷恢复。
 catalog_sync.go: CatalogSyncer 提供目录失效状态计算。Manager 未接入周期刷新。
 catalog_sync_test.go: 回归 CatalogSyncer 提供目录失效状态计算。Manager 未接入周期刷新。
