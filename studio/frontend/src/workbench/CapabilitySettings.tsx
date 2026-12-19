@@ -11,22 +11,58 @@ import { desktop } from "../desktop/client";
  */
 export type CapabilitySection = "skills" | "mcp" | "memory" | "hooks" | "commands" | "instructions";
 
-/**
- * 六类能力的状态计数快照；MCP 未返回列表时保持 null 以免将未知状态伪装为 0。
- */
-export interface CapabilityCounts {
-  skills: number;
-  mcp: number | null;
-  memory: number;
-  hooks: number;
-  commands: number;
-  instructions: number;
-}
+/** 六类能力计数；读取失败或返回格式不符时保留未知，不当作零条。 */
+export type CapabilityCounts = Record<CapabilitySection, number | null>;
 
 type Skill = { name: string; scope?: string; description?: string; disabled?: boolean };
 type Hook = { id: string; event: string; enabled: boolean; actions: Array<{ kind: string }> };
 type Memory = { id: string; kind: string; status: string; trusted_verification: boolean };
 type Command = { name: string; description: string; scope: string };
+
+type Instruction = { path: string; excerpt?: string };
+type CapabilityLists = {
+  skills: Skill[] | null;
+  mcp: unknown[] | null;
+  memory: Memory[] | null;
+  hooks: Hook[] | null;
+  commands: Command[] | null;
+  instructions: Instruction[] | null;
+};
+
+/** 读取原有六个入口；单项拒绝或非列表结果不影响其他类别。 */
+export async function readCapabilityLists(workspace: string): Promise<CapabilityLists> {
+  const [skills, hooks, memory, commands, instructions, mcp] = await Promise.allSettled([
+    Promise.resolve().then(() => desktop.listSkills({ workspace })),
+    Promise.resolve().then(() => desktop.listHooks(workspace)),
+    Promise.resolve().then(() => desktop.listMemories({ workspace })),
+    Promise.resolve().then(() => desktop.listCommands()),
+    Promise.resolve().then(() => desktop.listProjectInstructions(workspace)),
+    Promise.resolve().then(() => desktop.mcpStatus({ workspace })),
+  ]);
+  return {
+    skills: skills.status === "fulfilled" && Array.isArray(skills.value) ? skills.value : null,
+    hooks: hooks.status === "fulfilled" && Array.isArray(hooks.value) ? hooks.value : null,
+    memory: memory.status === "fulfilled" && Array.isArray(memory.value) ? memory.value : null,
+    commands: commands.status === "fulfilled" && Array.isArray(commands.value) ? commands.value : null,
+    instructions:
+      instructions.status === "fulfilled" && Array.isArray(instructions.value?.documents)
+        ? instructions.value.documents
+        : null,
+    mcp: mcp.status === "fulfilled" && Array.isArray(mcp.value) ? mcp.value : null,
+  };
+}
+
+/** 设置导航与能力页使用相同的空列表、未加载与失败口径。 */
+export function countCapabilityLists(lists: CapabilityLists | null): CapabilityCounts {
+  return {
+    skills: lists?.skills?.length ?? null,
+    mcp: lists?.mcp?.length ?? null,
+    memory: lists?.memory?.length ?? null,
+    hooks: lists?.hooks?.length ?? null,
+    commands: lists?.commands?.length ?? null,
+    instructions: lists?.instructions?.length ?? null,
+  };
+}
 
 const tabs: Array<[CapabilitySection, string]> = [
   ["skills", "Skills"],
@@ -36,26 +72,6 @@ const tabs: Array<[CapabilitySection, string]> = [
   ["commands", "命令"],
   ["instructions", "项目指令"],
 ];
-
-/**
- * 计算六个能力标签页对应的状态计数展示文本；MCP 未返回数组时不伪装为 0。
- */
-function formatTabCount(id: CapabilitySection, counts: CapabilityCounts): string {
-  switch (id) {
-    case "skills":
-      return String(counts.skills);
-    case "mcp":
-      return counts.mcp !== null ? String(counts.mcp) : "—";
-    case "memory":
-      return String(counts.memory);
-    case "hooks":
-      return String(counts.hooks);
-    case "commands":
-      return String(counts.commands);
-    case "instructions":
-      return String(counts.instructions);
-  }
-}
 
 /**
  * 从记忆检查返回的 JSON 文本中提取可读的审计条目摘要，供来源检查卡片头部展示。
@@ -114,16 +130,14 @@ export default function CapabilitySettings({
   workspace: string;
   notify: (message: string) => void;
   section?: CapabilitySection;
-  onCountsChange?: (counts: CapabilityCounts) => void;
+  onCountsChange?: (counts: CapabilityCounts | null) => void;
 }) {
   const [tab, setTab] = useState<CapabilitySection>("skills");
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [hooks, setHooks] = useState<Hook[]>([]);
-  const [memories, setMemories] = useState<Memory[]>([]);
-  const [commands, setCommands] = useState<Command[]>([]);
-  const [instructions, setInstructions] = useState<Array<{ path: string; excerpt?: string }>>([]);
-  const [mcp, setMcp] = useState<unknown>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [snapshot, setSnapshot] = useState<{
+    workspace: string;
+    version: number;
+    lists: CapabilityLists;
+  } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState("");
@@ -143,78 +157,28 @@ export default function CapabilitySettings({
   }, [workspace]);
 
   useEffect(() => {
-    if (!workspace) {
-      setSkills([]);
-      setHooks([]);
-      setMemories([]);
-      setCommands([]);
-      setInstructions([]);
-      setMcp(null);
-      setLoaded(false);
-      return;
-    }
+    if (!workspace) return;
     let live = true;
-    setLoaded(false);
-    void Promise.allSettled([
-      desktop.listSkills({ workspace }),
-      desktop.listHooks(workspace),
-      desktop.listMemories({ workspace }),
-      desktop.listCommands(),
-      desktop.listProjectInstructions(workspace),
-      desktop.mcpStatus({ workspace }),
-    ]).then((results) => {
-      if (!live) return;
-      if (results[0].status === "fulfilled") {
-        setSkills(Array.isArray(results[0].value) ? (results[0].value as Skill[]) : []);
-      }
-      if (results[1].status === "fulfilled") {
-        setHooks(Array.isArray(results[1].value) ? results[1].value : []);
-      }
-      if (results[2].status === "fulfilled") {
-        setMemories(Array.isArray(results[2].value) ? results[2].value : []);
-      }
-      if (results[3].status === "fulfilled") {
-        setCommands(Array.isArray(results[3].value) ? results[3].value : []);
-      }
-      if (results[4].status === "fulfilled") {
-        setInstructions(
-          Array.isArray(results[4].value?.documents) ? results[4].value.documents : []
-        );
-      }
-      if (results[5].status === "fulfilled") {
-        setMcp(results[5].value);
-      }
-      setLoaded(true);
-      if (results.some((x) => x.status === "rejected")) {
-        notify("部分能力状态读取失败，未将错误伪装成空列表。");
-      }
+    void readCapabilityLists(workspace).then((lists) => {
+      if (live) setSnapshot({ workspace, version, lists });
     });
     return () => {
       live = false;
     };
-  }, [workspace, version, notify]);
+  }, [workspace, version]);
 
-  const mcpCount = Array.isArray(mcp) ? mcp.length : null;
+  const lists = snapshot?.workspace === workspace && snapshot.version === version ? snapshot.lists : null;
+  const counts = useMemo(() => countCapabilityLists(lists), [lists]);
+  const skills = lists?.skills ?? [];
+  const hooks = lists?.hooks ?? [];
+  const memories = lists?.memory ?? [];
+  const commands = lists?.commands ?? [];
+  const instructions = lists?.instructions ?? [];
+  const mcp = lists?.mcp ?? null;
 
   useEffect(() => {
-    if (!loaded) return;
-    onCountsChangeRef.current?.({
-      skills: skills.length,
-      mcp: mcpCount,
-      memory: memories.length,
-      hooks: hooks.length,
-      commands: commands.length,
-      instructions: instructions.length,
-    });
-  }, [
-    loaded,
-    skills.length,
-    mcpCount,
-    memories.length,
-    hooks.length,
-    commands.length,
-    instructions.length,
-  ]);
+    onCountsChangeRef.current?.(lists ? counts : null);
+  }, [counts, lists]);
 
   const auditNotes = useMemo(() => extractAuditNotes(memoryDetail), [memoryDetail]);
   const mcpEntries = useMemo(() => extractMcpEntries(mcp), [mcp]);
@@ -231,15 +195,6 @@ export default function CapabilitySettings({
     } finally {
       setBusy(false);
     }
-  };
-
-  const counts: CapabilityCounts = {
-    skills: skills.length,
-    mcp: mcpCount,
-    memory: memories.length,
-    hooks: hooks.length,
-    commands: commands.length,
-    instructions: instructions.length,
   };
 
   const activeTab: CapabilitySection = section ?? tab;
@@ -262,7 +217,7 @@ export default function CapabilitySettings({
                 className={"wb-badge " + (activeTab === id ? "is-accent" : "is-muted")}
                 aria-hidden="true"
               >
-                {formatTabCount(id, counts)}
+                {counts[id] ?? "—"}
               </span>
             </button>
           ))}
@@ -270,6 +225,21 @@ export default function CapabilitySettings({
       )}
 
       <div className="wb-capability-body">
+        {counts[activeTab] === null && (
+          <section className="wb-settings-section">
+            <div className="wb-settings-card wb-settings-card-pad">
+              <p role="status">
+                {!workspace ? "请先选择工作区。" : lists ? "未能读取此类能力，当前数量未知。" : "正在读取能力清单…"}
+              </p>
+              {workspace && lists && (
+                <button type="button" className="wb-secondary" onClick={() => setVersion((value) => value + 1)}>
+                  重新读取
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
         {activeTab === "skills" && (
           <>
             <section className="wb-settings-section">
@@ -362,7 +332,7 @@ export default function CapabilitySettings({
                     </div>
                   </div>
                 ))}
-                {!skills.length && (
+                {counts.skills === 0 && (
                   <div className="wb-setting-row">
                     <div className="wb-setting-meta">
                       <strong>暂无已安装的 Skills。</strong>
@@ -378,9 +348,9 @@ export default function CapabilitySettings({
           </>
         )}
 
-        {activeTab === "mcp" && (
+        {activeTab === "mcp" && counts.mcp !== null && (
           <section className="wb-settings-section">
-            <h3 className="wb-settings-section-title">MCP 运行时状态</h3>
+            <h3 className="wb-settings-section-title">MCP 配置状态</h3>
             <div className="wb-settings-card">
               <div className="wb-setting-row">
                 <div className="wb-setting-meta">
@@ -388,7 +358,7 @@ export default function CapabilitySettings({
                     <strong>可见服务器</strong>
                     <span className="wb-setting-key">mcp.status</span>
                   </div>
-                  <p>MCP 状态来自原生诊断。服务连接不意味着工具已被授权。</p>
+                  <p>这里只显示服务声明与配置状态，不验证连接或工具授权。</p>
                 </div>
                 <span className={"wb-badge " + (Array.isArray(mcp) ? "is-ok" : "is-muted")}>
                   {Array.isArray(mcp) ? `${mcp.length} 个` : "详细状态需诊断"}
@@ -424,7 +394,7 @@ export default function CapabilitySettings({
           </section>
         )}
 
-        {activeTab === "memory" && (
+        {activeTab === "memory" && counts.memory !== null && (
           <>
             <section className="wb-settings-section">
               <h3 className="wb-settings-section-title">记忆治理与门禁</h3>
@@ -644,7 +614,7 @@ export default function CapabilitySettings({
                     </div>
                   </div>
                 ))}
-                {!hooks.length && (
+                {counts.hooks === 0 && (
                   <div className="wb-setting-row">
                     <div className="wb-setting-meta">
                       <strong>没有已注册的 Hook。</strong>
@@ -660,7 +630,7 @@ export default function CapabilitySettings({
           </>
         )}
 
-        {activeTab === "commands" && (
+        {activeTab === "commands" && counts.commands !== null && (
           <section className="wb-settings-section">
             <h3 className="wb-settings-section-title">内置命令目录</h3>
             <div className="wb-settings-card">
@@ -776,7 +746,7 @@ export default function CapabilitySettings({
                     </pre>
                   </div>
                 ))}
-                {!instructions.length && (
+                {counts.instructions === 0 && (
                   <div className="wb-setting-row">
                     <div className="wb-setting-meta">
                       <strong>没有检测到项目规约。</strong>
