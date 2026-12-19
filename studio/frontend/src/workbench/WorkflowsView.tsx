@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工作区、App 实例、审批提交状态和控制回调。
- * [OUTPUT]: 区分加载、读取失败与空目录；定义可手动重读，运行历史标注来源。创建与编辑从对话入口确认。
+ * [OUTPUT]: 区分加载、读取失败与空目录；定义可手动重读，指定定义缺失时不替选，运行历史标注来源。创建与编辑从对话入口确认。
  * [POS]: studio/frontend/src/workbench 工作流导航页视图，不越权绕过对话审查与后端执行边界。
  *
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -126,7 +126,7 @@ export default function WorkflowsView({
     | { status: "ready"; items: WorkflowDefinitionItem[] }
   >({ status: "loading" });
   const items = catalog.status === "ready" ? catalog.items : [];
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(focusedWorkflowId ?? "");
   const [detailTab, setDetailTab] = useState<"definition" | "history">("definition");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -135,6 +135,11 @@ export default function WorkflowsView({
   const [editId, setEditId] = useState("");
   const [name, setName] = useState("");
   const [steps, setSteps] = useState<WorkflowStepSpec[]>([{ task: "" }]);
+
+  // 来自对话的明确导航和目录内的手选均指向确切 ID；刷新目录不重置手选。
+  useEffect(() => {
+    setSelectedId(focusedWorkflowId ?? "");
+  }, [workspace, focusedWorkflowId]);
 
   useEffect(() => {
     let active = true;
@@ -145,15 +150,6 @@ export default function WorkflowsView({
         if (!active) return;
         const normalized = data.map((w) => ({ ...w, steps: w.steps ?? [] }));
         setCatalog({ status: "ready", items: normalized });
-        setSelectedId((prev) => {
-          if (focusedWorkflowId && normalized.some((w) => w.id === focusedWorkflowId)) {
-            return focusedWorkflowId;
-          }
-          if (prev && normalized.some((w) => w.id === prev)) {
-            return prev;
-          }
-          return normalized[0]?.id || "";
-        });
       })
       .catch((e) => {
         if (!active) return;
@@ -195,7 +191,7 @@ export default function WorkflowsView({
     const approvalInFlight = (instance: WorkflowInstanceView) => approvalsInFlight.some((request) => (
       request.workflow_id === instance.workflow_id && request.operation_id === instance.pending_approval?.operation_id
     ));
-    const selected = items.find((w) => w.id === selectedId) ?? items[0];
+    const selected = selectedId ? items.find((w) => w.id === selectedId) : items[0];
     const selectedExecs = selected ? resolvedExecutions.get(selected.id) ?? [] : [];
     const taskInstances = instances.filter((instance) => instance.task_id);
 
@@ -257,6 +253,13 @@ export default function WorkflowsView({
           </section>
         )}
 
+        {catalog.status === "ready" && selectedId && !selected && (
+          <p role="status" className="wb-wf-history-empty">
+            当前工作区的目录中未找到工作流 <code>{selectedId}</code>。
+            {items.length ? "请从列表手动选择要查看的定义。" : "当前目录没有已保存的定义。"}
+          </p>
+        )}
+
         {catalog.status === "loading" ? (
           <p role="status">正在读取工作流定义…</p>
         ) : catalog.status === "error" ? (
@@ -307,6 +310,7 @@ export default function WorkflowsView({
                     <button
                       key={wf.id}
                       type="button"
+                      aria-current={isSelected ? "true" : undefined}
                       className={"wb-wf-dir-item" + (isSelected ? " is-selected" : "")}
                       onClick={() => {
                         setSelectedId(wf.id);
