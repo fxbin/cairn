@@ -1,5 +1,5 @@
 // [INPUT]: 一份有序目标清单，或同工作区重新打开的版本化交接文件。
-// [OUTPUT]: 导出只含精确引用和预览的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估、选定标准的差异与经确认的复验清单。
+// [OUTPUT]: 导出或刷新只含精确引用和已重核检查点的交接，或重核后的下一项状态与当前可审项准入信息，以及显式开启时的前驱记忆评估、选定标准的差异与经确认的复验清单。
 // [POS]: 复用顺序及验收证据核查；不写文件或数据库，不运行、批准或承诺任一任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -35,6 +35,20 @@ func (service Service) ExportGoalHandoff(ctx context.Context, scope TaskScope, g
 	if err != nil {
 		return GoalHandoff{}, err
 	}
+	return packGoalHandoff(scan)
+}
+
+// RefreshGoalHandoff 用本次重核的进度提升下一次冷读的已验收前缀下限，保留同一清单，不覆写文件。
+func (service Service) RefreshGoalHandoff(ctx context.Context, scope TaskScope, raw []byte) (GoalHandoff, error) {
+	scan, err := service.scanGoalHandoff(ctx, scope, raw)
+	if err != nil {
+		return GoalHandoff{}, err
+	}
+	return packGoalHandoff(scan)
+}
+
+// packGoalHandoff 统一首份与后续交接的封套和大小限制，只接收实际扫描结果。
+func packGoalHandoff(scan goalSequenceScan) (GoalHandoff, error) {
 	handoff := GoalHandoff{
 		Version:    goalHandoffVersion,
 		Sequence:   GoalSequenceManifest{Candidates: scan.candidates},
