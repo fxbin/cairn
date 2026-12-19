@@ -11,6 +11,7 @@ runtime_host_control_scope.go: 共用独立宿主私有工作区和状态根核�
 runtime_host_control_receipt_unix.go / runtime_host_control_receipt_unsupported.go: 私有窄回执的只读非阻塞打开。
 runtime_host_service_stop.go: 锁内记录本机停止请求；可精确限制为当前仍待结果的监督槽，不证明存活或代办对账。
 runtime_host_service_status.go: 冷读有界私有宿主停止、关闭及监督槽回执，不读取模型或工作流。
+runtime_host_recovery_status.go: 冷读原命令的日志阶段与可选围栏代次，不加载配置或恢复执行。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
