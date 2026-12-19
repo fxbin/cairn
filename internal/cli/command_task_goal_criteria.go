@@ -1,5 +1,5 @@
 // [INPUT]: 明确的目标身份、修订及本地清单；共享文本渲染也供交接入口使用。
-// [OUTPUT]: 按目标原顺序展示标准覆盖和子任务验收事实，以及未覆盖标准。
+// [OUTPUT]: 按目标原顺序展示标准覆盖和子任务验收事实，以及必需和可选的未覆盖标准。
 // [POS]: 使用既有只读进度投影，不批准或调度任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -48,10 +48,14 @@ func (command Command) renderGoalCriteria(label string, report app.GoalCriteriaV
 	if jsonOutput {
 		return command.writeJSONOutput(label, report)
 	}
-	fmt.Fprintf(command.Stdout, "Review only; goal %s rev %d, %d/%d criteria unlisted; child counts do not certify goal acceptance\n",
-		report.GoalTaskID, report.GoalRevision, report.UncoveredCriteria, len(report.Criteria))
+	fmt.Fprintf(command.Stdout, "Review only; goal %s rev %d, %d/%d criteria unlisted (%d required); child counts do not certify goal acceptance\n",
+		report.GoalTaskID, report.GoalRevision, report.UncoveredCriteria, len(report.Criteria), report.UncoveredRequiredCriteria)
 	for _, row := range report.Criteria {
-		fmt.Fprintf(command.Stdout, "%s %q: ", row.CriterionID, row.Statement)
+		kind := "optional"
+		if row.Required {
+			kind = "required"
+		}
+		fmt.Fprintf(command.Stdout, "%s %q [%s]: ", row.CriterionID, row.Statement, kind)
 		if row.Uncovered {
 			fmt.Fprintln(command.Stdout, "not mapped to any listed task")
 			continue
