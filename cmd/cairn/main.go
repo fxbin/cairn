@@ -19,9 +19,8 @@ func main() {
 	if handled, code := app.LaunchTrustedEvaluationChild(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	// 公开观察与离线检出核对不加载本机凭据，其余保持原顺序。
-	if len(os.Args) < 3 || os.Args[1] != "task" ||
-		(os.Args[2] != "issue-observe" && os.Args[2] != "pr-checkout-inspect" && os.Args[2] != "pr-ci-observe") {
+	// 公开观察与本机冷查不加载凭据，其余保持原顺序。
+	if !credentialFreeCommand(os.Args[1:]) {
 		app.LoadLocalCredentials()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -37,4 +36,13 @@ func main() {
 		os.Exit(130)
 	}()
 	os.Exit(cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// credentialFreeCommand 保持精确只读命令与不需要凭据的入口绑定。
+func credentialFreeCommand(args []string) bool {
+	if len(args) >= 3 && args[0] == "runtime-host" && args[1] == "service" && args[2] == "status" {
+		return true
+	}
+	return len(args) >= 2 && args[0] == "task" &&
+		(args[1] == "issue-observe" || args[1] == "pr-checkout-inspect" || args[1] == "pr-ci-observe")
 }

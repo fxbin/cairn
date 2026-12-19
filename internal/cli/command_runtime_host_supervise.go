@@ -21,7 +21,7 @@ import (
 
 const (
 	// hostSuperviseLimit 仅接有限个一次性原任务，不作为长期队列。
-	hostSuperviseLimit = 4
+	hostSuperviseLimit = app.RuntimeHostSupervisedSlotMax
 	// hostSuperviseDefault 与上限约束这个进程，不改变单任务配额。
 	hostSuperviseDefault = 30 * time.Minute
 	hostSuperviseMax     = 2 * time.Hour
@@ -30,12 +30,7 @@ const (
 )
 
 // hostSuperviseEntry 仅有原任务身份，不保存任务正文、模型输出或执行授权。
-type hostSuperviseEntry struct {
-	Task               app.TaskID `json:"task_id"`
-	Revision           uint64     `json:"prepared_revision"`
-	Workflow           string     `json:"workflow_id"`
-	DefinitionRevision uint64     `json:"definition_revision"`
-}
+type hostSuperviseEntry app.RuntimeHostSupervisedAnchor
 
 // runtimeHostSupervise 仅从显式参数加载一次固定清单；先整体复核再逐项首启。
 func (command Command) runtimeHostSupervise(ctx context.Context, args []string) int {
@@ -87,18 +82,18 @@ func (command Command) runtimeHostSupervise(ctx context.Context, args []string) 
 		}
 	}
 	return command.withRuntimeHostControl(passCtx, label, initial, func(root *os.Root) error {
-		if err := writeHostControlMarker(root, hostDispatchLock); err != nil {
+		if err := app.WriteRuntimeHostMarker(root, hostDispatchLock); err != nil {
 			return err
 		}
 		body, err := json.Marshal(entries)
 		if err != nil {
 			return err
 		}
-		return writeHostSupervisorReceipt(root, "scope.json", body)
+		return writeHostSupervisorReceipt(root, app.RuntimeHostSupervisorScopeFile, body)
 	}, func(runCtx context.Context, _ app.TaskScope, root *os.Root) int {
 		code := command.driveHostSupervisor(runCtx, label, root, loadScope, entries)
 		outcome := []byte(strconv.Itoa(code) + "\n")
-		if err := writeHostSupervisorReceipt(root, "outcome", outcome); err != nil && code == ExitOK {
+		if err := writeHostSupervisorReceipt(root, app.RuntimeHostSupervisorOutcomeFile, outcome); err != nil && code == ExitOK {
 			return ExitFailed
 		}
 		return code
@@ -179,7 +174,7 @@ func (command Command) driveHostSupervisor(ctx context.Context, label string, ro
 
 // admitHostSupervisorSlot 串行化取消与下一槽开始；先到的停止请求使本轮没有新的入场记录。
 func admitHostSupervisorSlot(ctx context.Context, root *os.Root, slot string) error {
-	if present, err := hostControlMarker(root, hostDispatchLock); err != nil || !present {
+	if present, err := app.ReadRuntimeHostMarker(root, hostDispatchLock); err != nil || !present {
 		return errors.New("supervisor dispatch lock missing or invalid")
 	}
 	release, err := app.AcquireHostControlDispatchGate(ctx, root, true)
@@ -187,7 +182,7 @@ func admitHostSupervisorSlot(ctx context.Context, root *os.Root, slot string) er
 		return err
 	}
 	defer release()
-	stop, err := hostControlMarker(root, hostControlCancel)
+	stop, err := app.ReadRuntimeHostMarker(root, app.RuntimeHostCancelMarker)
 	if err != nil {
 		return err
 	}
