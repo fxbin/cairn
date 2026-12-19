@@ -1,5 +1,5 @@
 // [INPUT]: 操作者通过参数明确列出的有限个原任务、准备修订、精确工作流和定义修订。
-// [OUTPUT]: 同进程顺序首启的既有状态及有界私有回执，随时可请求停止。
+// [OUTPUT]: 整批只读预检的逐项请求上限，或同进程顺序首启的有界回执。
 // [POS]: 不读取任务文件夹，不长期排队、补跑、接管、安装或自动启动。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -35,7 +35,8 @@ type hostSuperviseEntry app.RuntimeHostSupervisedAnchor
 // runtimeHostSupervise 仅从显式参数加载一次固定清单；先整体复核再逐项首启。
 func (command Command) runtimeHostSupervise(ctx context.Context, args []string) int {
 	const label = "runtime-host service supervise"
-	flags := command.appFlags(label, "--workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--timeout <duration>]")
+	flags := command.appFlags(label, "--workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--timeout <duration>] [--check-only]")
+	checkOnly := flags.Bool("check-only", false, "inspect all bindings and admission offline; do not start a host or task")
 	timeout := flags.Duration("timeout", hostSuperviseDefault, "wall-clock limit for this one supervisor pass")
 	var entries []hostSuperviseEntry
 	flags.Func("task", "exact existing prepared binding, repeated in intended order (1–4)", func(raw string) error {
@@ -74,6 +75,9 @@ func (command Command) runtimeHostSupervise(ctx context.Context, args []string) 
 	}
 	passCtx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
+	if *checkOnly {
+		return command.reportHostSupervisorPreflight(passCtx, label, initial, entries)
+	}
 	for _, entry := range entries {
 		view, err := command.Service.GetTask(passCtx, initial, entry.Task)
 		if err != nil || !entry.matches(view, initial) {
@@ -111,7 +115,7 @@ func parseHostSuperviseEntry(raw string) (hostSuperviseEntry, error) {
 		definition, defErr := strconv.ParseUint(parts[3], 10, 64)
 		if err == nil && defErr == nil && revision > 0 && definition > 0 &&
 			strconv.FormatUint(revision, 10) == parts[1] && strconv.FormatUint(definition, 10) == parts[3] {
-			return hostSuperviseEntry{app.TaskID(parts[0]), revision, parts[2], definition}, nil
+			return hostSuperviseEntry{Task: app.TaskID(parts[0]), Revision: revision, Workflow: parts[2], DefinitionRevision: definition}, nil
 		}
 	}
 	return hostSuperviseEntry{}, errors.New("expected task-id:prepared-revision:workflow-id:definition-revision")
@@ -124,6 +128,31 @@ func (entry hostSuperviseEntry) matches(view app.TaskView, scope app.TaskScope) 
 		len(view.Assignments) == 0 && b != nil && !b.Attached && b.ReviewedPlanDigest != "" &&
 		b.MaxModelRequests > 0 && b.RecurringSeriesID == "" && b.WorkflowID == entry.Workflow &&
 		b.DefinitionRevision == entry.DefinitionRevision && b.ConfigFingerprint == scope.Config.Fingerprint()
+}
+
+// reportHostSupervisorPreflight 仅读取任务锚点与既有准入；整批通过后再报告逐项请求上限。
+func (command Command) reportHostSupervisorPreflight(ctx context.Context, label string, scope app.TaskScope, entries []hostSuperviseEntry) int {
+	budgets := make([]uint64, len(entries))
+	for i, entry := range entries {
+		budget, err := command.Service.PreviewManualHostPreparedTask(ctx, scope, app.RuntimeHostSupervisedAnchor(entry))
+		if ctx.Err() != nil {
+			return ExitCancelled
+		}
+		if err != nil {
+			fmt.Fprintf(command.Stderr, "%s: slot %d task %s failed preflight; check prepared binding, unused workflow and local provider admission; no task started\n", label, i+1, entry.Task)
+			return ExitDenied
+		}
+		budgets[i] = budget
+	}
+	for i, entry := range entries {
+		if _, err := fmt.Fprintf(command.Stdout, "slot %d: task %s workflow %s request limit %d\n", i+1, entry.Task, entry.Workflow, budgets[i]); err != nil {
+			return ExitFailed
+		}
+	}
+	if _, err := fmt.Fprintln(command.Stdout, "Preflight passed at time of check; no host or task started."); err != nil {
+		return ExitFailed
+	}
+	return ExitOK
 }
 
 // driveHostSupervisor 仅沿固定清单走一遍；取不到明确安全停点时不再领取下一项。
