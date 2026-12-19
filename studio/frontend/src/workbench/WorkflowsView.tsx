@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工作区、App 实例、审批提交状态和控制回调。
- * [OUTPUT]: 定义目录、运行历史和显式控制。创建与编辑从对话入口确认。
+ * [OUTPUT]: 区分当前与上次读取的定义目录、运行历史和显式控制。创建与编辑从对话入口确认。
  * [POS]: studio/frontend/src/workbench 工作流导航页视图，不越权绕过对话审查与后端执行边界。
  *
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -74,6 +74,31 @@ function taskWorkflowStatus(instance: WorkflowInstanceView): string {
       }
   }
   return `工作流 · ${workflowPhaseLabel(instance.finish_state ?? instance.phase ?? "ready")}`;
+}
+
+/** 目录和详情共用实例摘要；未结束不等于正在运行，读取失败也不代表没有实例。 */
+function WorkflowActivityStatus({ executions, unavailable, compact = false }: {
+  executions: readonly ResolvedWorkflowExecution[];
+  unavailable: boolean;
+  compact?: boolean;
+}) {
+  const unfinished = executions.filter((exec) => !exec.instance.finished);
+  if (compact && (unavailable || !unfinished.length)) return null;
+  const running = unfinished.filter((exec) => exec.status === "running").length;
+  let label = "无进行中实例";
+  let tone = "is-ready";
+  if (unavailable) {
+    label = "当前状态待确认";
+    tone = "is-warn";
+  } else if (unfinished.length) {
+    label = unfinished.length === 1
+      ? workflowPhaseLabel(unfinished[0].status)
+      : `${unfinished.length} 个未结束${running ? ` · ${running} 个运行中` : ""}`;
+    tone = running ? "is-running" : "is-warn";
+  }
+  return <span className={`wb-wf-status-pill ${tone}`}>
+    {!compact && <i aria-hidden="true" />}{label}
+  </span>;
 }
 
 /**
@@ -164,9 +189,6 @@ export default function WorkflowsView({
     const selected = items.find((w) => w.id === selectedId) ?? items[0];
     const selectedExecs = selected ? resolvedExecutions.get(selected.id) ?? [] : [];
     const taskInstances = instances.filter((instance) => instance.task_id);
-    const activeExec = selectedExecs.find(
-      (exec) => !exec.instance.finished,
-    );
 
     return (
       <div className="wb-workflows wb-workflow-portal" data-testid="workflows-view">
@@ -262,9 +284,6 @@ export default function WorkflowsView({
               <div className="wb-wf-directory-list">
                 {items.map((wf) => {
                   const execs = resolvedExecutions.get(wf.id) ?? [];
-                  const isRunning = execs.some(
-                    (e) => !e.instance.finished,
-                  );
                   const isSelected = selected?.id === wf.id;
                   return (
                     <button
@@ -278,7 +297,7 @@ export default function WorkflowsView({
                     >
                       <div className="wb-wf-dir-item-top">
                         <strong>{wf.name}</strong>
-                        {isRunning && <span className="wb-wf-live-dot" title="运行中" />}
+                        <WorkflowActivityStatus executions={execs} unavailable={!!historyError} compact />
                       </div>
                       <small>
                         {wf.steps.length} 个阶段
@@ -315,17 +334,7 @@ export default function WorkflowsView({
                         {selectedExecs.length > 0 ? ` (${selectedExecs.length})` : ""}
                       </button>
                     </div>
-                    <span
-                      className={
-                        "wb-wf-status-pill " +
-                        (activeExec
-                          ? activeExec.status === "running" ? "is-running" : "is-warn"
-                          : "is-ready")
-                      }
-                    >
-                      <i aria-hidden="true" />
-                      {activeExec ? workflowPhaseLabel(activeExec.status) : "已就绪"}
-                    </span>
+                    <WorkflowActivityStatus executions={selectedExecs} unavailable={!!historyError} />
                   </div>
 
                   <div className="wb-wf-inspector-actions">
@@ -432,7 +441,9 @@ export default function WorkflowsView({
                           <div className="wb-wf-history-row">
                             <div className="wb-wf-history-main">
                               <div className="wb-wf-history-top">
-                                <span className={"wb-badge " + tone}>{label}</span>
+                                <span className={"wb-badge " + (historyError ? "is-muted" : tone)}>
+                                  {historyError ? "上次读取 · " : ""}{label}
+                                </span>
                                 <span className="wb-hash-pill">{exec.instance.workflow_id}</span>
                                 {exec.instance.definition && <span>修订 {exec.instance.definition.revision}</span>}
                                 <span className="wb-wf-history-time">
