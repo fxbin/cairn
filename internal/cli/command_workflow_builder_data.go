@@ -1,5 +1,5 @@
 // [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
-// [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行和回执阻塞链及影响范围，但不通过人工门。
+// [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行和回执阻塞链及影响范围，可用退出码判断是否已到待人审状态，不通过人工门。
 // [POS]: 串行及有界并行均仅在明确要求时保存工作区内的最小回执，不接工具、模型或周期。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -15,22 +15,25 @@ import (
 	"github.com/fxbin/cairn/internal/app"
 )
 
+const builderDataReviewReadyHelp = "exit nonzero unless the terminal gate is waiting for human review; does not accept or dispatch"
+
 // workflowBuilderData 预览或执行同步固定文本运算；无需发送素材或启动 Agent。
 func (command Command) workflowBuilderData(ctx context.Context, action string, args []string) int {
 	label := "workflow " + action
 	run := action == "builder-data-run"
 	syntax := "<draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> [--max-parallel <1–6>]"
 	if run {
-		syntax += " --confirm-digest <sha256:...> [--record-receipt]"
+		syntax += " --confirm-digest <sha256:...> [--record-receipt] [--require-review-ready]"
 	}
 	flags := command.appFlags(label, syntax)
 	var options app.BuilderDataOptions
 	var expected string
-	var record bool
+	var record, requireReady bool
 	limit := flags.Int("max-parallel", 0, "opt in to an exact bound of 1–6 local text nodes; does not start model Workers")
 	flags.Uint64Var(&options.Revision, "revision", 0, "exact frozen workflow revision")
 	flags.StringVar(&options.DraftDigest, "draft-digest", "", "exact frozen draft digest")
 	if run {
+		flags.BoolVar(&requireReady, "require-review-ready", false, builderDataReviewReadyHelp)
 		flags.BoolVar(&record, "record-receipt", false, "persist metadata only; no input or output text")
 		flags.StringVar(&expected, "confirm-digest", "", "exact reviewed data plan digest; no scheduler or agent authority")
 	}
@@ -75,22 +78,25 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 			return exitFor(err)
 		}
 		if flags.jsonOutput {
-			return command.writeJSONOutput(label, view)
-		}
-		for _, result := range view.Results {
-			fmt.Fprintf(command.Stdout, "%s: %s", result.NodeID, result.State)
-			if result.Digest != "" {
-				fmt.Fprintf(command.Stdout, " (%s)", result.Digest)
+			if code := command.writeJSONOutput(label, view); code != ExitOK {
+				return code
 			}
-			if result.Reason != "" {
-				fmt.Fprintf(command.Stdout, " (%s)", result.Reason)
+		} else {
+			for _, result := range view.Results {
+				fmt.Fprintf(command.Stdout, "%s: %s", result.NodeID, result.State)
+				if result.Digest != "" {
+					fmt.Fprintf(command.Stdout, " (%s)", result.Digest)
+				}
+				if result.Reason != "" {
+					fmt.Fprintf(command.Stdout, " (%s)", result.Reason)
+				}
+				fmt.Fprintln(command.Stdout)
 			}
-			fmt.Fprintln(command.Stdout)
+			if view.ReceiptDigest != "" {
+				fmt.Fprintf(command.Stdout, "Receipt digest: %s\n", view.ReceiptDigest)
+			}
 		}
-		if view.ReceiptDigest != "" {
-			fmt.Fprintf(command.Stdout, "Receipt digest: %s\n", view.ReceiptDigest)
-		}
-		return ExitOK
+		return command.builderDataReviewGate(label, requireReady, len(view.Results) > 0 && view.Results[len(view.Results)-1].State == "waiting_human")
 	}
 	var review app.BuilderDataReview
 	if parallel {
@@ -124,10 +130,20 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 	return ExitOK
 }
 
+// builderDataReviewGate 只校验冻结图唯一末端人工门的观测状态；不触发复跑、派发或验收。
+func (command Command) builderDataReviewGate(label string, required, ready bool) int {
+	if required && !ready {
+		fmt.Fprintln(command.Stderr, label+": terminal gate not ready for human review")
+		return ExitFailed
+	}
+	return ExitOK
+}
+
 // workflowBuilderDataReceipt 冷读明确指定的工作区回执，不运行节点。
 func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []string) int {
 	const label = "workflow builder-data-receipt"
-	flags := command.appFlags(label, "<sha256:...> [--explain-node <id> | --blocked-by <id>]")
+	flags := command.appFlags(label, "<sha256:...> [--explain-node <id> | --blocked-by <id> | --require-review-ready]")
+	requireReady := flags.Bool("require-review-ready", false, builderDataReviewReadyHelp)
 	var selected, query string
 	selectNode := func(mode string) func(string) error {
 		return func(id string) error {
@@ -141,6 +157,10 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 	flags.Func("explain-node", "trace this node and only its recorded blockers", selectNode("trace"))
 	flags.Func("blocked-by", "list descendants recorded as directly or indirectly blocked by this node", selectNode("impact"))
 	if !flags.parse(args, 1) {
+		return ExitUsage
+	}
+	if *requireReady && selected != "" {
+		flags.Usage()
 		return ExitUsage
 	}
 	scope, err := command.taskScope(flags)
@@ -183,7 +203,10 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 			}{flags.Arg(0), selected, nodes})
 		}
 	} else if flags.jsonOutput {
-		return command.writeJSONOutput(label, view)
+		if code := command.writeJSONOutput(label, view); code != ExitOK {
+			return code
+		}
+		return command.builderDataReviewGate(label, *requireReady, len(nodes) > 0 && nodes[len(nodes)-1].State == "waiting_human")
 	}
 	fmt.Fprintf(command.Stdout, "Historical data result: %s revision %d\n", view.DraftID, view.Revision)
 	for _, n := range nodes {
@@ -199,5 +222,5 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 		}
 		fmt.Fprintln(command.Stdout)
 	}
-	return ExitOK
+	return command.builderDataReviewGate(label, *requireReady, len(nodes) > 0 && nodes[len(nodes)-1].State == "waiting_human")
 }
