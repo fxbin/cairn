@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因与人工复查入口的可选逐项进度，保留本次读到的准入结果和最后已验收项供人工预审。
+// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -218,7 +218,12 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 			result.Status = goalNextReview
 		} else {
 			blocker = describeGoalProgressBlocker(current)
-			if blocker.Reason == "workflow_requires_follow_up" {
+			switch blocker.Reason {
+			case "workflow_not_attached":
+				if checkUnattachedGoalBinding(scope, hash, current, candidate.Plan) == nil {
+					blocker.NextReview = &GoalProgressNextReview{Kind: "locate_prepared_start"}
+				}
+			case "workflow_requires_follow_up":
 				if detail := goalWorkflowNextReview(current, candidate.Plan, digest); detail != nil {
 					if matched, err := checkGoalCandidatePlan(current, candidate.Plan, scope.StateDir, hash); err == nil && matched {
 						blocker.NextReview = detail
