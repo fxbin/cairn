@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Wails 生成方法与显式演示桥。
- * [OUTPUT]: 宿主服务绑定和传输选择。
+ * [OUTPUT]: 宿主服务绑定和传输选择，目标交接检查只提供查询。
  * [POS]: 原生与 HTTP 通过同一服务接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -128,6 +128,8 @@ import type {
   TaskPlannerCandidateView,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
+  GoalHandoffInspectionRequest,
+  GoalHandoffInspection,
   SavedTaskPlanReviewRequest,
   SavedTaskPlanReviewView,
   ReviewedTaskPlanPrepareRequest,
@@ -253,6 +255,7 @@ interface DesktopBindings {
   RevokeRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
+  InspectGoalHandoff(request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
   PreviewPlannerCandidate(request: TaskPlannerCandidateRequest): Promise<TaskPlannerCandidateView>;

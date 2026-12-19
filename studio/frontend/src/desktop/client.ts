@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 生成绑定与传输 DTO。
- * [OUTPUT]: 统一调用工作台宿主方法。
+ * [OUTPUT]: 统一调用工作台宿主方法，包括显式目标交接查询。
  * [POS]: 组件通过此处连接 App 和事件出口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -130,6 +130,8 @@ import type {
   TaskPlannerCandidateView,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
+  GoalHandoffInspectionRequest,
+  GoalHandoffInspection,
   SavedTaskPlanReviewRequest,
   SavedTaskPlanReviewView,
   ReviewedTaskPlanPrepareRequest,
@@ -295,6 +297,8 @@ export const desktop = {
     call(() => DesktopAPI.ListScheduleRegistrations(request)),
   prepareReviewedTaskPlan: (request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt> =>
     call(() => DesktopAPI.PrepareReviewedTaskPlan(request)),
+  inspectGoalHandoff: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection> =>
+    call(() => DesktopAPI.InspectGoalHandoff(request)),
   readSavedTaskPlanReview: (request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView> =>
     call(() => DesktopAPI.ReadSavedTaskPlanReview(request)),
   saveReviewedTaskPlan: (request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt> =>

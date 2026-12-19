@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、证据、时间线与显式控制。
+ * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、只读目标交接、证据、时间线与显式控制。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -16,6 +16,7 @@ import type {
   WorkflowInstanceView,
 } from "../desktop/types";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
+import GoalHandoffPanel from "./GoalHandoffPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
@@ -171,6 +172,7 @@ export default function TaskCenter(props: TaskCenterProps) {
         ))}
         <button type="button" onClick={() => setRefresh((value) => value + 1)}>刷新任务</button>
       </div>
+      <GoalHandoffPanel key={workspace} workspace={workspace} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注计数暂不可用。{historyError}</p>}
       {catalogError && <p role="alert">无法读取任务目录。{catalogError}</p>}
       {!catalog && !catalogError && <p role="status">正在读取任务目录</p>}
