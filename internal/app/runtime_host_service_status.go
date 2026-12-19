@@ -1,0 +1,218 @@
+// [INPUT]: 精确选择的本机控制身份、工作区和状态目录。
+// [OUTPUT]: 已记录的停止、关闭和监督槽回执，不含正文、配置、路径或进程号。
+// [POS]: 仅只读核对私有文件，不检查存活、不授予执行权限。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"reflect"
+	"strconv"
+)
+
+const (
+	// runtimeHostControlScopeMax 限定四个监督锚点的本地控制文件大小。
+	runtimeHostControlScopeMax = 8192
+	// RuntimeHostSupervisedSlotMax 统一监督写入与只读回执的最多槽数。
+	RuntimeHostSupervisedSlotMax = 4
+	// RuntimeHostSupervisorScopeFile 与 RuntimeHostSupervisorOutcomeFile 固定单次监督控制文件名。
+	RuntimeHostSupervisorScopeFile   = "scope.json"
+	RuntimeHostSupervisorOutcomeFile = "outcome"
+	// runtimeHostOutcomeMax 仅接简短固定词元或进程退出码。
+	runtimeHostOutcomeMax = 64
+)
+
+// RuntimeHostServiceStatus 是瞬时本地回执观察；无标记不证明进程仍在运行。
+type RuntimeHostServiceStatus struct {
+	HostID              string                   `json:"host_id"`
+	StopRequestRecorded bool                     `json:"stop_request_recorded"`
+	CloseRecorded       bool                     `json:"close_recorded"`
+	ScopeRecorded       bool                     `json:"scope_recorded"`
+	SupervisorExitCode  *int                     `json:"supervisor_exit_code,omitempty"`
+	Slots               []RuntimeHostServiceSlot `json:"slots,omitempty"`
+}
+
+// RuntimeHostSupervisedAnchor 只保存操作者列出的任务坐标，不代替原 Task/Workflow。
+type RuntimeHostSupervisedAnchor struct {
+	Task               TaskID `json:"task_id"`
+	Revision           uint64 `json:"prepared_revision"`
+	Workflow           string `json:"workflow_id"`
+	DefinitionRevision uint64 `json:"definition_revision"`
+}
+
+// RuntimeHostServiceSlot 表示监督器是否留下调用意图和窄结果，未记录不作运行推断。
+type RuntimeHostServiceSlot struct {
+	Index int `json:"index"`
+	RuntimeHostSupervisedAnchor
+	AttemptRecorded bool   `json:"attempt_recorded"`
+	Outcome         string `json:"outcome,omitempty"`
+}
+
+// InspectRuntimeHostService 只核对一个既有控制身份的两次有界读取，不打开任务库或加载 Provider。
+func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, id string) (RuntimeHostServiceStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	if !ValidRuntimeHostControlID(id) {
+		return RuntimeHostServiceStatus{}, errors.New("invalid host control identifier")
+	}
+	scope, err := ResolveRuntimeHostControlScope(workspace, state)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	base, err := scope.OpenRuntimeHostControlBase(false)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	defer base.Close()
+	root, info, err := OpenRuntimeHostPrivateDirectory(base, id)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	defer root.Close()
+	first, err := readHostServiceStatus(root, id)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	second, err := readHostServiceStatus(root, id)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	reopened, err := scope.OpenRuntimeHostControlBase(false)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	defer reopened.Close()
+	current, err := reopened.Lstat(id)
+	if err != nil || !current.IsDir() || current.Mode().Perm() != 0700 || !os.SameFile(info, current) ||
+		!scope.RuntimeHostWorkspaceUnchanged() || !reflect.DeepEqual(first, second) {
+		return RuntimeHostServiceStatus{}, errors.New("host control changed during read; inspect again")
+	}
+	return second, ctx.Err()
+}
+
+// readHostServiceStatus 核对回执的固定形状与前缀，不推断正在运行或已验收。
+func readHostServiceStatus(root *os.Root, id string) (RuntimeHostServiceStatus, error) {
+	view := RuntimeHostServiceStatus{HostID: id}
+	var err error
+	if view.StopRequestRecorded, err = ReadRuntimeHostMarker(root, RuntimeHostCancelMarker); err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	if view.CloseRecorded, err = ReadRuntimeHostMarker(root, RuntimeHostClosedMarker); err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	body, err := readHostReceipt(root, RuntimeHostSupervisorScopeFile, runtimeHostControlScopeMax)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	// 旧单任务宿主没有监督清单；不把缺失解释为运行进度。
+	if body == nil {
+		return view, nil
+	}
+	var anchors []RuntimeHostSupervisedAnchor
+	if json.Unmarshal(body, &anchors) != nil || len(anchors) == 0 || len(anchors) > RuntimeHostSupervisedSlotMax {
+		return RuntimeHostServiceStatus{}, errors.New("invalid supervisor scope receipt")
+	}
+	canonical, err := json.Marshal(anchors)
+	if err != nil || !bytes.Equal(canonical, body) {
+		return RuntimeHostServiceStatus{}, errors.New("invalid supervisor scope shape")
+	}
+	view.ScopeRecorded = true
+	afterStop := false
+	successful := 0
+	seenTask := make(map[TaskID]bool, len(anchors))
+	seenWorkflow := make(map[string]bool, len(anchors))
+	for i, anchor := range anchors {
+		if !WorkflowDefinitionID(anchor.Task).Valid() || !WorkflowDefinitionID(anchor.Workflow).Valid() ||
+			anchor.Revision == 0 || anchor.DefinitionRevision == 0 || seenTask[anchor.Task] || seenWorkflow[anchor.Workflow] {
+			return RuntimeHostServiceStatus{}, errors.New("invalid or repeated supervisor slot identity")
+		}
+		seenTask[anchor.Task], seenWorkflow[anchor.Workflow] = true, true
+		name := fmt.Sprintf("slot-%02d", i+1)
+		attempt, err := ReadRuntimeHostMarker(root, name+".attempting")
+		if err != nil {
+			return RuntimeHostServiceStatus{}, err
+		}
+		result, err := readHostReceipt(root, name+".outcome", runtimeHostOutcomeMax)
+		if err != nil {
+			return RuntimeHostServiceStatus{}, err
+		}
+		slot := RuntimeHostServiceSlot{Index: i + 1, RuntimeHostSupervisedAnchor: anchor, AttemptRecorded: attempt}
+		if (result != nil && !attempt) || (attempt && afterStop) {
+			return RuntimeHostServiceStatus{}, errors.New("supervisor receipts do not form an observed prefix")
+		}
+		switch string(result) {
+		case "waiting_human\n", "completed\n":
+			successful++
+			slot.Outcome = string(result[:len(result)-1])
+		case "requires_readback\n":
+			slot.Outcome = "requires_readback"
+			afterStop = true
+		case "":
+			if result != nil {
+				return RuntimeHostServiceStatus{}, errors.New("supervisor slot result incomplete; inspect again")
+			}
+			afterStop = true
+		default:
+			return RuntimeHostServiceStatus{}, errors.New("invalid supervisor slot result")
+		}
+		view.Slots = append(view.Slots, slot)
+	}
+	result, err := readHostReceipt(root, RuntimeHostSupervisorOutcomeFile, runtimeHostOutcomeMax)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	if result != nil {
+		code, err := strconv.Atoi(string(bytes.TrimSuffix(result, []byte{'\n'})))
+		if err != nil || code < 0 || code == 1 || code > 8 || string(result) != strconv.Itoa(code)+"\n" ||
+			code == 0 && successful != len(anchors) {
+			return RuntimeHostServiceStatus{}, errors.New("invalid supervisor exit receipt")
+		}
+		view.SupervisorExitCode = &code
+	}
+	return view, nil
+}
+
+// readHostReceipt 有界读取已在位的私有普通文件；缺失只返回 nil，不创建文件或锁。
+func readHostReceipt(root *os.Root, name string, limit int64) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() < 0 || info.Size() > limit {
+		return nil, errors.New("private bounded host control receipt required")
+	}
+	file, err := openRuntimeHostReceipt(root, name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errors.New("host control receipt changed")
+	}
+	body, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	after, err := root.Lstat(name)
+	if err != nil || !os.SameFile(info, after) || after.Mode() != info.Mode() ||
+		int64(len(body)) != info.Size() || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+		return nil, errors.New("host control receipt changed")
+	}
+	return body, nil
+}
