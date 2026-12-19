@@ -89,7 +89,10 @@ func (command Command) runtimeHostSupervise(ctx context.Context, args []string) 
 		if err != nil {
 			return err
 		}
-		return writeHostSupervisorReceipt(root, app.RuntimeHostSupervisorScopeFile, body)
+		if err := writeHostSupervisorReceipt(root, app.RuntimeHostSupervisorScopeFile, body); err != nil {
+			return err
+		}
+		return app.WriteRuntimeHostMarker(root, app.RuntimeHostSlotStopMarker)
 	}, func(runCtx context.Context, _ app.TaskScope, root *os.Root) int {
 		code := command.driveHostSupervisor(runCtx, label, root, loadScope, entries)
 		outcome := []byte(strconv.Itoa(code) + "\n")
@@ -153,7 +156,7 @@ func (command Command) driveHostSupervisor(ctx context.Context, label string, ro
 		if safePoint {
 			result = view.Workflow.Phase
 		}
-		if writeErr := writeHostSupervisorReceipt(root, slot+".outcome", []byte(result+"\n")); writeErr != nil {
+		if writeErr := recordHostSupervisorOutcome(ctx, root, slot, result); writeErr != nil {
 			return ExitFailed
 		}
 		if _, err := fmt.Fprintf(command.Stdout, "slot %d: task %s workflow %s %s\n", index+1, entry.Task, entry.Workflow, result); err != nil {
@@ -193,6 +196,17 @@ func admitHostSupervisorSlot(ctx context.Context, root *os.Root, slot string) er
 		return err
 	}
 	return writeHostSupervisorReceipt(root, slot+".attempting", nil)
+}
+
+// recordHostSupervisorOutcome 在同一个门内提交槽结果，避免旧的条件停止从已结算槽跳到下一项。
+func recordHostSupervisorOutcome(ctx context.Context, root *os.Root, slot, result string) error {
+	// 即使原任务已取消也只允许走这个有内建等待上限的收尾。
+	release, err := app.AcquireHostControlDispatchGate(context.WithoutCancel(ctx), root, true)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return writeHostSupervisorReceipt(root, slot+".outcome", []byte(result+"\n"))
 }
 
 // writeHostSupervisorReceipt 持久化窄进程记录；没有任何入口把它读回执行或恢复。
