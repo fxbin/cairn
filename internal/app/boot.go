@@ -352,6 +352,34 @@ type VerificationView struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// ExtensionDeclarations 汇总统一扩展清单的配置事实。计数不是活性、准入或权限；
+// 不含名称、连接参数、目录、钩子内容或凭据，也不加载任何扩展。
+type ExtensionDeclarations struct {
+	ModelConfigured bool `json:"model_configured"`
+	SkillsEnabled   bool `json:"skills_enabled_in_config"`
+	MCPDeclared     int  `json:"mcp_servers_declared"`
+	MCPDisabled     int  `json:"mcp_servers_disabled_in_config"`
+	HookRules       int  `json:"hook_rules_declared"`
+}
+
+// extensionDeclarations 从已解析配置提取可独立展示的最小声明，不检查运行时。
+func extensionDeclarations(configuration config.Config) ExtensionDeclarations {
+	view := ExtensionDeclarations{
+		ModelConfigured: configuration.Provider.Model != "" && configuration.Provider.BaseURL != "",
+		SkillsEnabled:   configuration.Skills != nil && configuration.Skills.Enabled,
+		HookRules:       len(configuration.Hooks),
+	}
+	if configuration.MCP != nil {
+		view.MCPDeclared = len(configuration.MCP.Servers)
+		for _, server := range configuration.MCP.Servers {
+			if server.Disabled {
+				view.MCPDisabled++
+			}
+		}
+	}
+	return view
+}
+
 // CapabilityManifest 是对当前装配能力的只读、可追溯描述：Preset 的工具、
 // Policy、Verifier、Sandbox、预算与 Provider 能力卡完整展开，供诊断与测试
 // 对账配置指纹。
@@ -369,6 +397,7 @@ type CapabilityManifest struct {
 	ConfigFingerprint string                           `json:"config_fingerprint"`
 	MCP               []MCPDeclaration                 `json:"mcp,omitempty"`
 	Skills            *config.SkillsConfig             `json:"skills,omitempty"`
+	Extensions        ExtensionDeclarations            `json:"extension_declarations"`
 }
 
 // Manifest 返回当前装配的非敏感能力清单；由装配后的注册表与冻结验证命令构建。
@@ -406,5 +435,6 @@ func buildCapabilityManifest(configuration config.Config, tools []ToolCapability
 		ConfigFingerprint: configuration.Fingerprint(),
 		MCP:               mcpDeclarations(configuration.MCP),
 		Skills:            configuration.Skills,
+		Extensions:        extensionDeclarations(configuration),
 	}
 }
