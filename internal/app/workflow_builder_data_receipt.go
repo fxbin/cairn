@@ -1,4 +1,4 @@
-// [INPUT]: 显式要求保留的实际 DAG 执行，或工作区内的回执摘要。
+// [INPUT]: 显式要求保留的串行或有界并行本地文本 DAG 执行，或工作区内的回执摘要。
 // [OUTPUT]: 可冷读的有界节点证据；不存输入、输出正文或草案目标。
 // [POS]: 独立的内容寻址数据，不是 Agent Run、人工验收或调度许可。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -54,12 +54,24 @@ type BuilderDataReceipt struct {
 
 // RecordBuilderDataExecution 执行已经单独确认的同步数据计划，并明确要求保存本次最小状态证据。
 func (service Service) RecordBuilderDataExecution(ctx context.Context, input WorkflowScope, options BuilderDataOptions, expected string) (BuilderDataExecution, error) {
+	return service.recordBuilderData(ctx, input, options, expected, service.ExecuteBuilderData)
+}
+
+// RecordBuilderDataWaves 仅记录已经按所选并发上限确认的固定文本运算；回执不证明进程级并发度。
+func (service Service) RecordBuilderDataWaves(ctx context.Context, input WorkflowScope, options BuilderDataOptions, limit int, expected string) (BuilderDataExecution, error) {
+	return service.recordBuilderData(ctx, input, options, expected, func(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, expected string) (BuilderDataExecution, error) {
+		return service.ExecuteBuilderDataWaves(ctx, scope, options, limit, expected)
+	})
+}
+
+// recordBuilderData 只保存所选执行入口实际返回并通过已有校验的结果，不重算、不记录正文。
+func (service Service) recordBuilderData(ctx context.Context, input WorkflowScope, options BuilderDataOptions, expected string, execute func(context.Context, WorkflowScope, BuilderDataOptions, string) (BuilderDataExecution, error)) (BuilderDataExecution, error) {
 	scope, hash, err := input.resolve()
 	if err != nil {
 		return BuilderDataExecution{}, err
 	}
 	started := time.Now().UTC()
-	view, err := service.ExecuteBuilderData(ctx, scope, options, expected)
+	view, err := execute(ctx, scope, options, expected)
 	if err != nil {
 		return BuilderDataExecution{}, err
 	}
