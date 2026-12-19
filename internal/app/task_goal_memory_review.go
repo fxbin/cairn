@@ -160,7 +160,7 @@ func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, 
 	}
 	completion := previous.Completion
 	id := memory.CandidateID(hash, string(completion.RunID))
-	c, err := readGoalMemoryCandidate(ctx, scope, hash, id)
+	c, err := readVerifiedRunMemoryCandidate(ctx, scope, hash, id)
 	if errors.Is(err, memory.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return GoalMemoryEvaluation{Status: "no_active_candidate"}, nil
 	}
@@ -170,8 +170,7 @@ func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, 
 	if c.Status != memory.StatusActive || !c.ExpiresAt.After(time.Now().UTC()) {
 		return GoalMemoryEvaluation{Status: "no_active_candidate"}, nil
 	}
-	if c.WorkspaceHash != hash || c.Kind != memory.KindRunOutcome || c.RunID != string(completion.RunID) || len(c.Evidence) == 0 ||
-		c.Evidence[0].EventSeq != completion.Sequence || c.Evidence[0].EventHash != "sha256:"+completion.EventHash {
+	if !matchesAcceptedRunMemory(c, hash, string(completion.RunID), completion.Sequence, completion.EventHash) {
 		return GoalMemoryEvaluation{}, fmt.Errorf("%w: predecessor memory terminal anchor does not match acceptance", ErrStateCorrupt)
 	}
 	if verification == nil {
@@ -266,18 +265,4 @@ func goalMemoryCriterionDifferences(prior, target contract.AcceptanceCriterion) 
 		differences = append(differences, "checks_changed")
 	}
 	return differences
-}
-
-// readGoalMemoryCandidate 复用只读 Memory 库的 Journal 与制品完整性校验，不创建数据。
-func readGoalMemoryCandidate(ctx context.Context, scope TaskScope, hash, id string) (memory.Candidate, error) {
-	store, err := openReadOnlyMemory(scope.StateDir, hash)
-	if err != nil {
-		return memory.Candidate{}, err
-	}
-	defer store.Close()
-	if err := verifyReadOnlyMemoryStore(ctx, store, scope.StateDir, hash); err != nil {
-		return memory.Candidate{}, fmt.Errorf("%w: verify predecessor memory: %v", ErrStateCorrupt, err)
-	}
-	inspected, err := store.Inspect(ctx, id)
-	return inspected.Candidate, err
 }

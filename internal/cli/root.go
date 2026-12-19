@@ -603,7 +603,7 @@ Usage:
     --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <number> --issue-id <id> --issue-revision <sha256:...>
     Operator-provided metadata only; no fetch, execution, verification or authorization.
   cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
-  cairn task get <task-id> [scope flags] [--json]
+  cairn task get <task-id> [--memory-status] [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]
   cairn task plan <task-id> [--expected-revision <n>] [--max-model-requests <n>] [--projected-base <sha>] [scope flags] [--json]
   cairn task planner-review <task-id> <proposal.json> --task-revision <n> [scope flags] [--json]

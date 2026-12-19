@@ -20,6 +20,7 @@ command_benchmark_experience_recall.go: 仅对显式选择的来源做只读关�
 command_benchmark_experience_prepare.go: 用任务坐标或导出来源准备对照，选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明（接受既有观测、普通或匿名评审回填表、或配对声明），仅计分，可按需展示两臂的错荐与漏荐；不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
+现有 task get 可显式查询单任务的记忆有效状态，不影响默认读取。
 command_memory_capture_task.go: 只读预览从已验收任务捕获审查 Run，经摘要确认才落库。
 command_memory_candidate.go: memory candidate 生命周期子命令。
 command_memory_promotion.go: 晋升、沙箱激活与遥测。

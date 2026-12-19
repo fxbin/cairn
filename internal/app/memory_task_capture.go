@@ -114,7 +114,7 @@ func (service Service) reviewTaskMemory(ctx context.Context, scope TaskScope, ha
 	if err != nil {
 		return TaskMemoryReview{}, memory.Candidate{}, err
 	}
-	if candidate.Outcome != string(domain.RunCompleted) || len(candidate.Evidence) == 0 || candidate.Evidence[0].EventSeq != source.ReviewSequence || candidate.Evidence[0].EventHash != "sha256:"+source.ReviewEventHash {
+	if !matchesAcceptedRunMemory(candidate, hash, source.ReviewRunID, source.ReviewSequence, source.ReviewEventHash) {
 		return TaskMemoryReview{}, memory.Candidate{}, fmt.Errorf("%w: review terminal anchor does not match memory candidate", ErrStateCorrupt)
 	}
 	view := TaskMemoryReview{Source: source, CandidateID: candidate.ID, ExpiresAt: candidate.ExpiresAt}
