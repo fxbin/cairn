@@ -700,17 +700,19 @@ Usage:
   cairn workflow memory-preview <workflow-id> --step <id> [--ttl <duration>] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow memory-capture <workflow-id> --step <id> [--ttl <duration>] --confirm-digest <sha256:...> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-series-status <series-id> [--workspace <path>] [--state-dir <path>] [--json]
+  cairn workflow builder-agent-template dual-review --intent <text> [scope flags] --json
+    Offline template: two independent reviews, then synthesis and a human gate. Does not save, schedule or run.
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json
   cairn workflow builder-agent-preview <draft-id> --revision <n> --preset <name> --launch-id <id> [scope flags] [--json]
   cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-data-preview <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> [--max-parallel <1–6>] [scope flags] [--json]
-  cairn workflow builder-data-run <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> --confirm-digest <sha256:...> [--max-parallel <1–6>] [--record-receipt] [scope flags] [--json]
-  cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id>] [scope flags] [--json]
+  cairn workflow builder-data-run <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> --confirm-digest <sha256:...> [--max-parallel <1–6>] [--record-receipt] [--require-review-ready] [scope flags] [--json]
+  cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id> | --require-review-ready] [scope flags] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]
-    --from-agent-candidate reads the unchanged generated JSON line; confirm its review.digest separately.
+    --from-agent-candidate reads the unchanged template or model candidate JSON line; confirm its review.digest separately.
   cairn workflow builder-get <draft-id> [--revision <n>] [scope flags] [--json]
   cairn workflow builder-schedule-preview <draft-id> --revision <n> --draft-digest <sha256:...> --first-at <RFC3339> --interval <duration> --window <duration> --count <n> [scope flags] [--json]
   cairn workflow builder-schedule-simulate <draft-id> [same preview flags] --preview-digest <sha256:...> --observe-at <RFC3339> [scope flags] [--json]

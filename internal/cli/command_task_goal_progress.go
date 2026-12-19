@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地目标、已审计划清单和可选上次预览。
-// [OUTPUT]: 有序逐项进度、阻塞原因、当前人工复查入口、未核验项、可供续读的检查点和人工下一步提示。
+// [OUTPUT]: 有序逐项进度、阻塞原因、当前人工复查入口（含已核对的未挂接绑定）、未核验项、可供续读的检查点和人工下一步提示。
 // [POS]: 复用下一项预览的只读核验，不调度、不启动、不批准。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -104,15 +104,15 @@ func goalProgressOperatorHint(result app.GoalProgressView) string {
 			if item.Blocker == nil {
 				continue
 			}
+			if next := item.Blocker.NextReview; next != nil {
+				if hint := goalWorkflowReviewHint(next.Kind); hint != "" {
+					return hint
+				}
+			}
 			switch item.Blocker.Reason {
 			case "workflow_not_attached":
 				return "Check the existing workflow binding before retrying. Do not create a replacement."
 			case "workflow_requires_follow_up":
-				if next := item.Blocker.NextReview; next != nil {
-					if hint := goalWorkflowReviewHint(next.Kind); hint != "" {
-						return hint
-					}
-				}
 				return "Inspect the existing workflow before starting anything. Workflow approval alone does not accept the task."
 			case "existing_run_assignment":
 				return "Inspect the task's existing run assignment before retrying."

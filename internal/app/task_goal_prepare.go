@@ -1,6 +1,6 @@
 // [INPUT]: 交接文件与操作者明确确认的清单摘要、子任务、计划摘要、配置指纹及可选前驱记忆审阅摘要。
 // [OUTPUT]: 当前下一项的单任务绑定，或重新打开原交接后可供显式首启的参数；不创建 Run 或工作流实例。
-// [POS]: 在既有工作区写锁中重验有序前缀后走已有单任务准备路径，不移动或自动运行下一项。
+// [POS]: 未挂接判定与目标进度共用；在既有工作区写锁中重验有序前缀后走已有单任务准备路径，不移动或自动运行下一项。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -123,25 +123,32 @@ func preparedGoalTaskLocation(scope TaskScope, hash string, scan goalSequenceSca
 	if next.Status != goalNextBlocked || next.TaskID != current.ID {
 		return PreparedGoalTaskLocation{}, fmt.Errorf("%w: task is not the current goal item", ErrTaskConflict)
 	}
-	plan := scan.candidates[next.AcceptedPrefix].Plan
-	b := current.WorkflowBinding
-	if current.Definition.IssueSource != nil || current.State != task.Active || len(current.Assignments) != 0 ||
-		current.Workflow != nil || b == nil || b.Attached || b.RecurringSeriesID != "" ||
-		b.DefinitionID != string(taskPlanDefinitionID(next.TaskID)) || b.AuthorizedRevision != plan.TaskRevision ||
-		current.Revision-1 != b.AuthorizedRevision || b.DefinitionRevision != plan.DefinitionRevision || b.ReviewedPlanDigest != plan.Digest {
-		return PreparedGoalTaskLocation{}, fmt.Errorf("%w: next goal item has no matching unattached reviewed binding", ErrTaskConflict)
-	}
-	if b.ConfigFingerprint != scope.Config.Fingerprint() {
-		return PreparedGoalTaskLocation{}, ErrConfigDrift
-	}
-	definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, taskWorkflowDefinitionRef(*b))
-	if err != nil {
-		return PreparedGoalTaskLocation{}, err
-	}
-	if err := validateDeliveryPlan(current.Task, &definition); err != nil {
+	if err := checkUnattachedGoalBinding(scope, hash, current, scan.candidates[next.AcceptedPrefix].Plan); err != nil {
 		return PreparedGoalTaskLocation{}, err
 	}
 	return goalFirstStartLocation(current, scan, current.Revision), nil
+}
+
+// checkUnattachedGoalBinding 共用未挂接绑定的只读核验；用于冷定位与进度提示，不启动任务。
+func checkUnattachedGoalBinding(scope TaskScope, hash string, current TaskView, plan TaskPlanReviewAnchor) error {
+	b := current.WorkflowBinding
+	if current.Definition.IssueSource != nil || current.State != task.Active || len(current.Assignments) != 0 ||
+		current.Workflow != nil || b == nil || b.Attached || b.RecurringSeriesID != "" ||
+		b.DefinitionID != string(taskPlanDefinitionID(current.ID)) || b.AuthorizedRevision != plan.TaskRevision ||
+		current.Revision-1 != b.AuthorizedRevision || b.DefinitionRevision != plan.DefinitionRevision || b.ReviewedPlanDigest != plan.Digest {
+		return fmt.Errorf("%w: next goal item has no matching unattached reviewed binding", ErrTaskConflict)
+	}
+	if b.ConfigFingerprint != scope.Config.Fingerprint() {
+		return ErrConfigDrift
+	}
+	definition, err := readWorkflowDefinitionArtifact(scope.StateDir, hash, taskWorkflowDefinitionRef(*b))
+	if err != nil {
+		return err
+	}
+	if err := validateDeliveryPlan(current.Task, &definition); err != nil {
+		return err
+	}
+	return nil
 }
 
 // goalFirstStartLocation 只投影已核验的绑定，不保存授权或代替执行入口的持锁复查。

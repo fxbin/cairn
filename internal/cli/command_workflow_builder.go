@@ -79,7 +79,7 @@ func (command Command) workflowBuilderVersion(ctx context.Context, action string
 		flags.Uint64Var(&revision, "expected-revision", 0, "compare latest saved draft revision; 0 only for first save")
 		flags.StringVar(&intent, "intent", "", "same exact intent used for preview")
 		flags.StringVar(&digest, "confirm-digest", "", "reviewed proposal digest, not the digest for sending intent to the provider")
-		flags.BoolVar(&fromAgent, "from-agent-candidate", false, "read the unmodified JSON line from builder-agent-draft-generate")
+		flags.BoolVar(&fromAgent, "from-agent-candidate", false, "read the unchanged candidate from builder-agent-template or builder-agent-draft-generate")
 	} else {
 		flags.Uint64Var(&revision, "revision", 0, "read exact revision; 0 is latest")
 	}
@@ -130,7 +130,7 @@ func readBuilderAgentProposal(path, confirmed string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	invalid := fmt.Errorf("expected unmodified builder-agent-draft-generate JSON with the separately confirmed proposal digest")
+	invalid := fmt.Errorf("expected unmodified builder Agent candidate JSON with the separately confirmed proposal digest")
 	var candidate app.BuilderAgentDraftCandidate
 	line := bytes.TrimSpace(raw)
 	if err := json.Unmarshal(line, &candidate); err != nil ||
