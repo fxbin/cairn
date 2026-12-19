@@ -134,6 +134,8 @@ import type {
   TaskPlanPreviewView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
+  PreparedTaskBindingReviewRequest,
+  PreparedTaskBindingReview,
   SavedTaskPlanReviewRequest,
   SavedTaskPlanReviewView,
   ReviewedTaskPlanPrepareRequest,
@@ -301,6 +303,8 @@ export const desktop = {
     call(() => DesktopAPI.PrepareReviewedTaskPlan(request)),
   inspectGoalHandoff: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection> =>
     call(() => DesktopAPI.InspectGoalHandoff(request)),
+  readPreparedTaskBinding: (request: PreparedTaskBindingReviewRequest): Promise<PreparedTaskBindingReview> =>
+    call(() => DesktopAPI.ReadPreparedTaskBinding(request)),
   readSavedTaskPlanReview: (request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView> =>
     call(() => DesktopAPI.ReadSavedTaskPlanReview(request)),
   saveReviewedTaskPlan: (request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt> =>

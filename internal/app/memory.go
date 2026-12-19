@@ -1,5 +1,5 @@
 // [INPUT]: 依赖Memory能力、Journal与制品证据。
-// [OUTPUT]: 提供结构化捕获、召回和跨库来源校验。
+// [OUTPUT]: 提供结构化候选的只读构造、锁内捕获、召回和跨库来源校验。
 // [POS]: 应用仅连接事实源，不以记忆代替运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -91,6 +91,15 @@ func (service Service) CaptureMemory(ctx context.Context, options MemoryCaptureO
 		return memory.Candidate{}, err
 	}
 	defer workspaceLock.Release()
+	candidate, err := readRunMemoryCandidate(ctx, options, workspaceHash, ttl)
+	if err != nil {
+		return memory.Candidate{}, err
+	}
+	return storeRunMemoryCandidate(ctx, options.StateDir, candidate)
+}
+
+// readRunMemoryCandidate 只从当前 Journal 和制品构造候选；不会创建数据库。
+func readRunMemoryCandidate(ctx context.Context, options MemoryCaptureOptions, workspaceHash string, ttl time.Duration) (memory.Candidate, error) {
 	journal, err := openReadOnlyJournal(options.StateDir, workspaceHash)
 	if err != nil {
 		return memory.Candidate{}, err
@@ -121,11 +130,12 @@ func (service Service) CaptureMemory(ctx context.Context, options MemoryCaptureO
 	if err != nil {
 		return memory.Candidate{}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
 	}
-	candidate, err := memory.NewRunOutcomeCandidate(workspaceHash, string(options.RunID), contract.FreeformTaskSpec(projection.Task).PromptDigest, projection.Phase(), contract.ClassifyTerminal(events), trusted, events[len(events)-1].OccurredAt, ttl, evidence, options.SupersedesID)
-	if err != nil {
-		return memory.Candidate{}, err
-	}
-	store, err := openMemory(options.StateDir, workspaceHash)
+	return memory.NewRunOutcomeCandidate(workspaceHash, string(options.RunID), contract.FreeformTaskSpec(projection.Task).PromptDigest, projection.Phase(), contract.ClassifyTerminal(events), trusted, events[len(events)-1].OccurredAt, ttl, evidence, options.SupersedesID)
+}
+
+// storeRunMemoryCandidate 只由持有该工作区写锁的调用方提交已核验的候选。
+func storeRunMemoryCandidate(ctx context.Context, stateDir string, candidate memory.Candidate) (memory.Candidate, error) {
+	store, err := openMemory(stateDir, candidate.WorkspaceHash)
 	if err != nil {
 		return memory.Candidate{}, err
 	}

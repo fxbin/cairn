@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、只读目标交接、证据、时间线与显式控制。
+ * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、只读目标交接与冻结工作流、证据、时间线与显式控制。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -17,6 +17,7 @@ import type {
 } from "../desktop/types";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
 import GoalHandoffPanel from "./GoalHandoffPanel";
+import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
@@ -379,6 +380,16 @@ function TaskCenterDetail({
         <section aria-label="关联工作流">
           <h3>关联工作流</h3>
           <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : detail.workflow_binding.attached ? "绑定状态待核验" : "已记录准备绑定，暂无可核验的工作流实例"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
+          {binding?.reviewed_plan_digest && binding.definition_revision && (
+            <PreparedTaskBindingPanel
+              key={JSON.stringify([workspace, detail.id, detail.revision, binding.workflow_id, binding.definition_revision])}
+              request={{
+                workspace, task_id: detail.id, task_revision: detail.revision,
+                workflow_id: binding.workflow_id, definition_revision: binding.definition_revision,
+              }}
+              fresh={fresh}
+            />
+          )}
           {firstStartKey && attemptedFirstStart !== firstStartKey && (
             firstStartConfirmation === firstStartKey ? (
               <div>

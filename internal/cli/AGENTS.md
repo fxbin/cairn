@@ -7,6 +7,7 @@
 
 command_runtime_host.go: 操作者在独立进程中明确首启一个已准备且有硬上限的本机任务；沿用 App 核验、退出状态与信号，不安装服务或自动续跑。
 command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每轮提示独立，不排队、不接管；不确定时停止。
+command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；单条私有停止请求由原进程消费，不是存活、接任或重跑依据。
 command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
 
 AGENTS.md: 模块职责地图与成员入口。
@@ -16,6 +17,7 @@ command_benchmark_experience_recall.go: 仅对显式选择的来源做只读关�
 command_benchmark_experience_prepare.go: 用任务坐标或导出来源准备对照，选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明（接受既有观测、普通或匿名评审回填表、或配对声明），仅计分，可按需展示两臂的错荐与漏荐；不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
+command_memory_capture_task.go: 只读预览从已验收任务捕获审查 Run，经摘要确认才落库。
 command_memory_candidate.go: memory candidate 生命周期子命令。
 command_memory_promotion.go: 晋升、沙箱激活与遥测。
 command_memory_store.go: 记忆捕获、检索与派生检查。
@@ -33,7 +35,7 @@ command_task_goal_start.go: 显式首启已准备的目标当前项，复用既�
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
 command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准，或用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
-command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。
+command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。
 command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因和只读人工下一步提示，未读取的后续任务明确标注；JSON 合同不变。
 command_task_next_preview.go: 从显式工作区、状态目录及给定清单预览下一项；可传入上次输出接续检查，不执行或宣称目标完成。
@@ -49,7 +51,7 @@ command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案
 command_workflow_builder_agent_draft.go: 命名的受限 Agent 草案预览与生成，生成仅输出 JSON 候选。
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次。
 command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
-command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。
+command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。 可显式审阅并执行有界纯文本波次，不适用于记录回执或模型。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
 command_workflow_schedule_await.go: 前台等待已确认的单次调度、只读唤醒判定、有界观察和对账；没有常驻进程。
