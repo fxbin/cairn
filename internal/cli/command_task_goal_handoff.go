@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果、逐项进度或待挂接绑定位置。
+// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入或待挂接绑定位置。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -18,18 +18,21 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	label := "task " + subcommand
 	const scopeFlags = " --workspace <path> --state-dir <path>"
 	export := subcommand == "export-goal-handoff"
+	review := subcommand == "review-goal-next"
 	signature := "<handoff.json> [--locate-prepared | --progress]" + scopeFlags
 	positions := 1
 	if export {
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
 		positions = 2
+	} else if review {
+		signature = "<handoff.json>" + scopeFlags
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
 	var locatePrepared, progress bool
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
-	} else {
+	} else if !review {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
 		flags.BoolVar(&progress, "progress", false, "show the verified per-task progress and the first blocker from this handoff")
 	}
@@ -61,6 +64,22 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			return exitFor(err)
 		}
 		return command.writeJSONOutput(label, handoff)
+	}
+	if review {
+		result, err := command.Service.ReviewGoalNextAdmission(ctx, scope, raw)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, result)
+		}
+		p, a := result.Preview, result.Admission
+		fmt.Fprintf(command.Stdout, "目标 %s：第 %d/%d 项，任务 %s，标准 %s。\n", p.GoalTaskID, p.AcceptedPrefix+1, p.Total, a.TaskID, p.CriterionID)
+		fmt.Fprintf(command.Stdout, "清单摘要：%s\n任务修订：%d；定义修订：%d\n计划摘要：%s\n配置指纹：%s\n", p.SequenceDigest, a.Anchor.TaskRevision, a.Anchor.DefinitionRevision, a.Anchor.Digest, a.ConfigFingerprint)
+		command.printReviewedTaskLimit(a.MaxModelRequests)
+		fmt.Fprintln(command.Stdout, "这只是当前运行条件的核对；没有准备、启动或批准任务。")
+		return ExitOK
 	}
 	if progress {
 		result, err := command.Service.ReadGoalHandoffProgress(ctx, scope, raw)

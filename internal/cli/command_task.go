@@ -1,5 +1,5 @@
 // [INPUT]: 依赖持久任务应用门面、运行身份及任务与周期共用的请求上限解析。
-// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览、准备、续跑或验收确切的当前项。
+// [OUTPUT]: 暴露任务定义、会话分配、自主推进、可选请求上限、验收报告、显式 Issue 来源、公开 Issue 观察与计划来源核对、离线检出观测和只读候选核对，及按显式清单预览、准备、续跑或验收确切的当前项，并只读复核下一项准入。
 // [POS]: CLI 仅提交显式修订和身份。状态与证据来自应用层。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -23,7 +23,7 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, prepare-goal-next, start-goal-next, replan-goal-sequence, next-preview, save-plan, plan-ready, plan-admission, prepare-reviewed-plan, run-reviewed-plan, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, review-goal-next, prepare-goal-next, start-goal-next, replan-goal-sequence, next-preview, save-plan, plan-ready, plan-admission, prepare-reviewed-plan, run-reviewed-plan, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -55,7 +55,7 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskPlannerCandidate(ctx, arguments[1:])
 	case "build-goal-sequence":
 		return command.taskBuildGoalSequence(ctx, arguments[1:])
-	case "export-goal-handoff", "resume-goal-handoff":
+	case "export-goal-handoff", "resume-goal-handoff", "review-goal-next":
 		return command.taskGoalHandoff(ctx, arguments[0], arguments[1:])
 	case "prepare-goal-next":
 		return command.taskPrepareGoalNext(ctx, arguments[1:])

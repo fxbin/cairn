@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收、下一项任务预览及准备、投影状态与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收、下一项任务预览、准入及准备、投影状态与周期独立限额）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -587,7 +587,8 @@ Usage:
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
-  cairn task resume-goal-handoff <handoff.json> [--locate-prepared] --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --progress] --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task replan-goal-sequence <handoff.json> --item <criterion:task:task-revision:definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
