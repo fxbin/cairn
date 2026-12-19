@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，展示关注、只读目标交接与冻结工作流、证据、时间线与显式控制。
+ * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步，再按需展开原始证据。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -24,6 +24,7 @@ import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
 import { workflowPhaseLabel } from "./workflowConversation";
+import "./taskWorkbench.css";
 
 const catalogRefreshMs = 5_000;
 
@@ -164,14 +165,14 @@ export default function TaskCenter(props: TaskCenterProps) {
   }, [selected?.item.id, selectedId]);
 
   return (
-    <div className="wb-wf-history-list">
-      <div className="wb-wf-history-actions" role="group" aria-label="任务筛选">
+    <div className="wb-wf-history-list wb-task-workbench">
+      <div className="wb-wf-history-actions wb-task-filters" role="group" aria-label="任务筛选">
         {filters.map(([key, label]) => (
           <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); chooseTask(""); }}>
             {label}{catalog && (key !== "attention" || !historyError) ? ` (${counts[key]})` : ""}
           </button>
         ))}
-        <button type="button" onClick={() => setRefresh((value) => value + 1)}>刷新任务</button>
+        <button className="wb-task-refresh" type="button" onClick={() => setRefresh((value) => value + 1)}>刷新任务</button>
       </div>
       <GoalHandoffPanel key={workspace} workspace={workspace} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注计数暂不可用。{historyError}</p>}
@@ -188,6 +189,7 @@ export default function TaskCenter(props: TaskCenterProps) {
       {selected && (
         <div className="wb-wf-portal-grid">
           <aside className="wb-wf-directory" aria-label="持久任务列表">
+            <div className="wb-wf-directory-head">任务列表 <span>{visible.length}</span></div>
             <div className="wb-wf-directory-list">
               {visible.map(({ item, attention, instance, run }) => (
                 <button
@@ -198,7 +200,9 @@ export default function TaskCenter(props: TaskCenterProps) {
                   onClick={() => chooseTask(item.id)}
                 >
                   <strong>{item.goal || item.id}</strong>
-                  <span>{attention || stopLabel(instance ?? run) || (item.state && taskLabels[item.state])}</span>
+                  <span className={attention ? "wb-task-directory-status is-attention" : "wb-task-directory-status"}>
+                    {attention || stopLabel(instance ?? run) || (item.state && taskLabels[item.state])}
+                  </span>
                 </button>
               ))}
             </div>
@@ -244,6 +248,114 @@ interface DetailProps extends TaskCenterProps {
   refreshCatalog: () => void;
   recurringTarget: RecurringTaskTarget | null;
   onOpenRecurringTask: (target: RecurringTaskTarget) => void;
+}
+
+interface TaskStatusCue {
+  value: string;
+  next: string;
+  tone?: "attention" | "success";
+}
+
+const stepNames: Record<string, string> = {
+  execute: "执行", verify: "程序验证", review: "独立审查", accept: "人工验收", script: "固定命令",
+};
+
+const stepStates: Record<string, string> = {
+  succeeded: "已完成", failed: "失败", running: "运行中", pending: "未开始", uncertain: "待对账", cancelled: "已取消",
+};
+
+/** 下一步只解释当前持久事实，不推导权限或允许的控制。 */
+function taskStatusCue(task: TaskDetail, workflow: WorkflowInstanceView | undefined, run: RunHistoryView | undefined, current: boolean, missingHistory: boolean, verificationFailed: boolean): TaskStatusCue {
+  if (!current) return { value: "状态待刷新", next: "等待任务与目录的修订一致，再根据最新状态操作。", tone: "attention" };
+  if (task.state === "completed") return { value: "任务已验收", next: "需要复核时，查看原运行证据。", tone: "success" };
+  if (task.state === "cancelled") return { value: "任务已取消", next: "可展开运行记录，查看停止前已发生的步骤。" };
+  if ((task.workflow_binding || task.assignments.length) && missingHistory) {
+    return { value: "运行来源待核验", next: "刷新任务与运行列表。不要根据旧记录重复启动。", tone: "attention" };
+  }
+  if (workflow?.pending_reconcile || run?.waiting_reconcile || workflow?.phase === "waiting_reconcile" || workflow?.phase === "operation_unknown") {
+    return { value: "执行结果待核验", next: "先查看关联运行和副作用记录。未核实结果前不要重试。", tone: "attention" };
+  }
+  if (task.state === "paused" || workflow?.paused) {
+    return { value: "已暂停", next: "复核当前记录，再决定是否恢复。" };
+  }
+  if (workflow?.pending_approval || run?.waiting_approval) {
+    return { value: "等待工具审批", next: "先查看请求的操作与影响范围，再决定允许还是拒绝。", tone: "attention" };
+  }
+  if (workflow?.phase === "waiting_human") {
+    return { value: "等待人工验收", next: "核对验收条件和程序、独立审查证据，再决定是否通过。", tone: "attention" };
+  }
+  if (task.workflow_binding?.attached && (!workflow || workflow.phase === "binding_unconfirmed")) {
+    return { value: "工作流绑定待核验", next: "核对已记录的工作流实例。不要根据绑定直接重试。", tone: "attention" };
+  }
+  if (workflow?.verification?.evaluation.verdict === "failed" || verificationFailed) {
+    return { value: "验收验证未通过", next: "先看逐项证据，确认实测失败或证据缺失，再决定是否返工。", tone: "attention" };
+  }
+  if (workflow?.finish_state === "failed" || workflow?.phase === "retry_required" || run?.state === "failed") {
+    return { value: "运行未成功", next: "查看失败步骤的记录，确认原因再决定是否返工。", tone: "attention" };
+  }
+  if (workflow?.finished) {
+    return { value: "工作流已结束", next: "核对最终记录。工作流结束不等于任务已验收。" };
+  }
+  if (workflow?.operation_liveness === "in_flight" || run?.operation_liveness === "in_flight") {
+    return { value: "观察到执行中", next: "留在此页观察，或进入原运行查看进度。", tone: "success" };
+  }
+  if (workflow?.phase === "running" || run?.state === "running") {
+    return { value: "记录为运行中", next: "可查看运行记录。运行状态本身不证明进程仍存活。" };
+  }
+  if (task.workflow_binding && !task.workflow_binding.attached) {
+    return { value: "已准备，未确认启动", next: "展开冻结绑定，核对计划和当前配置。准备记录不是执行许可。" };
+  }
+  if (workflow || task.assignments.length) {
+    return { value: "未见任务验收记录", next: "查看关联运行或验收证据，确认已记录的结果。" };
+  }
+  return { value: "尚未分配运行", next: "查看目标与验收条件，再选择下一步。" };
+}
+
+
+/** 摘要只计同一工作流的已记录步骤，以人工决定、核验缺口优先。 */
+function TaskProgressSummary({ task, workflow, run, current, missingHistory, verificationFailed }: {
+  task: TaskDetail;
+  workflow?: WorkflowInstanceView;
+  run?: RunHistoryView;
+  current: boolean;
+  missingHistory: boolean;
+  verificationFailed: boolean;
+}) {
+  const cue = taskStatusCue(task, workflow, run, current, missingHistory, verificationFailed);
+  const steps = current && !missingHistory ? workflow?.steps ?? [] : [];
+  const kindCounts = new Map<string, number>();
+  const positions = new Map<string, number>();
+  for (const step of steps) kindCounts.set(step.kind, (kindCounts.get(step.kind) ?? 0) + 1);
+  const complete = steps.filter((step) => step.state === "succeeded").length;
+  return (
+    <section className="wb-task-overview" aria-label="任务进度摘要">
+      <div className="wb-task-overview-heading">
+        <h3>当前进度</h3>
+        {steps.length > 0 && <span className="wb-task-step-count"><strong>{complete}</strong> / {steps.length} 步已完成</span>}
+      </div>
+      {steps.length > 0 && (
+        <ol className="wb-task-steps" aria-label="已记录的工作流步骤">
+          {steps.map((step, i) => {
+            const awaiting = step.kind === "accept" && i === workflow?.resume_index && workflow.phase === "waiting_human";
+            const position = (positions.get(step.kind) ?? 0) + 1;
+            positions.set(step.kind, position);
+            const stepName = stepNames[step.kind];
+            const name = !stepName ? "步骤 " + (i + 1) :
+              (kindCounts.get(step.kind) ?? 0) > 1 ? stepName + " " + position : stepName;
+            return <li className="wb-task-step" key={step.id} data-state={awaiting ? "uncertain" : step.state}>
+              <span className="wb-task-step-line" aria-hidden="true" />
+              <strong>{name}</strong>
+              <span>{awaiting ? "待决定" : stepStates[step.state] ?? "待核验"}</span>
+            </li>;
+          })}
+        </ol>
+      )}
+      <div className="wb-task-next" data-tone={cue.tone}>
+        <div><span className="wb-task-dot" aria-hidden="true" /><strong>{cue.value}</strong></div>
+        <p><span>下一步</span>{cue.next}</p>
+      </div>
+    </section>
+  );
 }
 
 /** 在真实任务修订与当前 Workflow 链头上提供用户动作。 */
@@ -361,18 +473,20 @@ function TaskCenterDetail({
   };
 
   return (
-    <article className="wb-wf-history-record">
-      <div className="wb-wf-history-top">
+    <article className="wb-wf-history-record wb-task-detail">
+      <div className="wb-wf-history-top wb-task-detail-heading">
         <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
         <span className="wb-badge">{taskLabels[detail.state]}</span>
       </div>
-      <p>任务 {detail.id} · 修订 {detail.revision}</p>
-      {Boolean(detail.definition.acceptance?.length) && (
-        <section aria-label="冻结验收条件">
-          <h3>冻结验收条件</h3>
-          <ul>{detail.definition.acceptance.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
-        </section>
-      )}
+      <TaskProgressSummary task={detail} workflow={workflow} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
+        verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />
+      <details className="wb-task-disclosure">
+        <summary>验收条件与任务标识</summary>
+        {Boolean(detail.definition.acceptance?.length) ? (
+          <ul aria-label="冻结验收条件">{detail.definition.acceptance.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+        ) : <p>此任务没有记录单独的验收条件。</p>}
+        <p>任务 <code>{detail.id}</code> · 修订 {detail.revision}</p>
+      </details>
       {fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
         <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} onOpenRecurringTask={onOpenRecurringTask} />
       )}
@@ -401,7 +515,10 @@ function TaskCenterDetail({
               onClick={() => setFirstStartConfirmation(firstStartKey)}>启动已准备计划…</button>
           )}
           {workflow?.verification && (
-            <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
+            <details className="wb-task-disclosure">
+              <summary>逐项验收证据</summary>
+              <WorkflowVerificationSummary report={workflow.verification} criteria={workflow.verification_criteria} onOpenRun={onOpenRun} />
+            </details>
           )}
           {workflow && (
             <WorkflowInstanceControls
@@ -419,8 +536,8 @@ function TaskCenterDetail({
         </section>
       )}
       {detail.assignments.length > 0 && (
-        <section aria-label="手工运行">
-          <h3>手工运行</h3>
+        <details className="wb-task-disclosure">
+          <summary>手工运行记录 · {detail.assignments.length}</summary>
           <ul>{detail.assignments.map((assignment) => (
             <li key={assignment.run_id}>
               <button type="button" className="wb-ghost" onClick={() => onOpenRun(assignment.run_id)}>
@@ -434,7 +551,7 @@ function TaskCenterDetail({
               )}
             </li>
           ))}</ul>
-        </section>
+        </details>
       )}
       {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(detail.completion!.run_id)}>查看原运行证据</button></p>}
       <TaskTimeline
