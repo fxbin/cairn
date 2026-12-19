@@ -34,6 +34,7 @@ command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选�
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
+目标下一项复核可显式读取前驱记忆，摘要可选作为既有准备路径的附加护栏；关闭时不读取记忆。
 command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准，或用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。

@@ -1,5 +1,5 @@
 // [INPUT]: 明确选择的已验收任务、修订、通过标准及本地候选保留期。
-// [OUTPUT]: 精确审阅凭据；显式确认后仅保存审查 Run 的结构化结果。
+// [OUTPUT]: 通过标准的共享来源锚与精确审阅凭据；显式确认后仅保存审查 Run 的结构化结果。
 // [POS]: 复用记忆候选与撤销机制，不记录正文、不驱动模型或晋升。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -44,16 +44,28 @@ func (service Service) ReadAcceptedTaskCriterion(ctx context.Context, scope Task
 	if err != nil {
 		return AcceptedTaskCriterion{}, TaskDefinition{}, fmt.Errorf("load accepted task source: %w", err)
 	}
-	c := view.Completion
-	if view.ID != id || view.Revision != revision || view.State != task.Completed || view.Workflow == nil || view.Workflow.Verification == nil || c == nil || c.EvidenceRef == nil {
+	if view.ID != id || view.Revision != revision {
 		return AcceptedTaskCriterion{}, TaskDefinition{}, errors.New("comparison source does not match an accepted workflow")
+	}
+	source, found := projectAcceptedTaskCriterion(view, criterionID)
+	if !found {
+		return AcceptedTaskCriterion{}, TaskDefinition{}, errors.New("comparison source criterion was not passed by an accepted workflow")
+	}
+	return source, view.Definition, nil
+}
+
+// projectAcceptedTaskCriterion 复用从 GetTask 读到的已核验快照，挑选独立审查已通过的一条标准。
+func projectAcceptedTaskCriterion(view TaskView, criterionID string) (AcceptedTaskCriterion, bool) {
+	c := view.Completion
+	if view.State != task.Completed || view.Workflow == nil || view.Workflow.Verification == nil || c == nil || c.EvidenceRef == nil {
+		return AcceptedTaskCriterion{}, false
 	}
 	for _, criterion := range view.Workflow.Verification.Evaluation.Criteria {
 		if criterion.CriterionID == criterionID && criterion.Verdict == contract.VerdictPassed {
-			return AcceptedTaskCriterion{WorkspaceHash: view.WorkspaceHash, TaskID: view.ID, TaskRevision: view.Revision, CriterionID: criterionID, ReviewRunID: string(c.RunID), ReviewSequence: c.Sequence, ReviewEventHash: c.EventHash, AcceptanceDigest: c.AcceptanceDigest, EvidenceSHA256: c.EvidenceRef.SHA256}, view.Definition, nil
+			return AcceptedTaskCriterion{WorkspaceHash: view.WorkspaceHash, TaskID: view.ID, TaskRevision: view.Revision, CriterionID: criterionID, ReviewRunID: string(c.RunID), ReviewSequence: c.Sequence, ReviewEventHash: c.EventHash, AcceptanceDigest: c.AcceptanceDigest, EvidenceSHA256: c.EvidenceRef.SHA256}, true
 		}
 	}
-	return AcceptedTaskCriterion{}, TaskDefinition{}, errors.New("comparison source criterion was not passed")
+	return AcceptedTaskCriterion{}, false
 }
 
 // TaskMemorySelection 不接受自由文本或调用方指定的来源 Run。
