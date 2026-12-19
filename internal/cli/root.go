@@ -613,13 +613,13 @@ Usage:
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> [--handoff] (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
-  cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria | --check-remaining | --refresh-checkpoint] --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria [--require-covered] | --check-remaining | --refresh-checkpoint] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>] [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--expect-memory-review <sha256:...>] [--config <path>] [--json]
   cairn task goal-fanout-preview <manifest.json> [--json]
   cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task replan-goal-sequence <handoff.json> [--extend-accepted] (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path> [--config <path>]
-  cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> [--require-covered] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task goal-progress <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--resume-from <previous.json>] [--json]
   cairn task next-preview <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--resume-from <previous.json>] [--json]
     Ordered file: {"candidates":[{"task_id":"...","criterion_id":"...","plan":{"task_revision":1,"definition_revision":1,"digest":"sha256:..."}}]}
