@@ -53,7 +53,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 交接与复核
 
-- `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。加 `--progress` 可直接查看逐项状态与首个阻塞原因，不必另找原始清单和目标修订。文件不是审批或执行授权，也不代表可换到另一工作区继续。
+- `task export-goal-handoff` 把同一工作区的有序清单与当前已核验位置输出为一个 JSON 文件；用 `task resume-goal-handoff` 打开时重验现有证据。加 `--progress` 可直接查看逐项状态与首个阻塞原因，不必另找原始清单和目标修订。加 `--criteria` 检查清单漏列的目标标准；即使所有已列子任务通过，也不等于整个目标获验收。文件不是审批或执行授权，也不代表可换到另一工作区继续。
 - `task prepare-goal-next` 只准备交接文件当前可复核且由操作者明确选中的一项。用 `task review-goal-next <交接.json> --workspace <目录> --state-dir <目录>` 一次只读核对当前可审项的位置、任务、清单与计划摘要、配置指纹和请求上限。仍须由操作者独立审阅所选计划；核对不授予准备或执行权限。确认后，将任务 ID、清单摘要、计划摘要和配置指纹分别传入 `--task-id`、`--sequence-digest`、`--plan-digest`、`--config-fingerprint`。准备完成不会创建运行，也不会代为验收。 重启后如需找回尚未挂接或已挂接、尚未派发的首启参数，使用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <path> --state-dir <path>`；这一步只读。
 - 只首次运行已经准备的当前项，用 `task start-goal-next <任务ID> --goal-handoff <交接.json> --sequence-digest <清单摘要> --revision <准备后的任务修订> --workflow-id <工作流ID> --definition-revision <定义修订> --workspace <路径> --state-dir <路径>`。从定位结果读取这些值。命令须与原计划和原配置匹配；不会创建另一项计划，也不代为审批或启动下一项。
 - 中断后续跑已起跑的当前项，用 `task continue <任务ID> --goal-handoff <交接.json> --sequence-digest <已核对的清单摘要> --workspace <路径> --state-dir <路径>`。它只进入原工作流，不作首次启动、不代为审批、不推进下一任务；已结束的工作流按验收或终态处理。

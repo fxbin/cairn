@@ -88,7 +88,7 @@ func (command Command) renderGoalProgress(label string, result app.GoalProgressV
 func goalProgressOperatorHint(result app.GoalProgressView) string {
 	switch result.Preview.Status {
 	case "listed_tasks_accepted":
-		return "All tasks in this list are accepted. No next task to start."
+		return "All listed tasks are accepted. Check goal criteria for any requirements missing from this list."
 	case "review_required":
 		return "Review the listed task and its plan before deciding whether to prepare it. This check did not authorize a start."
 	case "blocked":

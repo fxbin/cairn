@@ -587,7 +587,7 @@ Usage:
     Proposal: {"suggestions":[{"phase":"analysis","goal":"...","checkpoint":"..."}]}
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
-  cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --progress] --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --progress | --criteria] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
