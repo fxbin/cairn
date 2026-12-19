@@ -515,7 +515,7 @@ Usage:
   cairn runtime-host service run <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>]
   cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:revision:workflow:definition-revision> [--task ...] [--config <path>] [--timeout <duration>]
   cairn runtime-host service stop <control-id> --workspace <path> --state-dir <path> [--expect-slot <n>]
-  cairn runtime-host recovery status <run-id> --operation <id> --started-hash <sha256> --workspace <path> --state-dir <path> [--json]
+  cairn runtime-host recovery status <run-id> --operation <id> (--started-hash <sha256> | --locate-start) --workspace <path> --state-dir <path> [--json]
   cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration>
   cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>] [--json]
   cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]

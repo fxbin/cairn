@@ -12,8 +12,9 @@ import (
 	"github.com/fxbin/cairn/internal/domain"
 )
 
-const runtimeHostRecoveryStatusUsage = "<run-id> --operation <id> --started-hash <sha256> --workspace <path> --state-dir <path>"
+const runtimeHostRecoveryStatusUsage = "<run-id> --operation <id> (--started-hash <sha256> | --locate-start) --workspace <path> --state-dir <path>"
 
+// runtimeHostRecovery 只读校验已知摘要，或按指定 Run 和操作编号找回唯一启动摘要。
 func (command Command) runtimeHostRecovery(ctx context.Context, args []string) int {
 	const label = "runtime-host recovery status"
 	if len(args) == 0 || args[0] != "status" {
@@ -23,15 +24,16 @@ func (command Command) runtimeHostRecovery(ctx context.Context, args []string) i
 	flags := command.appFlags(label, runtimeHostRecoveryStatusUsage)
 	operation := flags.String("operation", "", "exact original operation id")
 	started := flags.String("started-hash", "", "exact original started event hash")
+	locateStart := flags.Bool("locate-start", false, "locate the unique original command start in the selected run")
 	if !flags.parse(args[1:], 1) {
 		return ExitUsage
 	}
-	if flags.workspace == "" || flags.stateDir == "" || flags.configPath != "" || *operation == "" || *started == "" {
+	if flags.workspace == "" || flags.stateDir == "" || flags.configPath != "" || *operation == "" || (*started == "") != *locateStart {
 		flags.Usage()
 		return ExitUsage
 	}
 	view, err := command.Service.InspectRuntimeHostRecoveryStatus(ctx, flags.workspace, flags.stateDir,
-		domain.RunID(flags.Arg(0)), domain.OperationID(*operation), *started)
+		domain.RunID(flags.Arg(0)), domain.OperationID(*operation), *started, *locateStart)
 	if err != nil {
 		fmt.Fprintf(command.Stderr, "%s: %q\n", label, err)
 		return exitFor(err)
@@ -40,6 +42,9 @@ func (command Command) runtimeHostRecovery(ctx context.Context, args []string) i
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "run: %q; original operation: %q\n", view.RunID, view.OperationID)
+	if *locateStart {
+		fmt.Fprintf(command.Stdout, "original start event: %s\n", view.StartedEventHash)
+	}
 	fmt.Fprintf(command.Stdout, "journal head: %s; phase: %s; original operation unsettled: %t\n",
 		view.JournalHeadHash, view.RunPhase, view.OriginalUnsettled)
 	if view.FenceGeneration == 0 {

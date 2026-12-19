@@ -16,6 +16,7 @@ import (
 
 // RecoveryFenceObservation 是一个具体进程操作的本地 Journal 证据，不是运行或恢复许可。
 type RecoveryFenceObservation struct {
+	StartedEventHash     string
 	JournalHeadHash      string
 	RunPhase             string
 	RunTerminal          bool
@@ -25,9 +26,9 @@ type RecoveryFenceObservation struct {
 	ReconciledEventHash  string
 }
 
-// ObserveRecoveryFence 验证确切原操作并核对同一快照中的可选围栏记录。
+// ObserveRecoveryFence 在同一快照校验或唯一定位原进程启动，再按完整锚点检查围栏记录；不写入。
 func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attempt RecoveryAttempt) (RecoveryFenceObservation, error) {
-	if attempt.WorkspaceHash == "" || attempt.RunID == "" || attempt.OperationID == "" || !validFenceHash(attempt.StartedEventHash) {
+	if attempt.WorkspaceHash == "" || attempt.RunID == "" || attempt.OperationID == "" || (attempt.StartedEventHash != "" && !validFenceHash(attempt.StartedEventHash)) {
 		return RecoveryFenceObservation{}, ErrConflict
 	}
 	events, err := snapshot.Load(ctx, attempt.RunID)
@@ -41,12 +42,17 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	if err != nil {
 		return RecoveryFenceObservation{}, fmt.Errorf("%w: %v", ErrPersistedContent, err)
 	}
-	if projection.WorkspaceHash != attempt.WorkspaceHash || !matchesFenceObservationStart(events, attempt) {
+	if projection.WorkspaceHash != attempt.WorkspaceHash {
 		return RecoveryFenceObservation{}, ErrConflict
 	}
+	resolvedStart, ok := recoveryProcessStart(events, attempt)
+	if !ok {
+		return RecoveryFenceObservation{}, ErrConflict
+	}
+	attempt.StartedEventHash = resolvedStart
 	pending := projection.PendingOperation
 	view := RecoveryFenceObservation{
-		JournalHeadHash: events[len(events)-1].EventHash, RunPhase: projection.Phase(), RunTerminal: projection.Terminal(),
+		StartedEventHash: resolvedStart, JournalHeadHash: events[len(events)-1].EventHash, RunPhase: projection.Phase(), RunTerminal: projection.Terminal(),
 		OriginalUnsettled: pending != nil && pending.ID == attempt.OperationID && pending.StartedEventHash == attempt.StartedEventHash,
 	}
 	if view.OriginalUnsettled {
@@ -93,17 +99,24 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	return view, nil
 }
 
-func matchesFenceObservationStart(events []domain.Event, attempt RecoveryAttempt) bool {
+// recoveryProcessStart 校验指定启动摘要，未指定时要求原操作只有一个启动事件，且必须是进程命令。
+func recoveryProcessStart(events []domain.Event, attempt RecoveryAttempt) (string, bool) {
+	var start string
 	for _, event := range events {
-		if event.Type != domain.EventOperationStarted || event.OperationID == nil ||
-			*event.OperationID != attempt.OperationID || event.EventHash != attempt.StartedEventHash {
+		if event.Type != domain.EventOperationStarted || event.OperationID == nil || *event.OperationID != attempt.OperationID {
+			continue
+		}
+		if attempt.StartedEventHash != "" && event.EventHash != attempt.StartedEventHash {
 			continue
 		}
 		var payload struct {
 			Tool  string `json:"tool_name"`
 			Class string `json:"side_effect_class"`
 		}
-		return json.Unmarshal(event.Payload, &payload) == nil && payload.Tool == "exec_command" && payload.Class == "process"
+		if start != "" || json.Unmarshal(event.Payload, &payload) != nil || payload.Tool != "exec_command" || payload.Class != "process" {
+			return "", false
+		}
+		start = event.EventHash
 	}
-	return false
+	return start, start != ""
 }
