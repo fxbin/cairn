@@ -137,6 +137,9 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 // Reconcile 为已开始但未持久化终态的外部操作写入人工判定；它绝不重新执行原命令或 patch。
 // 返回前关闭 Boot，关闭错误与执行错误一并合并上报，绝不静默丢弃。
 func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) (outcome RunResult, err error) {
+	if options.ExpectedStartedEventHash != "" && options.Verdict != "abort_run" {
+		return RunResult{}, errors.New("expected start hash is only supported for abort_run")
+	}
 	if err := validateMinimalRunConfiguration(options.Config); err != nil {
 		return RunResult{}, err
 	}
@@ -188,6 +191,10 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 	}
 	if projection.State != domain.RunRunning || projection.PendingOperation == nil || projection.PendingOperation.ID != options.OperationID {
 		return RunResult{}, ErrWaitingReconcile
+	}
+	// 在原运行排他锁内以 Journal 待决记录核对身份；它不证明终止或外部证据内容。
+	if options.ExpectedStartedEventHash != "" && projection.PendingOperation.StartedEventHash != options.ExpectedStartedEventHash {
+		return RunResult{}, ErrRuntimeRecoveryStart
 	}
 	if projection.PendingOperation.SideEffectClass != "workspace" && projection.PendingOperation.SideEffectClass != "process" {
 		return RunResult{}, errors.New("only workspace and process operations require reconciliation")

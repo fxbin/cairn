@@ -131,6 +131,9 @@ type ReconcileOptions struct {
 	StateDir    string
 	Config      config.Config
 	OnEvent     EventSink
+
+	// ExpectedStartedEventHash 为中止对账选择可选的原启动事件。
+	ExpectedStartedEventHash string
 }
 
 // AbortOptions 用于停止不存在不确定外部操作的运行；悬而未决的工作区或进程
