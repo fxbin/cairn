@@ -1,5 +1,5 @@
 // [INPUT]: 只读事务中原 Run、原进程操作和启动事件的确切锚点。
-// [OUTPUT]: 已验证原日志中的 Run 阶段及可选的围栏代次，不返回正文或操作者标记；原操作仍待结算时供 App 内部读取原进程范围。
+// [OUTPUT]: 已验证原日志中的 Run 阶段、原操作结算事件及可选围栏代次，不返回正文或操作者标记；原操作仍待结算时供 App 内部读取原进程范围。
 // [POS]: 同一 SQLite 读快照；不初始化围栏、不修改权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 package sqlite
@@ -17,6 +17,8 @@ import (
 // RecoveryFenceObservation 是一个具体进程操作的本地 Journal 证据，不是运行或恢复许可。
 type RecoveryFenceObservation struct {
 	StartedEventHash     string
+	SettlementType       domain.EventType
+	SettlementEventHash  string
 	JournalHeadHash      string
 	RunPhase             string
 	RunTerminal          bool
@@ -45,10 +47,11 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	if projection.WorkspaceHash != attempt.WorkspaceHash {
 		return RecoveryFenceObservation{}, ErrConflict
 	}
-	resolvedStart, ok := recoveryProcessStart(events, attempt)
+	startIndex, ok := recoveryProcessStart(events, attempt)
 	if !ok {
 		return RecoveryFenceObservation{}, ErrConflict
 	}
+	resolvedStart := events[startIndex].EventHash
 	attempt.StartedEventHash = resolvedStart
 	pending := projection.PendingOperation
 	view := RecoveryFenceObservation{
@@ -57,6 +60,19 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	}
 	if view.OriginalUnsettled {
 		view.OriginalProcessOwner = pending.Owner
+	} else {
+		for _, e := range events[startIndex+1:] {
+			if e.OperationID == nil || *e.OperationID != attempt.OperationID {
+				continue
+			}
+			switch e.Type {
+			case domain.EventOperationSucceeded, domain.EventOperationFailed, domain.EventOperationCancelled, domain.EventOperationReconciled:
+				view.SettlementType, view.SettlementEventHash = e.Type, e.EventHash
+			}
+			if view.SettlementEventHash != "" {
+				break
+			}
+		}
 	}
 	var objectType string
 	const tableQuery = "SELECT type FROM sqlite_schema WHERE name = 'host_recovery_fences'"
@@ -100,9 +116,9 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 }
 
 // recoveryProcessStart 校验指定启动摘要，未指定时要求原操作只有一个启动事件，且必须是进程命令。
-func recoveryProcessStart(events []domain.Event, attempt RecoveryAttempt) (string, bool) {
-	var start string
-	for _, event := range events {
+func recoveryProcessStart(events []domain.Event, attempt RecoveryAttempt) (int, bool) {
+	start := -1
+	for i, event := range events {
 		if event.Type != domain.EventOperationStarted || event.OperationID == nil || *event.OperationID != attempt.OperationID {
 			continue
 		}
@@ -113,10 +129,10 @@ func recoveryProcessStart(events []domain.Event, attempt RecoveryAttempt) (strin
 			Tool  string `json:"tool_name"`
 			Class string `json:"side_effect_class"`
 		}
-		if start != "" || json.Unmarshal(event.Payload, &payload) != nil || payload.Tool != "exec_command" || payload.Class != "process" {
-			return "", false
+		if start >= 0 || json.Unmarshal(event.Payload, &payload) != nil || payload.Tool != "exec_command" || payload.Class != "process" {
+			return -1, false
 		}
-		start = event.EventHash
+		start = i
 	}
-	return start, start != ""
+	return start, start >= 0
 }

@@ -87,10 +87,20 @@ func (command Command) taskMemoryStatus(ctx context.Context, scope app.TaskScope
 // memoryReviewTask 显式选一项已验收的标准；两次冷读之间用摘要固定来源，不写入或发送内容。
 func (command Command) memoryReviewTask(ctx context.Context, args []string) int {
 	const label = "memory review-task"
-	flags := command.appFlags(label, "<task-id> --task-revision <n> --criterion-id <id> --workspace <path> --state-dir <path> [--show-digest <sha256:...>] [--json]")
+	flags := command.appFlags(label, "<task-id> --task-revision <n> --criterion-id <id> --workspace <path> --state-dir <path> [--check-digest <sha256:...> | --show-digest <sha256:...>] [--json]")
 	rev := flags.Uint64("task-revision", 0, "exact accepted task revision")
 	criterion := flags.String("criterion-id", "", "exact passed criterion")
-	digest := flags.String("show-digest", "", "show this historical criterion only after rechecking the previous review digest")
+	var expected string
+	var show bool
+	selectDigest := func(value string, disclose bool) error {
+		if value == "" || expected != "" {
+			return fmt.Errorf("select a single, nonempty review digest")
+		}
+		expected, show = value, disclose
+		return nil
+	}
+	flags.Func("check-digest", "verify the saved digest without displaying criterion text", func(v string) error { return selectDigest(v, false) })
+	flags.Func("show-digest", "verify the saved digest and show this historical criterion", func(v string) error { return selectDigest(v, true) })
 	if !flags.parse(args, 1) || *rev == 0 || *criterion == "" || flags.workspace == "" || flags.stateDir == "" {
 		flags.Usage()
 		return ExitUsage
@@ -100,7 +110,7 @@ func (command Command) memoryReviewTask(ctx context.Context, args []string) int 
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	view, err := command.Service.ReviewTaskMemoryReference(ctx, scope, app.TaskID(flags.Arg(0)), *rev, *criterion, *digest)
+	view, err := command.Service.ReviewTaskMemoryReference(ctx, scope, app.TaskID(flags.Arg(0)), *rev, *criterion, expected, show)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -109,8 +119,10 @@ func (command Command) memoryReviewTask(ctx context.Context, args []string) int 
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "历史参考（不用于当前验收，不发送给模型）：任务 %s r%d，标准 %q；来源 Run %s，候选 %s，到期 %s。\n", view.Source.TaskID, view.Source.TaskRevision, view.Source.CriterionID, view.Source.ReviewRunID, view.CandidateID, view.ExpiresAt.Format(time.RFC3339Nano))
-	if view.Guidance == nil {
-		fmt.Fprintf(command.Stdout, "查看单条历史标准：在相同命令后加 --show-digest %s。\n", view.Digest)
+	if expected != "" && !show {
+		fmt.Fprintln(command.Stdout, "摘要核对一致；未展示历史标准正文。")
+	} else if view.Guidance == nil {
+		fmt.Fprintf(command.Stdout, "只核对来源加 --check-digest；查看单条历史标准：在相同命令后加 --show-digest %s。\n", view.Digest)
 	} else {
 		fmt.Fprintf(command.Stdout, "原标准：%q；原检查：%q；原任务中必需：%t。\n", view.Guidance.Statement, view.Guidance.CheckIDs, view.Guidance.Required)
 	}
