@@ -1,4 +1,4 @@
-// [INPUT]: 显式本地目标的精确修订、按顺序列出的已有子任务和计划锚点。
+// [INPUT]: 显式本地目标修订及有序计划清单，或同作用域的目标交接文件。
 // [OUTPUT]: 目标每项标准在清单中的覆盖情况，以及已有顺序核验下的子任务计数。
 // [POS]: 复用只读顺序核验；绑定由操作者声明，不能验收目标或启动任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -46,6 +46,24 @@ func (service Service) ReadGoalCriteria(ctx context.Context, scope TaskScope, go
 	if err != nil {
 		return GoalCriteriaView{}, err
 	}
+	return service.goalCriteriaFromProgress(ctx, scope, progress)
+}
+
+// ReadGoalHandoffCriteria 从单份交接重新核验子任务和目标标准，不信任文件中的历史计数。
+func (service Service) ReadGoalHandoffCriteria(ctx context.Context, scope TaskScope, raw []byte) (GoalCriteriaView, error) {
+	if scope.Workspace == "" || scope.StateDir == "" {
+		return GoalCriteriaView{}, fmt.Errorf("%w: explicit workspace and state directory are required", ErrTaskConflict)
+	}
+	progress, err := service.ReadGoalHandoffProgress(ctx, scope, raw)
+	if err != nil {
+		return GoalCriteriaView{}, err
+	}
+	return service.goalCriteriaFromProgress(ctx, scope, progress)
+}
+
+// goalCriteriaFromProgress 以本次已核验进度为准，按同一目标修订折叠覆盖情况。
+func (service Service) goalCriteriaFromProgress(ctx context.Context, scope TaskScope, progress GoalProgressView) (GoalCriteriaView, error) {
+	goalID, revision := progress.Preview.GoalTaskID, progress.Preview.GoalRevision
 	goal, err := service.GetTask(ctx, scope, goalID)
 	if err != nil {
 		return GoalCriteriaView{}, err

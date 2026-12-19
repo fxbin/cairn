@@ -1,4 +1,4 @@
-// benchmark、评测集冻结与只读经验对照（支持观测或直接回填，汇总及可选逐案查看）。
+// benchmark、评测集冻结与只读经验对照（支持观测或直接回填，汇总、可选双向错误统计及逐案查看）。
 // Author: fxbin
 package cli
 
@@ -69,13 +69,14 @@ func (command Command) benchmarkExperienceSource(ctx context.Context, arguments 
 
 // benchmarkCompareExperience 复核明确提供的本地两臂决策，不启动评测或写入记忆。
 func (command Command) benchmarkCompareExperience(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json> | --filled-masked-sheet <json> --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--json]")
+	flags := command.appFlags("benchmark compare-experience", "--plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json> | --filled-masked-sheet <json> --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--decision-errors] [--json]")
 	input := bindExperienceDecisionFlags(flags.FlagSet)
 	flags.StringVar(&input.MaskedSheetPath, "filled-masked-sheet", "", "completed masked review ticket sheet")
 	flags.StringVar(&input.MaskKeyPath, "mask-key", "", "private operator mapping; never share with reviewers")
 	flags.StringVar(&input.ExpectedMaskKeySHA256, "expect-mask-key-sha256", "", "exact previously pinned operator mapping byte digest")
 	observations := flags.String("observations", "", "path to caller-declared comparison observations")
 	caseResults := flags.Bool("case-results", false, "include case IDs and classified decisions in frozen order")
+	decisionErrors := flags.Bool("decision-errors", false, "also show how often each arm held when a recommendation was expected")
 	if !flags.parse(arguments, 0) {
 		return ExitUsage
 	}
@@ -99,13 +100,29 @@ func (command Command) benchmarkCompareExperience(ctx context.Context, arguments
 		fmt.Fprintln(command.Stderr, "benchmark compare-experience failed:", err)
 		return ExitFailed
 	}
+	// 两种决策互斥且完备：每臂总错数减去错误推荐数，就是该臂的错误暂缓数。
+	expectedRecommend := report.Pairs - report.ExpectedHoldPairs
+	baseFalseHold := report.BothWrong + report.Improved - report.BaselineFalseRecommend
+	variantFalseHold := report.BothWrong + report.Regressed - report.VariantFalseRecommend
 	if flags.jsonOutput {
+		if *decisionErrors {
+			return command.writeJSONOutput("benchmark compare-experience", struct {
+				benchmark.ProjectExperienceReport
+				ExpectedRecommendPairs int `json:"expected_recommend_pairs"`
+				BaselineFalseHold      int `json:"baseline_false_hold"`
+				VariantFalseHold       int `json:"variant_false_hold"`
+			}{report, expectedRecommend, baseFalseHold, variantFalseHold})
+		}
 		return command.writeJSONOutput("benchmark compare-experience", report)
 	}
 	fmt.Fprintf(command.Stdout, "caller-declared observations; no execution verified (%s)\n", report.PlanSHA256)
 	fmt.Fprintf(command.Stdout, "pairs=%d expected_hold_pairs=%d both_correct=%d improved=%d regressed=%d both_wrong=%d baseline_false_recommend=%d variant_false_recommend=%d\n",
 		report.Pairs, report.ExpectedHoldPairs, report.BothCorrect, report.Improved, report.Regressed, report.BothWrong,
 		report.BaselineFalseRecommend, report.VariantFalseRecommend)
+	if *decisionErrors {
+		fmt.Fprintf(command.Stdout, "expected_recommend_pairs=%d baseline_false_hold=%d variant_false_hold=%d\n",
+			expectedRecommend, baseFalseHold, variantFalseHold)
+	}
 	for _, item := range report.CaseResults {
 		fmt.Fprintf(command.Stdout, "case=%q expected=%s baseline=%s variant=%s classification=%s\n",
 			item.CaseID, item.ExpectedDecision, item.BaselineDecision, item.VariantDecision, item.Classification)

@@ -1,4 +1,4 @@
-// [INPUT]: 明确的目标身份及修订、已审有序清单和本地作用域。
+// [INPUT]: 明确的目标身份、修订及本地清单；共享文本渲染也供交接入口使用。
 // [OUTPUT]: 按目标原顺序展示标准覆盖和子任务验收事实，以及未覆盖标准。
 // [POS]: 使用既有只读进度投影，不批准或调度任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -40,7 +40,12 @@ func (command Command) taskGoalCriteria(ctx context.Context, arguments []string)
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}
-	if flags.jsonOutput {
+	return command.renderGoalCriteria(label, report, flags.jsonOutput)
+}
+
+// renderGoalCriteria 统一直接清单和交接入口的展示，不将标准覆盖当成目标验收。
+func (command Command) renderGoalCriteria(label string, report app.GoalCriteriaView, jsonOutput bool) int {
+	if jsonOutput {
 		return command.writeJSONOutput(label, report)
 	}
 	fmt.Fprintf(command.Stdout, "Review only; goal %s rev %d, %d/%d criteria unlisted; child counts do not certify goal acceptance\n",
