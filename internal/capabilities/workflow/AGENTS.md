@@ -17,7 +17,7 @@ events_test.go: 顺序执行、未决对账、非法事件与链损坏回归。
 schedule.go: 内存调度合同与触发记录；Preview 与 Tick 共用判定，预览不预留并发槽、不写记录。无运行接线，不执行宿主 cron。
 schedule_registration.go: 定时规则和已审阅任务锚点的草案合同。没有启用状态，不授予执行权限。
 schedule_recurring.go: 有限周期合同和精确槽位键；纯观察、不授权或执行。
-builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，不派发。
+builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，直接前序阻塞附同一快照持久化状态，不派发。
 builder_draft.go: 有界动态工作流依赖图提议，只读、不作为可执行定义。
 builder_data_plan.go: 冻结依赖图加独立提供的有界固定文本运算，消费实际数据、不触及外部资源。
 builder_data_waves.go: 按冻结拓扑波次以独立节点输入运行固定文本运算，最多六路，不改变现有 Agent 执行。

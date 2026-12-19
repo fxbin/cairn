@@ -1,5 +1,5 @@
 // [INPUT]: 明确选中的草案版本、预设和单次启动标识。
-// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤及单步续跑，或只读列出依赖就绪波次。
+// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤及单步续跑，或只读列出依赖就绪波次及其阻塞原因。
 // [POS]: 启动须提交独立的精确确认；不产生定时任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/domain"
 )
 
@@ -78,6 +79,13 @@ func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []st
 			fmt.Fprintln(command.Stdout, "No wave available in this workflow state.")
 		} else {
 			fmt.Fprintf(command.Stdout, "Dependency-ready Workers (%d): %s\n", len(view.Wave.ReadyWorkers), strings.Join(view.Wave.ReadyWorkers, ", "))
+			for _, blocked := range view.Wave.BlockedNodes {
+				upstream := make([]string, 0, len(blocked.Upstream))
+				for _, prior := range blocked.Upstream {
+					upstream = append(upstream, fmt.Sprintf("%s (%s)", prior.ID, builderAgentUpstreamLabel(prior.State)))
+				}
+				fmt.Fprintf(command.Stdout, "Blocked %s: waiting on %s\n", blocked.ID, strings.Join(upstream, ", "))
+			}
 			if view.Wave.HumanReview != "" {
 				fmt.Fprintln(command.Stdout, "Awaiting human review:", view.Wave.HumanReview)
 			}
@@ -94,6 +102,20 @@ func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []st
 	}
 	command.printWorkflowView(view)
 	return ExitOK
+}
+
+// builderAgentUpstreamLabel 区分尚未开始和有启动记录未收束，不将账本状态宣称为实时存活。
+func builderAgentUpstreamLabel(state workflow.StepState) string {
+	switch state {
+	case workflow.StepPending:
+		return "not started"
+	case workflow.StepRunning:
+		return "started; terminal result not recorded"
+	case workflow.StepUncertain:
+		return "outcome uncertain"
+	default:
+		return string(state)
+	}
 }
 
 // workflowBuilderAgentCancelPending 按原启动标识明确取消未派发步骤，不读当前配置。
