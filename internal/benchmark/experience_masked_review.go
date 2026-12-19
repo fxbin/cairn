@@ -111,22 +111,67 @@ func UnmaskProjectExperienceReview(planPath, expectedDigest, keyPath, expectedKe
 	return raw, err
 }
 
+// MaskedReviewProgress 只返回随机票号和填写数量，不提供任何票号与分组、案例或决定的关联。
+type MaskedReviewProgress struct {
+	Required int      `json:"required_decisions"`
+	Filled   int      `json:"filled_decisions"`
+	Pending  []string `json:"pending_tickets"`
+}
+
+// InspectMaskedReviewProgress 按固定的计划和私有映射核对整张匿名表；空决定只表示尚未填写。
+func InspectMaskedReviewProgress(planPath, expectedDigest, keyPath, expectedKeyDigest, sheetPath string) (MaskedReviewProgress, error) {
+	plan, digest, err := loadExperienceReviewPlan(planPath, expectedDigest)
+	if err != nil {
+		return MaskedReviewProgress{}, err
+	}
+	key, err := loadReviewAssignments(plan, digest, keyPath, expectedKeyDigest)
+	if err != nil {
+		return MaskedReviewProgress{}, err
+	}
+	filled, err := readMaskedReviewDecisions(key, sheetPath, true)
+	if err != nil {
+		return MaskedReviewProgress{}, err
+	}
+	progress := MaskedReviewProgress{Required: len(filled), Pending: []string{}}
+	for ticket, decision := range filled {
+		if decision == "" {
+			progress.Pending = append(progress.Pending, ticket)
+		} else {
+			progress.Filled++
+		}
+	}
+	slices.Sort(progress.Pending)
+	return progress, nil
+}
+
+// readMaskedReviewDecisions 拒绝缺失、替换或非法票；仅清点模式允许已发票的决定暂时留空。
+func readMaskedReviewDecisions(key privateReviewKey, path string, allowBlank bool) (map[string]string, error) {
+	var filled maskedReview
+	if _, err := readProjectExperienceJSON(path, &filled); err != nil {
+		return nil, fmt.Errorf("masked reviewer sheet: %w", err)
+	}
+	if filled.Kind != maskedReviewKind || filled.Version != 1 || !slices.Equal(filled.DecisionChoices, []string{projectExperienceHold, projectExperienceRecommend}) || len(filled.Decisions) != len(key.Assignments) {
+		return nil, errors.New("reviewer sheet header or ticket count mismatch")
+	}
+	for ticket := range key.Assignments {
+		decision, exists := filled.Decisions[ticket]
+		if !exists || (!validExperienceDecision(decision) && !(allowBlank && decision == "")) {
+			return nil, errors.New("missing or invalid caller-declared decision for a review ticket")
+		}
+	}
+	return filled.Decisions, nil
+}
+
 // restoreFilledMaskedExperienceSheet 用已核验的映射还原完整声明，不写中间文件。
 func restoreFilledMaskedExperienceSheet(plan projectExperiencePlan, digest string, key privateReviewKey, filledPath string) (projectExperienceReviewSheet, error) {
-	var filled maskedReview
-	if _, err := readProjectExperienceJSON(filledPath, &filled); err != nil {
-		return projectExperienceReviewSheet{}, fmt.Errorf("masked reviewer sheet: %w", err)
+	decisions, err := readMaskedReviewDecisions(key, filledPath, false)
+	if err != nil {
+		return projectExperienceReviewSheet{}, err
 	}
 	sheet := blankProjectExperienceReviewSheet(plan, digest)
 	sheet.Variant.Decisions = maps.Clone(sheet.Baseline.Decisions)
-	if filled.Kind != maskedReviewKind || filled.Version != 1 || !slices.Equal(filled.DecisionChoices, sheet.DecisionChoices) || len(filled.Decisions) != len(key.Assignments) {
-		return projectExperienceReviewSheet{}, errors.New("reviewer sheet header or ticket count mismatch")
-	}
 	for ticket, a := range key.Assignments {
-		decision := filled.Decisions[ticket]
-		if !validExperienceDecision(decision) {
-			return projectExperienceReviewSheet{}, errors.New("missing or invalid caller-declared decision for a review ticket")
-		}
+		decision := decisions[ticket]
 		target := sheet.Baseline.Decisions
 		if a.Arm == sandboxeval.ArmVariant {
 			target = sheet.Variant.Decisions

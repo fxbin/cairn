@@ -1,5 +1,5 @@
 // [INPUT]: 显式冻结计划及其固定摘要，可选单臂、分离的操作者映射或固定的虚构材料。
-// [OUTPUT]: 导出复核表、查看普通回填表或独立单臂的缺项或还原人工声明；不证明执行，不推断因果。
+// [OUTPUT]: 导出复核表、查看普通、单臂或固定映射的匿名表缺项或还原人工声明；不证明执行，不推断因果。
 // [POS]: 离线制表命令，不读取或更改任务 state，不执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,7 +21,7 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	flags := flag.NewFlagSet(label, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--progress <review-sheet.json> | --arm baseline|variant --progress <arm.json> | --arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--filled-masked-sheet <filled.json> | --fictional-materials <operator.json> --expect-materials-sha256 <sha256:hex>]] [--json]")
+		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--progress <review-sheet.json> | --arm baseline|variant --progress <arm.json> | --arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--progress <masked.json> | --filled-masked-sheet <filled.json> | --fictional-materials <operator.json> --expect-materials-sha256 <sha256:hex>]] [--json]")
 		flags.PrintDefaults()
 	}
 	plan := flags.String("plan", "", "frozen comparison plan")
@@ -39,7 +39,7 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 		return ExitUsage
 	}
 	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
-		(*progress != "" && (*keyOut != "" || *key != "")) ||
+		(*progress != "" && (*keyOut != "" || *material != "" || *filled != "")) ||
 		(*arm != "" && *arm != "baseline" && *arm != "variant") ||
 		((*keyOut != "" || *key != "") && *arm != "") || (*keyOut != "" && *key != "") ||
 		((*key != "") != (*keyDigest != "")) || (*filled != "" && *key == "") ||
@@ -51,7 +51,7 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
 	}
-	if *progress != "" {
+	if *progress != "" && *key == "" {
 		result, err := benchmark.InspectProjectExperienceReviewSheet(*plan, *digest, *progress, *arm)
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" failed:", err)
@@ -66,6 +66,12 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	var sheet json.RawMessage
 	var err error
 	switch {
+	case *progress != "":
+		var progressResult benchmark.MaskedReviewProgress
+		progressResult, err = benchmark.InspectMaskedReviewProgress(*plan, *digest, *key, *keyDigest, *progress)
+		if err == nil {
+			sheet, err = json.Marshal(progressResult)
+		}
 	case *keyOut != "":
 		sheet, err = benchmark.ExportMaskedExperienceReview(*plan, *digest, *keyOut)
 	case *material != "":
