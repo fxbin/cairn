@@ -89,9 +89,12 @@ func (gate *Gate) Decide(toolName string, raw json.RawMessage) (Decision, error)
 
 // decideBase 是应用通用约束前的基础策略判定。
 func (gate *Gate) decideBase(toolName string, raw json.RawMessage) (Decision, error) {
-	// 显式拒绝标记下拒绝写/执行（向后兼容：无标记视为信任）。委派会经子
+	if toolName == "git_commit" && gate.Patch == nil {
+		return Decision{Effect: Deny, RuleID: "workspace_unavailable", Fingerprint: fingerprint(toolName, raw), Summary: "git_commit requires a workspace trust check"}, nil
+	}
+	// 显式拒绝标记下拒绝写/执行/提交（向后兼容：无标记视为信任）。委派会经子
 	// run 产生受控副作用，未信任工作区同样拒绝。
-	if toolName == "exec_command" || toolName == "apply_patch" || toolName == "delegate_task" {
+	if toolName == "exec_command" || toolName == "apply_patch" || toolName == "delegate_task" || toolName == "git_commit" {
 		if err := contract.GuardWorkspaceWrite(gate.Patch.WorkspaceRoot(), toolName); err != nil {
 			return Decision{
 				Effect:      Deny,
