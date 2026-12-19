@@ -524,6 +524,7 @@ Usage:
   cairn evidence [--workspace <path>] [--state-dir <path>] [--config <path>] [--json] <run-id>
   cairn doctor [--workspace <path>] [--state-dir <path>] [--trial-activation]
   cairn memory capture --run <run-id> [--ttl <duration>] [--supersedes <candidate-id>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
+  cairn memory review-task <task-id> --task-revision <n> --criterion-id <id> --workspace <path> --state-dir <path> [--show-digest <sha256:...>] [--json]
   cairn memory recall [--limit <n>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn memory explain [--task-digest <sha256>] [--outcome <value>] [--failure-class <value>] [--trusted-verification any|required|not_required] [--created-from <UTC-RFC3339>] [--created-until <UTC-RFC3339>] [--limit <n>] [--precision compact|trace] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn memory inspect [--workspace <path>] [--state-dir <path>] [--config <path>] [--json] <candidate-id>
