@@ -225,7 +225,8 @@ func buildAcceptanceCriteria(acceptance, checks, criterionIDs []string) ([]contr
 
 // taskGet 展示任务当前修订及持久分配的运行历史。
 func (command Command) taskGet(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("task get", "<task-id>")
+	flags := command.appFlags("task get", "<task-id> [--memory-status]")
+	memoryStatus := flags.Bool("memory-status", false, "show memory eligibility and currently saved candidate for this task only; read-only")
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
@@ -233,6 +234,9 @@ func (command Command) taskGet(ctx context.Context, arguments []string) int {
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
+	}
+	if *memoryStatus {
+		return command.taskMemoryStatus(ctx, scope, app.TaskID(flags.Arg(0)), flags.jsonOutput)
 	}
 	view, err := command.Service.GetTask(ctx, scope, app.TaskID(flags.Arg(0)))
 	return command.reportTask("task get", flags.jsonOutput, nil, &view, err)

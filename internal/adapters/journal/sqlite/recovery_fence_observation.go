@@ -1,5 +1,5 @@
 // [INPUT]: 只读事务中原 Run、原进程操作和启动事件的确切锚点。
-// [OUTPUT]: 已验证原日志中的 Run 阶段及可选的围栏代次，不返回正文或操作者标记。
+// [OUTPUT]: 已验证原日志中的 Run 阶段及可选的围栏代次，不返回正文或操作者标记；原操作仍待结算时供 App 内部读取原进程范围。
 // [POS]: 同一 SQLite 读快照；不初始化围栏、不修改权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 package sqlite
@@ -16,12 +16,13 @@ import (
 
 // RecoveryFenceObservation 是一个具体进程操作的本地 Journal 证据，不是运行或恢复许可。
 type RecoveryFenceObservation struct {
-	JournalHeadHash     string
-	RunPhase            string
-	RunTerminal         bool
-	OriginalUnsettled   bool
-	FenceGeneration     uint64
-	ReconciledEventHash string
+	JournalHeadHash      string
+	RunPhase             string
+	RunTerminal          bool
+	OriginalUnsettled    bool
+	OriginalProcessOwner domain.OperationProcessOwner `json:"-"`
+	FenceGeneration      uint64
+	ReconciledEventHash  string
 }
 
 // ObserveRecoveryFence 验证确切原操作并核对同一快照中的可选围栏记录。
@@ -47,6 +48,9 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	view := RecoveryFenceObservation{
 		JournalHeadHash: events[len(events)-1].EventHash, RunPhase: projection.Phase(), RunTerminal: projection.Terminal(),
 		OriginalUnsettled: pending != nil && pending.ID == attempt.OperationID && pending.StartedEventHash == attempt.StartedEventHash,
+	}
+	if view.OriginalUnsettled {
+		view.OriginalProcessOwner = pending.Owner
 	}
 	var objectType string
 	const tableQuery = "SELECT type FROM sqlite_schema WHERE name = 'host_recovery_fences'"

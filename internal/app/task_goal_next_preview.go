@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因的可选逐项进度，保留本次读到的准入结果和最后已验收项供人工预审。
+// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置与含当前阻塞原因与人工复查入口的可选逐项进度，保留本次读到的准入结果和最后已验收项供人工预审。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -15,6 +15,9 @@ import (
 
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
+	"github.com/fxbin/cairn/internal/contract"
+	"github.com/fxbin/cairn/internal/domain"
 )
 
 const (
@@ -57,9 +60,17 @@ type GoalProgressItem struct {
 
 // GoalProgressBlocker 仅展示首次阻塞项的已观察状态，不是授权、恢复或验收决定。
 type GoalProgressBlocker struct {
-	Reason     string     `json:"reason"`
-	TaskState  task.State `json:"task_state"`
-	WorkflowID string     `json:"workflow_id,omitempty"`
+	Reason     string                  `json:"reason"`
+	TaskState  task.State              `json:"task_state"`
+	WorkflowID string                  `json:"workflow_id,omitempty"`
+	NextReview *GoalProgressNextReview `json:"next_review,omitempty"`
+}
+
+// GoalProgressNextReview 只定位当前工作流的复查入口；不是执行授权、待审批凭据或已验收证据。
+type GoalProgressNextReview struct {
+	Kind   string       `json:"kind"`
+	StepID string       `json:"step_id,omitempty"`
+	RunID  domain.RunID `json:"run_id,omitempty"`
 }
 
 // GoalProgressView 返回精确的预览检查点和各项状态；不宣告目标已验收。
@@ -207,6 +218,13 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 			result.Status = goalNextReview
 		} else {
 			blocker = describeGoalProgressBlocker(current)
+			if blocker.Reason == "workflow_requires_follow_up" {
+				if detail := goalWorkflowNextReview(current, candidate.Plan, digest); detail != nil {
+					if matched, err := checkGoalCandidatePlan(current, candidate.Plan, scope.StateDir, hash); err == nil && matched {
+						blocker.NextReview = detail
+					}
+				}
+			}
 		}
 		break
 	}
@@ -248,6 +266,49 @@ func describeGoalProgressBlocker(current TaskView) *GoalProgressBlocker {
 		result.Reason = "unknown"
 	}
 	return result
+}
+
+// goalWorkflowNextReview 只消费本次已投影的同一计划绑定；不提供可重放的审批指纹或写命令。
+func goalWorkflowNextReview(current TaskView, anchor TaskPlanReviewAnchor, sequenceDigest string) *GoalProgressNextReview {
+	b, w := current.WorkflowBinding, current.Workflow
+	if b == nil || w == nil || !b.Attached || w.WorkflowID != b.WorkflowID || b.RecurringSeriesID != "" ||
+		b.AuthorizedRevision != anchor.TaskRevision || b.DefinitionRevision != anchor.DefinitionRevision || b.ReviewedPlanDigest != anchor.Digest {
+		return nil
+	}
+	var step string
+	if w.ResumeIndex >= 0 && w.ResumeIndex < len(w.Steps) {
+		step = w.Steps[w.ResumeIndex].ID
+	}
+	switch {
+	case w.Finished && w.FinishState == workflow.RunStateCompleted:
+		r := w.Verification
+		if r != nil && r.ReviewRunID != "" && r.Evaluation.Verdict == contract.VerdictPassed &&
+			r.Evaluation.AcceptanceDigest == current.Definition.AcceptanceDigest {
+			return &GoalProgressNextReview{Kind: "inspect_task_acceptance", StepID: taskReviewStepID, RunID: r.ReviewRunID}
+		}
+		return &GoalProgressNextReview{Kind: "inspect_workflow_result"}
+	case w.Finished:
+		return &GoalProgressNextReview{Kind: "inspect_workflow_result"}
+	case w.OperationLiveness == OperationInFlight:
+		return nil
+	case w.PendingReconcile != nil:
+		return &GoalProgressNextReview{Kind: "inspect_pending_reconcile", StepID: step, RunID: w.PendingReconcile.RunID}
+	case w.Phase == "operation_unknown" || len(w.RequiresReconcile) != 0:
+		return &GoalProgressNextReview{Kind: "inspect_pending_reconcile", StepID: step}
+	case w.Paused:
+		return &GoalProgressNextReview{Kind: "inspect_workflow_pause", StepID: step}
+	case w.PendingApproval != nil:
+		return &GoalProgressNextReview{Kind: "inspect_pending_tool_approval", StepID: step, RunID: w.PendingApproval.RunID}
+	case w.Phase == "waiting_human":
+		return &GoalProgressNextReview{Kind: "inspect_workflow_acceptance", StepID: step}
+	case w.Phase == "retry_required":
+		return &GoalProgressNextReview{Kind: "inspect_failed_step", StepID: step}
+	case w.Sequence == firstDispatchSequence && w.Phase == "ready" &&
+		b.GoalSequenceDigest != "" && b.GoalSequenceDigest == sequenceDigest:
+		return &GoalProgressNextReview{Kind: "locate_prepared_start"}
+	default:
+		return nil
+	}
 }
 
 // decodeGoalPreviewCheckpoint 只接受当前预览的完整字段及合法位置；不信任调用者提供的验收事实。
