@@ -75,15 +75,9 @@ func (command Command) runtimeHostSupervise(ctx context.Context, args []string) 
 	}
 	passCtx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	if *checkOnly {
-		return command.reportHostSupervisorPreflight(passCtx, label, initial, entries)
-	}
-	for _, entry := range entries {
-		view, err := command.Service.GetTask(passCtx, initial, entry.Task)
-		if err != nil || !entry.matches(view, initial) {
-			fmt.Fprintf(command.Stderr, "%s: task %s has no exact unused limited prepared binding\n", label, entry.Task)
-			return ExitDenied
-		}
+	// 先排除整个固定清单中已知不可首启的项；此后每项仍由应用在原锁内重核。
+	if code := command.checkHostSupervisorBatch(passCtx, label, initial, entries, *checkOnly); code != ExitOK || *checkOnly {
+		return code
 	}
 	return command.withRuntimeHostControl(passCtx, label, initial, func(root *os.Root) error {
 		if err := app.WriteRuntimeHostMarker(root, hostDispatchLock); err != nil {
@@ -121,17 +115,8 @@ func parseHostSuperviseEntry(raw string) (hostSuperviseEntry, error) {
 	return hostSuperviseEntry{}, errors.New("expected task-id:prepared-revision:workflow-id:definition-revision")
 }
 
-// matches 只做整批预查；真正首启仍由 App 在原锁内复查，不用这份视图授权。
-func (entry hostSuperviseEntry) matches(view app.TaskView, scope app.TaskScope) bool {
-	b := view.WorkflowBinding
-	return view.ID == entry.Task && view.Revision == entry.Revision && string(view.State) == "active" &&
-		len(view.Assignments) == 0 && b != nil && !b.Attached && b.ReviewedPlanDigest != "" &&
-		b.MaxModelRequests > 0 && b.RecurringSeriesID == "" && b.WorkflowID == entry.Workflow &&
-		b.DefinitionRevision == entry.DefinitionRevision && b.ConfigFingerprint == scope.Config.Fingerprint()
-}
-
-// reportHostSupervisorPreflight 只读核对固定清单，集中指出受阻项；整批通过才报告上限。
-func (command Command) reportHostSupervisorPreflight(ctx context.Context, label string, scope app.TaskScope, entries []hostSuperviseEntry) int {
+// checkHostSupervisorBatch 在创建宿主前只读核对全部槽；仅预检入口打印通过时的请求上限。
+func (command Command) checkHostSupervisorBatch(ctx context.Context, label string, scope app.TaskScope, entries []hostSuperviseEntry, reportSuccess bool) int {
 	budgets := make([]uint64, len(entries))
 	blocked := 0
 	for i, entry := range entries {
@@ -159,6 +144,9 @@ func (command Command) reportHostSupervisorPreflight(ctx context.Context, label 
 			return ExitFailed
 		}
 		return ExitDenied
+	}
+	if !reportSuccess {
+		return ExitOK
 	}
 	for i, entry := range entries {
 		if _, err := fmt.Fprintf(command.Stdout, "slot %d: task %s workflow %s request limit %d\n", i+1, entry.Task, entry.Workflow, budgets[i]); err != nil {
