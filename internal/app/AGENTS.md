@@ -171,7 +171,7 @@ task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排�
 task_goal_remaining.go: 复用交接的当前进度，按需逐项核验有界后续计划的冻结锚点；不改首项、验收前缀或运行准入。
 task_goal_criteria.go: 从清单或交接复用顺序扫描，可同时读取逐项进度、阻塞与逐标准覆盖，不宣称目标已获验收。
 task_goal_sequence_build.go: 从明确的目标和子计划修订生成有序清单，不静默采用更新版本。
-task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；逐项进度仅给当前阻塞项附可读原因；不派发，不建立父子关系。
+task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；逐项进度仅给当前阻塞项附可读原因；计划绑定相符时区分工作流复查入口，不授予推进；不派发，不建立父子关系。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
 workflow_builder_named_source.go: 核验明确启用的候选预设和准入，并阻止重定向。
 workflow_builder_provider_draft.go: 仅以显式注入的模型端口有界生成候选，不传上下文或工具，不持久化。

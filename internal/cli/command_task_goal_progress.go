@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地目标、已审计划清单和可选上次预览。
-// [OUTPUT]: 有序逐项进度、阻塞原因、未核验项、可供续读的检查点和人工下一步提示。
+// [OUTPUT]: 有序逐项进度、阻塞原因、当前人工复查入口、未核验项、可供续读的检查点和人工下一步提示。
 // [POS]: 复用下一项预览的只读核验，不调度、不启动、不批准。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -78,13 +78,21 @@ func (command Command) renderGoalProgress(label string, result app.GoalProgressV
 			if item.Blocker.WorkflowID != "" {
 				fmt.Fprintf(command.Stdout, "   Workflow to inspect: %s\n", item.Blocker.WorkflowID)
 			}
+			if review := item.Blocker.NextReview; review != nil {
+				if review.StepID != "" {
+					fmt.Fprintf(command.Stdout, "   Step to inspect: %s\n", review.StepID)
+				}
+				if review.RunID != "" {
+					fmt.Fprintf(command.Stdout, "   Run to inspect: %s\n", review.RunID)
+				}
+			}
 		}
 	}
 	fmt.Fprintln(command.Stdout, "Next:", goalProgressOperatorHint(result))
 	return ExitOK
 }
 
-// goalProgressOperatorHint 只解释已读取的状态；不区分未证实的运行、待审批或恢复情形。
+// goalProgressOperatorHint 只解释已读取的状态，不建议启动、重试或自动批准。
 func goalProgressOperatorHint(result app.GoalProgressView) string {
 	switch result.Preview.Status {
 	case "listed_tasks_accepted":
@@ -100,6 +108,11 @@ func goalProgressOperatorHint(result app.GoalProgressView) string {
 			case "workflow_not_attached":
 				return "Check the existing workflow binding before retrying. Do not create a replacement."
 			case "workflow_requires_follow_up":
+				if next := item.Blocker.NextReview; next != nil {
+					if hint := goalWorkflowReviewHint(next.Kind); hint != "" {
+						return hint
+					}
+				}
 				return "Inspect the existing workflow before starting anything. Workflow approval alone does not accept the task."
 			case "existing_run_assignment":
 				return "Inspect the task's existing run assignment before retrying."
@@ -114,4 +127,28 @@ func goalProgressOperatorHint(result app.GoalProgressView) string {
 		}
 	}
 	return "Inspect the current task and recorded evidence before taking action."
+}
+
+// goalWorkflowReviewHint 展示绑定记录指向的人工操作；没有匹配事实时由调用者回退通用提示。
+func goalWorkflowReviewHint(kind string) string {
+	switch kind {
+	case "inspect_task_acceptance":
+		return "The workflow finished. Review its recorded verification for separate task acceptance; do not advance yet."
+	case "inspect_workflow_result":
+		return "Inspect the recorded workflow result. It does not establish task acceptance."
+	case "inspect_pending_reconcile":
+		return "Inspect the existing operation for reconciliation. Do not start or retry the task."
+	case "inspect_workflow_pause":
+		return "Inspect the existing workflow's recorded pause before deciding how to proceed."
+	case "inspect_pending_tool_approval":
+		return "Review the existing run's pending tool approval. It is not workflow or task acceptance."
+	case "inspect_workflow_acceptance":
+		return "Review the evidence at the workflow's human acceptance step. Task acceptance is separate."
+	case "inspect_failed_step":
+		return "Inspect the failed step and its recorded evidence before considering any recovery."
+	case "locate_prepared_start":
+		return "The recorded workflow has not dispatched its first step. Use the original handoff with --locate-prepared to inspect it; do not create a replacement."
+	default:
+		return ""
+	}
 }
