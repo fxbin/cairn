@@ -1,5 +1,5 @@
 // [INPUT]: 旧目标交接和操作者明确选择的替换后缀或下一批缺项计划、固定修订的候选子任务合同。
-// [OUTPUT]: 保留已核验前缀的冻结清单；普通重排保持范围，整批验收后可显式补入未覆盖标准。
+// [OUTPUT]: 保留已核验前缀的冻结清单，待推批次最多 8 项，累计不超过目标合同上限；普通重排保持范围，整批验收后可显式补入未覆盖标准。
 // [POS]: 只读规划，不写任务和工作流，不变更审批，不绕开待对账工作。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -41,8 +41,8 @@ func (service Service) ExtendMatchingGoalPlans(ctx context.Context, scope TaskSc
 
 // reviseGoalSequence 共用交接重核、变更项准入及输出复核；追加模式不得替换任何已有任务。
 func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem, mode goalRevisionMode) (GoalHandoff, error) {
-	if len(replacement) == 0 || len(replacement) > goalNextMaxCandidates {
-		return GoalHandoff{}, fmt.Errorf("%w: a nonempty bounded suffix is required", ErrTaskConflict)
+	if len(replacement) == 0 || len(replacement) > goalNextMaxBatchCandidates {
+		return GoalHandoff{}, fmt.Errorf("%w: expected a nonempty suffix with at most %d items", ErrTaskConflict, goalNextMaxBatchCandidates)
 	}
 	scan, err := service.scanGoalHandoff(ctx, scope, previous)
 	if err != nil {
@@ -50,8 +50,8 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	}
 	reviewed, old := scan.preview, scan.candidates
 	prefix := reviewed.AcceptedPrefix
-	if prefix+len(replacement) > goalNextMaxCandidates {
-		return GoalHandoff{}, fmt.Errorf("%w: resulting sequence exceeds %d items", ErrTaskConflict, goalNextMaxCandidates)
+	if prefix+len(replacement) > goalSequenceMaxCandidates {
+		return GoalHandoff{}, fmt.Errorf("%w: resulting sequence exceeds %d total items", ErrTaskConflict, goalSequenceMaxCandidates)
 	}
 	if mode != goalReplaceSuffix {
 		if reviewed.Status != goalNextListAccepted {
