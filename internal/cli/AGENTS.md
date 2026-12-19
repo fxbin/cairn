@@ -8,6 +8,7 @@
 command_runtime_host.go: 操作者在独立进程中明确首启一个已准备且有硬上限的本机任务；沿用 App 核验、退出状态与信号，不安装服务或自动续跑。
 command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每轮提示独立，不排队、不接管；不确定时停止。
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；单条私有停止请求由原进程消费，不是存活、接任或重跑依据。
+command_runtime_host_supervise.go: 单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
 command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
 
 AGENTS.md: 模块职责地图与成员入口。

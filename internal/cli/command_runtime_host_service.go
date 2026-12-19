@@ -39,11 +39,13 @@ func (command Command) runtimeHostService(ctx context.Context, args []string) in
 		switch args[0] {
 		case "run":
 			return command.runtimeHostRun(ctx, args[1:], true)
+		case "supervise":
+			return command.runtimeHostSupervise(ctx, args[1:])
 		case "stop":
 			return command.runtimeHostServiceStop(ctx, args[1:])
 		}
 	}
-	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|stop} ...")
+	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|supervise|stop} ...")
 	return ExitUsage
 }
 
@@ -173,6 +175,15 @@ func watchHostControl(ctx context.Context, cancel context.CancelFunc, scope host
 
 // runtimeHostControlledRun 将一次原首启连接到窄取消入口，不让控制文件参与执行许可。
 func (command Command) runtimeHostControlledRun(ctx context.Context, label string, scope app.TaskScope, id app.TaskID, options app.PreparedTaskFirstStartOptions) int {
+	return command.withRuntimeHostControl(ctx, label, scope, nil, func(runCtx context.Context, scope app.TaskScope, _ *os.Root) int {
+		view, err := command.Service.StartManualHostPreparedTask(runCtx, scope, id, options)
+		return command.reportTaskExecution(label, false, view, err)
+	})
+}
+
+// withRuntimeHostControl 保有单进程的私有取消通道；可选准备只登记本地审阅范围。
+func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, prepare func(*os.Root) error,
+	run func(context.Context, app.TaskScope, *os.Root) int) int {
 	if ctx.Err() != nil {
 		return ExitCancelled
 	}
@@ -206,6 +217,12 @@ func (command Command) runtimeHostControlledRun(ctx context.Context, label strin
 	}
 	defer root.Close()
 	defer writeHostControlMarker(root, hostControlClosed)
+	if prepare != nil {
+		if err := prepare(root); err != nil {
+			fmt.Fprintln(command.Stderr, label+": control setup unavailable")
+			return ExitFailed
+		}
+	}
 	if _, err := fmt.Fprintln(command.Stdout, "host control:", hostID); err != nil {
 		return ExitFailed
 	}
@@ -219,8 +236,7 @@ func (command Command) runtimeHostControlledRun(ctx context.Context, label strin
 		cancel()
 		<-watcherDone
 	}()
-	view, err := command.Service.StartManualHostPreparedTask(runCtx, scope, id, options)
-	return command.reportTaskExecution(label, false, view, err)
+	return run(runCtx, scope, root)
 }
 
 // runtimeHostServiceStop 仅请求停止一项准确选择的本机进程，不报告它已取消。
@@ -254,6 +270,12 @@ func (command Command) runtimeHostServiceStop(ctx context.Context, args []string
 		return ExitFailed
 	}
 	defer root.Close()
+	release, err := hostControlDispatchGate(ctx, root, false)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+": host control is unavailable")
+		return ExitFailed
+	}
+	defer release()
 	closed, err := hostControlMarker(root, hostControlClosed)
 	if err != nil || closed {
 		fmt.Fprintln(command.Stderr, label+": host control closed or unavailable")
