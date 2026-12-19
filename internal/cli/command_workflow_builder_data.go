@@ -1,5 +1,5 @@
 // [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
-// [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行但不通过人工门。
+// [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行和回执阻塞链，但不通过人工门。
 // [POS]: 串行及有界并行均仅在明确要求时保存工作区内的最小回执，不接工具、模型或周期。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -10,6 +10,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
 )
@@ -126,7 +127,15 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 // workflowBuilderDataReceipt 冷读明确指定的工作区回执，不运行节点。
 func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []string) int {
 	const label = "workflow builder-data-receipt"
-	flags := command.appFlags(label, "<sha256:...>")
+	flags := command.appFlags(label, "<sha256:...> [--explain-node <node-id>]")
+	var selected string
+	flags.Func("explain-node", "trace this node and only its recorded blockers, without executing anything", func(id string) error {
+		if selected != "" || strings.TrimSpace(id) == "" {
+			return fmt.Errorf("select exactly one nonempty node ID")
+		}
+		selected = id
+		return nil
+	})
 	if !flags.parse(args, 1) {
 		return ExitUsage
 	}
@@ -140,12 +149,36 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
 	}
-	if flags.jsonOutput {
+	nodes := view.Nodes
+	if selected != "" {
+		nodes = view.BlockingTrace(selected)
+		if len(nodes) == 0 {
+			fmt.Fprintln(command.Stderr, label+": node not found in this receipt")
+			return ExitUsage
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, struct {
+				ReceiptDigest string                       `json:"receipt_digest"`
+				SelectedNode  string                       `json:"selected_node"`
+				Trace         []app.BuilderDataReceiptNode `json:"trace"`
+			}{flags.Arg(0), selected, nodes})
+		}
+	} else if flags.jsonOutput {
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "Historical data result: %s revision %d\n", view.DraftID, view.Revision)
-	for _, n := range view.Nodes {
-		fmt.Fprintf(command.Stdout, "%s: %s %s\n", n.NodeID, n.State, n.OutputDigest)
+	for _, n := range nodes {
+		fmt.Fprintf(command.Stdout, "%s: %s", n.NodeID, n.State)
+		if n.OutputDigest != "" {
+			fmt.Fprintf(command.Stdout, " %s", n.OutputDigest)
+		}
+		if n.Reason != "" {
+			fmt.Fprintf(command.Stdout, "; reason: %s", n.Reason)
+		}
+		if len(n.BlockedBy) > 0 {
+			fmt.Fprintf(command.Stdout, "; blocked by: %s", strings.Join(n.BlockedBy, ", "))
+		}
+		fmt.Fprintln(command.Stdout)
 	}
 	return ExitOK
 }

@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、标准覆盖、绑定位置或后续计划锚点观察。
+// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
+	"strconv"
 
 	"github.com/fxbin/cairn/internal/app"
 )
@@ -19,7 +21,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	const scopeFlags = " --workspace <path> --state-dir <path>"
 	export := subcommand == "export-goal-handoff"
 	review := subcommand == "review-goal-next"
-	signature := "<handoff.json> [--locate-prepared | --progress | --criteria | --check-remaining | --refresh-checkpoint]" + scopeFlags
+	signature := "<handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria | --check-remaining | --refresh-checkpoint]" + scopeFlags
 	positions := 1
 	if export {
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
@@ -29,7 +31,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
-	var locatePrepared, progress, criteria, checkRemaining, refreshCheckpoint, evaluateMemory, showGuidance bool
+	var locatePrepared, startArguments, progress, criteria, checkRemaining, refreshCheckpoint, evaluateMemory, showGuidance bool
 	var memoryReview, memoryCriterion string
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
@@ -40,6 +42,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		flags.StringVar(&memoryCriterion, "memory-criterion", "", "inspect why a specific next-plan criterion matches or differs, and limit any shown guidance to that criterion")
 	} else {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
+		flags.BoolVar(&startArguments, "start-arguments", false, "print a read-only JSON argument vector for the separately invoked first start; never execute it")
 		flags.BoolVar(&criteria, "criteria", false, "show coverage for every goal criterion, including criteria missing from this handoff")
 		flags.BoolVar(&checkRemaining, "check-remaining", false, "show current progress and check only the later frozen plan anchors; never authorize or start them")
 		flags.BoolVar(&refreshCheckpoint, "refresh-checkpoint", false, "write a refreshed handoff JSON to stdout using the revalidated progress; redirect to a NEW file, not the input")
@@ -49,7 +52,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		return ExitUsage
 	}
 	outputModes := 0
-	for _, enabled := range []bool{locatePrepared, progress, criteria, checkRemaining, refreshCheckpoint} {
+	for _, enabled := range []bool{locatePrepared, startArguments, progress, criteria, checkRemaining, refreshCheckpoint} {
 		if enabled {
 			outputModes++
 		}
@@ -169,11 +172,14 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		}
 		return command.renderGoalProgress(label, result, flags.jsonOutput)
 	}
-	if locatePrepared {
+	if locatePrepared || startArguments {
 		loc, err := command.Service.LocatePreparedGoalNext(ctx, scope, raw)
 		if err != nil {
 			fmt.Fprintln(command.Stderr, label+" failed:", err)
 			return exitFor(err)
+		}
+		if startArguments {
+			return command.printGoalStartArguments(label, flags, loc)
 		}
 		if flags.jsonOutput {
 			return command.writeJSONOutput(label, loc)
@@ -200,4 +206,26 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		fmt.Fprintf(command.Stdout, "Task: %s; goal criterion: %s\n", preview.TaskID, preview.CriterionID)
 	}
 	return ExitOK
+}
+
+// printGoalStartArguments 从已核验绑定生成逐参数清单，不生成 shell 程序，不替操作者发起首次派发。
+func (command Command) printGoalStartArguments(label string, flags *appCommandFlags, loc app.PreparedGoalTaskLocation) int {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed: working directory unavailable")
+		return ExitFailed
+	}
+	argv := []string{"cairn", "task", "start-goal-next", "--goal-handoff", flags.Arg(0),
+		"--sequence-digest", loc.SequenceDigest, "--revision", strconv.FormatUint(loc.TaskRevision, 10),
+		"--workflow-id", loc.WorkflowID, "--definition-revision", strconv.FormatUint(loc.Plan.DefinitionRevision, 10),
+		"--workspace", flags.workspace, "--state-dir", flags.stateDir}
+	if flags.configPath != "" {
+		argv = append(argv, "--config", flags.configPath)
+	}
+	argv = append(argv, "--", string(loc.TaskID))
+	return command.writeJSONOutput(label, struct {
+		ReviewOnly       bool     `json:"review_only"`
+		WorkingDirectory string   `json:"working_directory"`
+		Argv             []string `json:"argv"`
+	}{true, cwd, argv})
 }

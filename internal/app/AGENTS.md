@@ -66,7 +66,7 @@ latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与�
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。
-memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准复核摘要后可显示一项历史参考，不创建或续期。
+memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准可只核对历史参考摘要，另行显式选择才显示该项正文，不创建或续期。
 memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。
 memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
 memory_consolidate.go: MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
@@ -190,7 +190,7 @@ workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发
 workflow_builder_agent_draft.go: 命名准入模型仅生成适合受限 Agent 的候选，不执行、不发送上下文。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。 显式本地并发使用独立确认摘要，不连接 Provider。
-workflow_builder_data_receipt.go: 串行或显式有界并行的可选本地冷读回执，只记录已确认计划摘要、实际节点状态与结果摘要，始终不存正文或表示批准。
+workflow_builder_data_receipt.go: 串行或显式有界并行的可选本地冷读回执，只记录已确认计划摘要、实际节点状态与结果摘要，始终不存正文或表示批准。 冷读时可按节点追溯回执实际记录的阻塞链。
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。

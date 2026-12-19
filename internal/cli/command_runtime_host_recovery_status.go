@@ -47,6 +47,9 @@ func (command Command) runtimeHostRecovery(ctx context.Context, args []string) i
 	}
 	fmt.Fprintf(command.Stdout, "journal head: %s; phase: %s; original operation unsettled: %t\n",
 		view.JournalHeadHash, view.RunPhase, view.OriginalUnsettled)
+	if view.SettlementEventHash != "" {
+		fmt.Fprintf(command.Stdout, "journal settlement: %s; event: %s (record only; external effects not verified)\n", view.SettlementType, view.SettlementEventHash)
+	}
 	if view.FenceGeneration == 0 {
 		fmt.Fprintln(command.Stdout, "recovery fence: not recorded")
 	} else {
