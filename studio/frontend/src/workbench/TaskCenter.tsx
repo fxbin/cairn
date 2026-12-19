@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，在目录内按标题、标识和状态筛选，人工验收不自动切换对象，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
+ * [OUTPUT]: 持续读取当前工作区任务目录，按已确认的搜索词和状态筛选目录，人工验收不自动切换对象，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -104,6 +104,8 @@ export default function TaskCenter(props: TaskCenterProps) {
   const [filter, setFilter] = useState<Filter>("all");
   // null 表示尚未进入检索；清空输入也不自动打开下一条任务。
   const [query, setQuery] = useState<string | null>(null);
+  // 输入法候选串只显示在输入框，确认前不改变列表或当前任务。
+  const [compositionText, setCompositionText] = useState<string | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const needle = (query ?? "").trim().toLowerCase();
   const [selectedId, setSelectedId] = useState("");
@@ -175,11 +177,13 @@ export default function TaskCenter(props: TaskCenterProps) {
   }
 
   function changeQuery(value: string) {
+    setCompositionText(null);
     setRecurringTarget(null);
     setQuery(value);
   }
 
   function openRecurringTask(target: RecurringTaskTarget) {
+    setCompositionText(null);
     setQuery(null);
     setFilter("all");
     setRecurringTarget(target);
@@ -203,9 +207,26 @@ export default function TaskCenter(props: TaskCenterProps) {
       </div>
       <div className="wb-cr-search-box" role="search" aria-label="当前工作区任务">
         <input ref={searchInput} type="search" aria-label="搜索任务" placeholder="搜索标题、任务 ID、工作流 ID 或最近运行 ID"
-          value={query ?? ""} onChange={(event) => changeQuery(event.target.value)}
+          value={compositionText ?? query ?? ""}
+          onCompositionStart={(event) => setCompositionText(event.currentTarget.value)}
+          onCompositionEnd={(event) => {
+            const value = event.currentTarget.value;
+            if (value !== (query ?? "")) changeQuery(value);
+            else setCompositionText(null);
+          }}
+          onChange={(event) => {
+            if (compositionText !== null || (event.nativeEvent as InputEvent).isComposing) {
+              setCompositionText(event.currentTarget.value);
+            } else changeQuery(event.currentTarget.value);
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.nativeEvent.isComposing && query) {
+            if (event.key !== "Escape") return;
+            if (compositionText !== null || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              // 交给输入法取消候选，不触发工作台全局退出快捷键。
+              event.stopPropagation();
+              return;
+            }
+            if (query) {
               event.preventDefault();
               event.stopPropagation();
               changeQuery("");
