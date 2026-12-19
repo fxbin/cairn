@@ -1,5 +1,5 @@
 // [INPUT]: 显式配置、受控传输与共享 MCP 提议合同。
-// [OUTPUT]: 提供惰性会话、受审计目录及本地权限投影。
+// [OUTPUT]: 受审计目录、本地权限投影及审批和实际调用共用的规范参数。
 // [POS]: 协议叶子适配；组合与授权由能力层和应用层完成。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -227,8 +227,10 @@ func (manager *Manager) Proposal(name string, raw json.RawMessage) (contract.MCP
 		}
 		return contract.MCPProposal{}, false, nil
 	}
-	if !json.Valid(raw) || len(bytes.TrimSpace(raw)) == 0 || bytes.TrimSpace(raw)[0] != '{' {
-		return contract.MCPProposal{}, true, errors.New("MCP arguments must be an object")
+	// Journal 脱敏后会重新排序对象键；审批和执行共用无歧义的规范参数。
+	arguments, err := canonicaljson.NormalizeObjectMembers(raw)
+	if err != nil {
+		return contract.MCPProposal{}, true, errors.New("MCP arguments must be an unambiguous JSON object")
 	}
 	server := manager.servers[serverName]
 	environmentDigest, err := manager.environmentDigest(server)
@@ -243,7 +245,7 @@ func (manager *Manager) Proposal(name string, raw json.RawMessage) (contract.MCP
 	if connectRequired {
 		effect = combinedPolicy(effect, server.ConnectPolicy)
 	}
-	return contract.MCPProposal{Server: server.Name, Identity: server.Fingerprint(), EnvironmentDigest: environmentDigest, CatalogDigest: manager.catalogs[serverName].Digest, ToolDigest: definition.Digest, ToolName: name, Arguments: raw, Effect: effect, Stdio: server.Transport == config.MCPTransportStdio, Summary: "调用 MCP " + strconv.Quote(server.Name) + "/" + strconv.Quote(definition.OriginalName)}, true, nil
+	return contract.MCPProposal{Server: server.Name, Identity: server.Fingerprint(), EnvironmentDigest: environmentDigest, CatalogDigest: manager.catalogs[serverName].Digest, ToolDigest: definition.Digest, ToolName: name, Arguments: arguments, Effect: effect, Stdio: server.Transport == config.MCPTransportStdio, Summary: "调用 MCP " + strconv.Quote(server.Name) + "/" + strconv.Quote(definition.OriginalName)}, true, nil
 }
 
 // environmentDigest 绑定实际环境或 HTTP 认证摘要；只读取本机事实，恢复审批检测身份漂移。
@@ -321,7 +323,7 @@ func (manager *Manager) ExecuteWithIdentity(ctx context.Context, name string, ra
 	if name == DiscoverTool {
 		return manager.discover(ctx, server, proposal.EnvironmentDigest)
 	}
-	return manager.call(ctx, server, name, raw, proposal.EnvironmentDigest)
+	return manager.call(ctx, server, name, proposal.Arguments, proposal.EnvironmentDigest)
 }
 
 // discover 在受审计操作内连接并读取有界目录；会话由 Boot 持有，目录需落盘后激活。
