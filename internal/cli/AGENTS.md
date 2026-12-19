@@ -20,6 +20,7 @@ command_benchmark_experience_recall.go: 仅对显式选择的来源做只读关�
 command_benchmark_experience_prepare.go: 用任务坐标或导出来源准备对照，选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明（接受既有观测、普通或匿名评审回填表、或配对声明），仅计分，可按需展示两臂的错荐与漏荐；不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
 command_memory.go: memory 系列子命令。
+现有 task get 可显式查询单任务的记忆有效状态，不影响默认读取。
 command_memory_capture_task.go: 只读预览从已验收任务捕获审查 Run，经摘要确认才落库。
 command_memory_candidate.go: memory candidate 生命周期子命令。
 command_memory_promotion.go: 晋升、沙箱激活与遥测。
@@ -42,7 +43,7 @@ command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。
-command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因和只读人工下一步提示，未读取的后续任务明确标注；JSON 合同不变。
+command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因和基于现有记录的人工复查入口，未读取的后续任务明确标注；保留既有 JSON 字段语义。
 command_task_next_preview.go: 从显式工作区、状态目录及给定清单预览下一项；可传入上次输出接续检查，不执行或宣称目标完成。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。
 command_workflow_isolated_rehearsal.go: 固定合成排练、显式保留与候选创建、独立候选冷核验、证据绑定的人审及终态收尾；不接收外部工作区。
@@ -54,7 +55,7 @@ command_workflow_recurring.go: 有限周期审阅、确认、撤销和只读结�
 command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读退出回执；读取不装配 Provider。
 command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案；可直接接收未改写的生成记录，不派发。
 command_workflow_builder_agent_draft.go: 命名的受限 Agent 草案预览与生成，生成仅输出 JSON 候选。
-command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次。
+command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次，并显示直接前序阻塞。
 command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
 command_workflow_builder_data.go: 显式预览、运行冻结草案的固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。 可显式审阅并执行有界纯文本波次，不适用于记录回执或模型。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。

@@ -516,7 +516,7 @@ Usage:
   cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:revision:workflow:definition-revision> [--task ...] [--config <path>] [--timeout <duration>]
   cairn runtime-host service stop <control-id> --workspace <path> --state-dir <path> [--expect-slot <n>]
   cairn runtime-host recovery status <run-id> --operation <id> --started-hash <sha256> --workspace <path> --state-dir <path> [--json]
-  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--json]
+  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>] [--json]
   cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]
   cairn runtime-host run <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn inspect --host-observation [--operation-id <id> --started-event-hash <hash>] [scope flags] [--json] <run-id>
@@ -603,7 +603,7 @@ Usage:
     --issue-repository fxbin/cairn --issue-repository-id 1339594836 --issue <number> --issue-id <id> --issue-revision <sha256:...>
     Operator-provided metadata only; no fetch, execution, verification or authorization.
   cairn task list [--limit <n>] [--cursor <cursor>] [scope flags] [--json]
-  cairn task get <task-id> [scope flags] [--json]
+  cairn task get <task-id> [--memory-status] [scope flags] [--json]
   cairn task context <task-id> [scope flags] [--json]
   cairn task plan <task-id> [--expected-revision <n>] [--max-model-requests <n>] [--projected-base <sha>] [scope flags] [--json]
   cairn task planner-review <task-id> <proposal.json> --task-revision <n> [scope flags] [--json]

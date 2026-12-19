@@ -32,13 +32,22 @@ const (
 
 // RuntimeHostServiceStatus 是瞬时本地回执观察；无标记不证明进程仍在运行。
 type RuntimeHostServiceStatus struct {
-	HostID              string                   `json:"host_id"`
-	StopRequestRecorded bool                     `json:"stop_request_recorded"`
-	CloseRecorded       bool                     `json:"close_recorded"`
-	ScopeRecorded       bool                     `json:"scope_recorded"`
-	SlotStopSupported   bool                     `json:"slot_stop_supported"`
-	SupervisorExitCode  *int                     `json:"supervisor_exit_code,omitempty"`
-	Slots               []RuntimeHostServiceSlot `json:"slots,omitempty"`
+	HostID              string                     `json:"host_id"`
+	StopRequestRecorded bool                       `json:"stop_request_recorded"`
+	CloseRecorded       bool                       `json:"close_recorded"`
+	ScopeRecorded       bool                       `json:"scope_recorded"`
+	SlotStopSupported   bool                       `json:"slot_stop_supported"`
+	SupervisorExitCode  *int                       `json:"supervisor_exit_code,omitempty"`
+	Slots               []RuntimeHostServiceSlot   `json:"slots,omitempty"`
+	ConditionalStop     RuntimeHostStopObservation `json:"conditional_stop"`
+}
+
+// RuntimeHostStopObservation 是现时回执给出的条件停止提示；不签发停止权或证明进程活性。
+type RuntimeHostStopObservation struct {
+	State        string `json:"state"`
+	Slot         int    `json:"slot,omitempty"`
+	ExpectedSlot int    `json:"expected_slot,omitempty"`
+	Comparison   string `json:"comparison,omitempty"`
 }
 
 // RuntimeHostSupervisedAnchor 只保存操作者列出的任务坐标，不代替原 Task/Workflow。
@@ -58,12 +67,15 @@ type RuntimeHostServiceSlot struct {
 }
 
 // InspectRuntimeHostService 只核对一个既有控制身份的两次有界读取，不打开任务库或加载 Provider。
-func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, id string) (RuntimeHostServiceStatus, error) {
+func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, id string, expectedSlot int) (RuntimeHostServiceStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
 	if !ValidRuntimeHostControlID(id) {
 		return RuntimeHostServiceStatus{}, errors.New("invalid host control identifier")
+	}
+	if expectedSlot < 0 || expectedSlot > RuntimeHostSupervisedSlotMax {
+		return RuntimeHostServiceStatus{}, errors.New("invalid expected supervisor slot")
 	}
 	scope, err := ResolveRuntimeHostControlScope(workspace, state)
 	if err != nil {
@@ -83,12 +95,25 @@ func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, 
 	if err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
+	gate := false
+	if first.SlotStopSupported {
+		gate, err = ReadRuntimeHostMarker(root, HostControlDispatchLock)
+		if err != nil {
+			return RuntimeHostServiceStatus{}, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
 	second, err := readHostServiceStatus(root, id)
 	if err != nil {
 		return RuntimeHostServiceStatus{}, err
+	}
+	if gate {
+		gate, err = ReadRuntimeHostMarker(root, HostControlDispatchLock)
+		if err != nil {
+			return RuntimeHostServiceStatus{}, err
+		}
 	}
 	reopened, err := scope.OpenRuntimeHostControlBase(false)
 	if err != nil {
@@ -100,7 +125,46 @@ func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, 
 		!scope.RuntimeHostWorkspaceUnchanged() || !reflect.DeepEqual(first, second) {
 		return RuntimeHostServiceStatus{}, errors.New("host control changed during read; inspect again")
 	}
+	second.ConditionalStop = observeRuntimeHostStop(second, gate, expectedSlot)
 	return second, ctx.Err()
+}
+
+// observeRuntimeHostStop 从已核回执区分旧槽、当前记录和没有可比较槽；本结果不是停止承诺。
+func observeRuntimeHostStop(view RuntimeHostServiceStatus, gate bool, expected int) RuntimeHostStopObservation {
+	observed := RuntimeHostStopObservation{ExpectedSlot: expected}
+	switch {
+	case view.CloseRecorded || view.SupervisorExitCode != nil:
+		observed.State = "closure_or_exit_recorded"
+	case view.StopRequestRecorded:
+		observed.State = "stop_request_recorded"
+	case !view.SlotStopSupported:
+		observed.State = "unsupported"
+	case !gate:
+		observed.State = "dispatch_gate_not_observed"
+	default:
+		observed.State = "no_slot_awaiting_outcome_observed"
+		for _, slot := range view.Slots {
+			if hostServiceSlotAwaitingOutcome(view, slot.Index) {
+				observed.State, observed.Slot = "slot_awaiting_outcome", slot.Index
+				break
+			}
+			if slot.Outcome == "requires_readback" {
+				observed.State = "requires_readback"
+				break
+			}
+		}
+	}
+	if expected > 0 {
+		switch observed.Slot {
+		case 0:
+			observed.Comparison = "not_comparable"
+		case expected:
+			observed.Comparison = "matches_observed_slot"
+		default:
+			observed.Comparison = "different_observed_slot"
+		}
+	}
+	return observed
 }
 
 // readHostServiceStatus 核对回执的固定形状与前缀，不推断正在运行或已验收。

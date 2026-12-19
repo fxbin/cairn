@@ -1,5 +1,5 @@
 // [INPUT]: 本地 Builder Agent 启动身份，冻结定义与同一事件链版本的 Worker 证据。
-// [OUTPUT]: 当前可审阅的一波依赖就绪节点，或阻止展示的实例状态。
+// [OUTPUT]: 当前依赖就绪节点及已核前序阻塞，或禁止展示候选的实例状态。
 // [POS]: 状态读取旁路，不读取 Provider 配置、不执行节点或批准人工门。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -60,4 +60,18 @@ func (service Service) ReadBuilderAgentWave(ctx context.Context, scope WorkflowS
 	}
 	out.Wave = &wave
 	return out, nil
+}
+
+// BuilderAgentUpstreamLabel 区分尚未开始和有启动记录未收束，不将账本状态宣称为实时存活。
+func BuilderAgentUpstreamLabel(state string) string {
+	switch workflow.StepState(state) {
+	case workflow.StepPending:
+		return "not started"
+	case workflow.StepRunning:
+		return "started; terminal result not recorded"
+	case workflow.StepUncertain:
+		return "outcome uncertain"
+	default:
+		return state
+	}
 }

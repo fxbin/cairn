@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步，保留原生按需展开的证据。
+ * [OUTPUT]: 持续读取当前工作区任务目录，先展示进度、阻塞和下一步；已观察的步骤变化只提示一次。
  * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -312,6 +312,65 @@ function taskStatusCue(task: TaskDetail, workflow: WorkflowInstanceView | undefi
 }
 
 
+const stepFeedbackDurationMs = 220;
+
+interface ObservedSteps {
+  taskId: string;
+  workflowId: string;
+  sequence: number;
+  states: Map<string, string>;
+}
+
+/** 仅为同任务、同绑定的更新序号中实际变化的步骤提示一次，不改展示状态。 */
+function useObservedStepFeedback(task: TaskDetail, workflow: WorkflowInstanceView | undefined, observable: boolean) {
+  const previous = useRef<ObservedSteps | null>(null);
+  const list = useRef<HTMLOListElement | null>(null);
+  const playing = useRef<Animation[]>([]);
+
+  useEffect(() => {
+    const preference = window.matchMedia?.("(prefers-reduced-motion: no-preference)");
+    const stop = () => {
+      for (const animation of playing.current) animation.cancel();
+      playing.current = [];
+    };
+    const onPreference = () => { if (!preference?.matches) stop(); };
+    preference?.addEventListener?.("change", onPreference);
+    return () => {
+      preference?.removeEventListener?.("change", onPreference);
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const sequence = workflow?.sequence;
+    // 先等详情和列表对齐，避免新列表回执先到、详情刷新又移除进度条。
+    if (!observable || !workflow || !sequence || !workflow.steps.length ||
+        !task.workflow_binding?.attached || task.workflow_binding.workflow_id !== workflow.workflow_id ||
+        task.workflow?.workflow_id !== workflow.workflow_id || task.workflow.sequence !== sequence ||
+        workflow.task_id !== task.id) return;
+
+    const prior = previous.current;
+    const same = prior?.workflowId === workflow.workflow_id && prior.taskId === task.id;
+    if (same && sequence <= prior.sequence) return;
+    const states = new Map(workflow.steps.map((step) => [step.id, step.state]));
+    previous.current = { taskId: task.id, workflowId: workflow.workflow_id, sequence, states };
+    for (const animation of playing.current) animation.cancel();
+    playing.current = [];
+    if (!same || !window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) return;
+
+    for (const marker of list.current?.querySelectorAll<HTMLElement>(".wb-task-step-line[data-step-id]") ?? []) {
+      const id = marker.dataset.stepId;
+      if (!id || !prior.states.has(id) || prior.states.get(id) === states.get(id) || typeof marker.animate !== "function") continue;
+      playing.current.push(marker.animate(
+        [{ opacity: 0.72, transform: "scaleY(1.85)" }, { opacity: 1, transform: "scaleY(1)" }],
+        { duration: stepFeedbackDurationMs, easing: "ease-out" },
+      ));
+    }
+  }, [task.id, task.workflow_binding, task.workflow, workflow, observable]);
+
+  return list;
+}
+
 /** 摘要只计同一工作流的已记录步骤，以人工决定、核验缺口优先。 */
 function TaskProgressSummary({ task, workflow, run, current, missingHistory, verificationFailed }: {
   task: TaskDetail;
@@ -322,7 +381,9 @@ function TaskProgressSummary({ task, workflow, run, current, missingHistory, ver
   verificationFailed: boolean;
 }) {
   const cue = taskStatusCue(task, workflow, run, current, missingHistory, verificationFailed);
-  const steps = current && !missingHistory ? workflow?.steps ?? [] : [];
+  const observable = current && !missingHistory;
+  const stepList = useObservedStepFeedback(task, workflow, observable);
+  const steps = observable ? workflow?.steps ?? [] : [];
   const kindCounts = new Map<string, number>();
   const positions = new Map<string, number>();
   for (const step of steps) kindCounts.set(step.kind, (kindCounts.get(step.kind) ?? 0) + 1);
@@ -334,7 +395,7 @@ function TaskProgressSummary({ task, workflow, run, current, missingHistory, ver
         {steps.length > 0 && <span className="wb-task-step-count"><strong>{complete}</strong> / {steps.length} 步已完成</span>}
       </div>
       {steps.length > 0 && (
-        <ol className="wb-task-steps" aria-label="已记录的工作流步骤">
+        <ol ref={stepList} className="wb-task-steps" aria-label="已记录的工作流步骤">
           {steps.map((step, i) => {
             const awaiting = step.kind === "accept" && i === workflow?.resume_index && workflow.phase === "waiting_human";
             const position = (positions.get(step.kind) ?? 0) + 1;
@@ -343,7 +404,7 @@ function TaskProgressSummary({ task, workflow, run, current, missingHistory, ver
             const name = !stepName ? "步骤 " + (i + 1) :
               (kindCounts.get(step.kind) ?? 0) > 1 ? stepName + " " + position : stepName;
             return <li className="wb-task-step" key={step.id} data-state={awaiting ? "uncertain" : step.state}>
-              <span className="wb-task-step-line" aria-hidden="true" />
+              <span className="wb-task-step-line" aria-hidden="true" data-step-id={step.id} />
               <strong>{name}</strong>
               <span>{awaiting ? "待决定" : stepStates[step.state] ?? "待核验"}</span>
             </li>;

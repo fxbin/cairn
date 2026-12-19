@@ -11,7 +11,7 @@ runtime_host_control_scope.go: 共用独立宿主私有工作区和状态根核�
 runtime_host_control_receipt_unix.go / runtime_host_control_receipt_unsupported.go: 私有窄回执的只读非阻塞打开。
 runtime_host_service_stop.go: 锁内记录本机停止请求；可精确限制为当前仍待结果的监督槽，不证明存活或代办对账。
 runtime_host_service_status.go: 冷读有界私有宿主停止、关闭及监督槽回执，不读取模型或工作流。
-runtime_host_recovery_status.go: 冷读原命令的日志阶段与可选围栏代次，不加载配置或恢复执行。
+runtime_host_recovery_status.go: 分开呈现原命令日志阶段、围栏代次和原待决操作的瞬时观测，不加载配置或恢复执行。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
@@ -66,6 +66,7 @@ latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与�
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。
+memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；不创建或续期。
 memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。
 memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
 memory_consolidate.go: MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
@@ -170,7 +171,7 @@ task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排�
 task_goal_remaining.go: 复用交接的当前进度，按需逐项核验有界后续计划的冻结锚点；不改首项、验收前缀或运行准入。
 task_goal_criteria.go: 从清单或交接复用顺序扫描，可同时读取逐项进度、阻塞与逐标准覆盖，不宣称目标已获验收。
 task_goal_sequence_build.go: 从明确的目标和子计划修订生成有序清单，不静默采用更新版本。
-task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；逐项进度仅给当前阻塞项附可读原因；不派发，不建立父子关系。
+task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；逐项进度仅给当前阻塞项附可读原因；计划绑定相符时区分工作流复查入口，不授予推进；不派发，不建立父子关系。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
 workflow_builder_named_source.go: 核验明确启用的候选预设和准入，并阻止重定向。
 workflow_builder_provider_draft.go: 仅以显式注入的模型端口有界生成候选，不传上下文或工具，不持久化。

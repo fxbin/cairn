@@ -1,5 +1,5 @@
 // [INPUT]: 显式本机工作区、状态目录及原 Run/命令启动锚点。
-// [OUTPUT]: 同一只读 Journal 中的原操作未结算状态与已存围栏代次。
+// [OUTPUT]: 同一只读 Journal 中的原操作未结算状态、已存围栏代次、原待决操作的瞬时观测。
 // [POS]: 不装配配置、权限或工具；不创建围栏，不接管或重派。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 package app
@@ -7,34 +7,41 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/domain"
+	"github.com/fxbin/cairn/internal/ports"
 )
 
 // ErrRuntimeRecoveryStart 表示要求的过程启动锚点不匹配选定日志。
 var ErrRuntimeRecoveryStart = errors.New("original process start not found in the selected run")
 
-// RuntimeHostRecoveryStatus 仅呈现本地记录。零代表示没记录，不表示可重试或当前无执行者。
+// RuntimeHostRecoveryStatus 分开呈现 Journal 记录与瞬时进程观测；零代不表示可重试或当前无执行者。
 type RuntimeHostRecoveryStatus struct {
-	RunID               domain.RunID       `json:"run_id"`
-	OperationID         domain.OperationID `json:"operation_id"`
-	StartedEventHash    string             `json:"started_event_hash"`
-	JournalHeadHash     string             `json:"journal_head_hash"`
-	RunPhase            string             `json:"run_phase"`
-	RunTerminal         bool               `json:"run_terminal"`
-	OriginalUnsettled   bool               `json:"original_unsettled"`
-	FenceGeneration     uint64             `json:"fence_generation"`
-	ReconciledEventHash string             `json:"reconciled_event_hash,omitempty"`
+	RunID                     domain.RunID           `json:"run_id"`
+	OperationID               domain.OperationID     `json:"operation_id"`
+	StartedEventHash          string                 `json:"started_event_hash"`
+	JournalHeadHash           string                 `json:"journal_head_hash"`
+	RunPhase                  string                 `json:"run_phase"`
+	RunTerminal               bool                   `json:"run_terminal"`
+	OriginalUnsettled         bool                   `json:"original_unsettled"`
+	OriginalOperationLiveness OperationLivenessState `json:"original_operation_liveness,omitempty"`
+	FenceGeneration           uint64                 `json:"fence_generation"`
+	ReconciledEventHash       string                 `json:"reconciled_event_hash,omitempty"`
 }
 
-// InspectRuntimeHostRecoveryStatus 冷读历史或当前原命令，不查 PID，也不替用户核实外部副作用。
-func (Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string) (RuntimeHostRecoveryStatus, error) {
+// InspectRuntimeHostRecoveryStatus 冷读原命令；仅针对同一快照中仍待结算的原操作复用瞬时观测。
+func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string) (RuntimeHostRecoveryStatus, error) {
 	if workspace == "" || stateDir == "" || runID == "" || operationID == "" || startedHash == "" {
 		return RuntimeHostRecoveryStatus{}, ErrRuntimeRecoveryStart
 	}
 	_, workspaceHash, err := workspaceFor(workspace, config.Config{})
+	if err != nil {
+		return RuntimeHostRecoveryStatus{}, err
+	}
+	stateDir, err = filepath.Abs(stateDir)
 	if err != nil {
 		return RuntimeHostRecoveryStatus{}, err
 	}
@@ -46,9 +53,14 @@ func (Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, 
 
 	attempt := sqlite.RecoveryAttempt{WorkspaceHash: workspaceHash, RunID: runID, OperationID: operationID, StartedEventHash: startedHash}
 	var observed sqlite.RecoveryFenceObservation
+	var originalLiveness OperationLivenessState
 	err = journal.WithRunReadSnapshot(ctx, func(snapshot *sqlite.RunReadSnapshot) error {
 		var readErr error
 		observed, readErr = snapshot.ObserveRecoveryFence(ctx, attempt)
+		if readErr == nil && observed.OriginalUnsettled {
+			anchor := ports.OperationStart{WorkspaceHash: workspaceHash, RunID: runID, OperationID: operationID, EventHash: startedHash}
+			originalLiveness = service.liveness.stateForProcess(stateDir, anchor, observed.OriginalProcessOwner)
+		}
 		return readErr
 	})
 	if errors.Is(err, sqlite.ErrConflict) {
@@ -60,6 +72,7 @@ func (Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, 
 	return RuntimeHostRecoveryStatus{
 		RunID: runID, OperationID: operationID, StartedEventHash: startedHash, JournalHeadHash: observed.JournalHeadHash,
 		RunPhase: observed.RunPhase, RunTerminal: observed.RunTerminal, OriginalUnsettled: observed.OriginalUnsettled,
-		FenceGeneration: observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
+		OriginalOperationLiveness: originalLiveness,
+		FenceGeneration:           observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
 	}, nil
 }

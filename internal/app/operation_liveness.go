@@ -83,7 +83,11 @@ func (liveness *operationLiveness) stateFor(stateDir string, projection domain.R
 	if !ok {
 		return ""
 	}
-	owner := projection.PendingOperation.Owner
+	return liveness.stateForProcess(stateDir, anchor, projection.PendingOperation.Owner)
+}
+
+// stateForProcess 复用已从只读 Journal 核对的原操作锚点，不以围栏代次推定活性。
+func (liveness *operationLiveness) stateForProcess(stateDir string, anchor ports.OperationStart, owner domain.OperationProcessOwner) OperationLivenessState {
 	var scope string
 	if liveness != nil {
 		key := observedProcess{stateDir: filepath.Clean(stateDir), anchor: anchor}
