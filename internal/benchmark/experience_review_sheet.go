@@ -1,5 +1,5 @@
 // [INPUT]: 一份显式冻结的本地对照计划及其原始文件摘要。
-// [OUTPUT]: 案例摘要索引与两臂空白表，一份可独立填写的臂声明，或普通表仍待人工填写的位置。
+// [OUTPUT]: 案例摘要索引与两臂空白表，一份可独立填写的臂声明，或普通整表或指定单臂仍待人工填写的位置。
 // [POS]: 带外离线制表，不读取案例、评估器、经验正文或任务状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -65,6 +65,7 @@ func BuildProjectExperienceReviewSheet(planPath, expectedDigest, armName string)
 type ProjectExperienceReviewProgress struct {
 	Kind              string                             `json:"kind"`
 	PlanSHA256        string                             `json:"plan_sha256"`
+	Arm               sandboxeval.SuiteArm               `json:"arm,omitempty"`
 	RequiredDecisions int                                `json:"required_decisions"`
 	FilledDecisions   int                                `json:"filled_decisions"`
 	Pending           []ProjectExperiencePendingDecision `json:"pending"`
@@ -76,24 +77,39 @@ type ProjectExperiencePendingDecision struct {
 	Arm    sandboxeval.SuiteArm `json:"arm"`
 }
 
-// InspectProjectExperienceReviewSheet 仅允许已有决策位置留白，结构漂移和非法值仍拒绝。
-func InspectProjectExperienceReviewSheet(planPath, expectedDigest, sheetPath string) (ProjectExperienceReviewProgress, error) {
+// InspectProjectExperienceReviewSheet 显式选择整表或单臂清点；只允许已冻结的决策位置留白。
+func InspectProjectExperienceReviewSheet(planPath, expectedDigest, sheetPath, armName string) (ProjectExperienceReviewProgress, error) {
 	plan, digest, err := loadExperienceReviewPlan(planPath, expectedDigest)
 	if err != nil {
 		return ProjectExperienceReviewProgress{}, err
 	}
-	pair, err := readExperienceDecisionPair(ProjectExperienceObservationsPreparation{ReviewSheetPath: sheetPath}, plan, digest)
-	if err != nil {
-		return ProjectExperienceReviewProgress{}, err
+	arm := sandboxeval.SuiteArm(armName)
+	arms := []sandboxeval.SuiteArm{sandboxeval.ArmBaseline, sandboxeval.ArmVariant}
+	var manifests []projectExperienceDecisionManifest
+	switch arm {
+	case "":
+		pair, err := readExperienceDecisionPair(ProjectExperienceObservationsPreparation{ReviewSheetPath: sheetPath}, plan, digest)
+		if err != nil {
+			return ProjectExperienceReviewProgress{}, err
+		}
+		manifests = pair[:]
+	case sandboxeval.ArmBaseline, sandboxeval.ArmVariant:
+		var manifest projectExperienceDecisionManifest
+		if _, err := readProjectExperienceJSON(sheetPath, &manifest); err != nil {
+			return ProjectExperienceReviewProgress{}, fmt.Errorf("single arm review: %w", err)
+		}
+		arms, manifests = []sandboxeval.SuiteArm{arm}, []projectExperienceDecisionManifest{manifest}
+	default:
+		return ProjectExperienceReviewProgress{}, errors.New("review sheet arm must be baseline or variant")
 	}
-	for i, arm := range []sandboxeval.SuiteArm{sandboxeval.ArmBaseline, sandboxeval.ArmVariant} {
-		if err := validateExperienceDecisions(pair[i], digest, arm, plan.Cases, true); err != nil {
+	for i, manifest := range manifests {
+		if err := validateExperienceDecisions(manifest, digest, arms[i], plan.Cases, true); err != nil {
 			return ProjectExperienceReviewProgress{}, err
 		}
 	}
-	progress := ProjectExperienceReviewProgress{Kind: "review_sheet_filling_progress", PlanSHA256: digest, RequiredDecisions: 2 * len(plan.Cases), Pending: []ProjectExperiencePendingDecision{}}
+	progress := ProjectExperienceReviewProgress{Kind: "review_sheet_filling_progress", PlanSHA256: digest, Arm: arm, RequiredDecisions: len(manifests) * len(plan.Cases), Pending: []ProjectExperiencePendingDecision{}}
 	for _, item := range plan.Cases {
-		for _, manifest := range pair {
+		for _, manifest := range manifests {
 			if manifest.Decisions[item.ID] == "" {
 				progress.Pending = append(progress.Pending, ProjectExperiencePendingDecision{CaseID: item.ID, Arm: manifest.Arm})
 			} else {
