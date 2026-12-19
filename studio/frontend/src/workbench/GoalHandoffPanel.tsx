@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
- * [OUTPUT]: 宿主核验的任务次序、本次阻塞原因、下一步复查线索和标准覆盖，不从文件直接渲染进度。
+ * [OUTPUT]: 宿主核验的任务进度、标准覆盖及原生只读续批草案，不从文件直接渲染进度。
  * [POS]: 只读任务中心面板，核验反馈不移动键盘焦点，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { GoalHandoffInspection } from "../desktop/types";
+import type { GoalBatchDraftView, GoalHandoffInspection } from "../desktop/types";
 
 // 与 App 的 GoalHandoffMaxBytes 一致；宿主再次独立校验。
 const maxHandoffBytes = 16 * 1024;
@@ -39,13 +39,27 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
   const [view, setView] = useState<GoalHandoffInspection | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verifiedHandoff, setVerifiedHandoff] = useState("");
+  const [budget, setBudget] = useState("");
+  const [draft, setDraft] = useState<GoalBatchDraftView | null>(null);
+  const [draftError, setDraftError] = useState("");
+  const [draftBusy, setDraftBusy] = useState(false);
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
+
+  function clearDraft() {
+    setDraft(null);
+    setDraftError("");
+    setDraftBusy(false);
+  }
 
   function select(next: File | null) {
     generation.current++;
     setView(null);
     setBusy(false);
+    setVerifiedHandoff("");
+    setBudget("");
+    clearDraft();
     const invalid = next !== null && (next.size === 0 || next.size > maxHandoffBytes);
     setError(invalid ? "交接文件必须是非空 JSON，且不超过 16 KiB。" : "");
     setFile(invalid ? null : next);
@@ -57,11 +71,17 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
     setBusy(true);
     setView(null);
     setError("");
+    setVerifiedHandoff("");
+    setBudget("");
+    clearDraft();
     try {
       const handoff = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       if (id !== generation.current) return;
       const result = await desktop.inspectGoalHandoff({ workspace, handoff });
-      if (id === generation.current) setView(result);
+      if (id === generation.current) {
+        setVerifiedHandoff(handoff);
+        setView(result);
+      }
     } catch {
       if (id === generation.current) setError("未能核验。请确认文件由当前工作区和状态目录导出、任务修订仍有效，并已连接真实 Studio 后端。");
     } finally {
@@ -70,6 +90,31 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
   }
 
   const preview = view?.progress.preview;
+  const canDraft = desktop.nativeGoalDraftAvailable() && verifiedHandoff !== "" &&
+    preview?.status === "listed_tasks_accepted" && (view?.coverage.uncovered_required_criteria ?? 0) > 0;
+  const validBudget = /^[1-9][0-9]{0,19}$/.test(budget) && (budget.length < 20 || budget <= "18446744073709551615");
+
+  async function inspectDraft() {
+    if (!canDraft || !validBudget || draftBusy || busy) return;
+    const id = ++generation.current;
+    setDraft(null);
+    setDraftError("");
+    setDraftBusy(true);
+    try {
+      const result = await desktop.previewGoalBatchDraft({ workspace, handoff: verifiedHandoff, proposed_max_model_requests: budget });
+      if (id !== generation.current) return;
+      if (result.review_only !== true) {
+        setDraftError("后端未返回可验证的只读草案。");
+        return;
+      }
+      setDraft(result);
+    } catch {
+      if (id === generation.current) setDraftError("未能生成草案。请重新核验同一工作区的交接或检查运行环境。");
+    } finally {
+      if (id === generation.current) setDraftBusy(false);
+    }
+  }
+
   return (
     <details className="wb-wf-history-record">
       <summary>目标任务与验收标准</summary>
@@ -81,6 +126,29 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
       </p>
       {error && <p role="alert">{error}</p>}
       {view && <GoalFacts view={view} />}
+      {canDraft && <section className="wb-wf-history-record" aria-label="下一批任务草案">
+        <h3>下一批任务草案</h3>
+        <p>最多列出 8 个未覆盖的必需标准。预算仅作建议，不会创建任务、批准或执行。</p>
+        <label>每项建议请求上限 <input type="text" inputMode="numeric" maxLength={20} value={budget} disabled={draftBusy}
+          onChange={(event) => { setBudget(event.currentTarget.value); clearDraft(); }} /></label>
+        <button type="button" disabled={!validBudget || draftBusy} onClick={() => void inspectDraft()}>
+          {draftBusy ? "正在核验…" : "生成只读草案"}
+        </button>
+        <p role="status" aria-atomic="true" className={draftBusy || draft ? undefined : "wb-sr-only"}>
+          {draftBusy ? "正在重验交接。" : draft ? (draft.items.length > 0 ? "已核验前 " + draft.accepted_prefix + " 项；" + draft.items.length + " 条草案待人工复核。" : "没有需要续批的必需标准。") : ""}
+        </p>
+        {draftError && <p role="alert">{draftError}</p>}
+        {draft && draft.items.length > 0 && <ol>{draft.items.map((item) => <li key={item.criterion_id}>
+          <strong>{item.criterion_id}：{item.statement}</strong>
+          <dl>
+            <dt>任务</dt><dd>{item.goal}</dd>
+            <dt>交付证据</dt><dd>{item.deliverable}</dd>
+            <dt>停止条件</dt><dd>{item.stop_condition}</dd>
+            <dt>建议请求上限</dt><dd>{item.proposed_max_model_requests}</dd>
+          </dl>
+          {item.missing_checks && item.missing_checks.length > 0 && <p>未配置检查：{item.missing_checks.join("、")}。请先核对配置。</p>}
+        </li>)}</ol>}
+      </section>}
     </details>
   );
 }

@@ -132,6 +132,8 @@ import type {
   TaskPlanPreviewView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
+  GoalBatchDraftRequest,
+  GoalBatchDraftView,
   PreparedTaskBindingReviewRequest,
   PreparedTaskBindingReview,
   SavedTaskPlanReviewRequest,
@@ -261,6 +263,7 @@ interface DesktopBindings {
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   InspectGoalHandoff(request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection>;
+  PreviewGoalBatchDraft(request: GoalBatchDraftRequest): Promise<GoalBatchDraftView>;
   ReadPreparedTaskBinding(request: PreparedTaskBindingReviewRequest): Promise<PreparedTaskBindingReview>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
