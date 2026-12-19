@@ -64,6 +64,9 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 
 // ReconcileWorkflowStep 使用原有 Run 对账入口，并保持本次尝试绑定。
 func (service Service) ReconcileWorkflowStep(ctx context.Context, options WorkflowReconcileOptions) (WorkflowOutcome, error) {
+	if options.ExpectedStartedEventHash != "" && options.Verdict != "abort_run" {
+		return WorkflowOutcome{}, errors.New("expected start hash is only supported for abort_run")
+	}
 	outcome, err := service.changeWorkflow(ctx, options.WorkflowControlOptions, func(execution workflowExecution, snapshot *workflow.Snapshot, reason string) (WorkflowOutcome, error) {
 		node, attempt, err := execution.workflowActionAttempt(snapshot, options.StepID)
 		if err != nil {
@@ -85,9 +88,11 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 		}
 		_, runErr := service.Reconcile(ctx, ReconcileOptions{
 			RunID: run.ID, OperationID: options.OperationID, Verdict: options.Verdict, Note: reason, Evidence: options.Evidence,
-			Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: configuration, OnEvent: execution.onEvent,
+			ExpectedStartedEventHash: options.ExpectedStartedEventHash,
+			Workspace:                execution.workspacePath, StateDir: execution.stateDir, Config: configuration, OnEvent: execution.onEvent,
 		})
-		if errors.Is(runErr, ErrReconcileBusy) {
+		// 身份不符属于拒绝，不投影或结算当前工作流尝试。
+		if errors.Is(runErr, ErrReconcileBusy) || errors.Is(runErr, ErrRuntimeRecoveryStart) {
 			return WorkflowOutcome{}, runErr
 		}
 		// 缺少证据时，保留原对账状态和具体原因；不推进步骤或追加结算事件。

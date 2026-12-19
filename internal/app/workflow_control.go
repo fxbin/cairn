@@ -42,6 +42,9 @@ type WorkflowReconcileOptions struct {
 	OperationID domain.OperationID
 	Verdict     string
 	Evidence    string
+
+	// ExpectedStartedEventHash 为中止对账选择可选的原启动事件。
+	ExpectedStartedEventHash string
 }
 
 // PauseWorkflow 持久暂停后续推进。已有 Run 仍归原控制面。

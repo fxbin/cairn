@@ -9,6 +9,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -96,17 +97,25 @@ func (command Command) workflowDecide(ctx context.Context, action string, argume
 
 // workflowReconcile 提交具名步骤的外部观察，不把未知副作用解释成重试许可。
 func (command Command) workflowReconcile(ctx context.Context, arguments []string) int {
-	flags := command.appFlags("workflow reconcile", "<workflow-id> <step-id> --seq <n> --reason <text> --run <id> --operation <id> --verdict <value> [--evidence <ref>]")
+	flags := command.appFlags("workflow reconcile", "<workflow-id> <step-id> --seq <n> --reason <text> --run <id> --operation <id> --verdict <value> [--evidence <ref>] [--started-hash <sha256>]")
 	seq := flags.Uint64("seq", 0, "observed workflow sequence")
 	reason := flags.String("reason", "", "reason for the reconciliation")
 	run := flags.String("run", "", "run shown in pending reconciliation")
 	operation := flags.String("operation", "", "operation that requires reconciliation")
 	verdict := flags.String("verdict", "", "reconciliation verdict")
 	evidence := flags.String("evidence", "", "reference to external evidence")
+	var startedHash string
+	flags.Func("started-hash", "require the exact original start hash for abort_run; does not verify termination or evidence", func(value string) error {
+		if startedHash != "" || value == "" {
+			return errors.New("expected one non-empty operation start hash")
+		}
+		startedHash = value
+		return nil
+	})
 	if !flags.parse(arguments, 2) {
 		return ExitUsage
 	}
-	if *seq == 0 || strings.TrimSpace(*reason) == "" || strings.TrimSpace(*run) == "" || strings.TrimSpace(*operation) == "" || strings.TrimSpace(*verdict) == "" {
+	if *seq == 0 || strings.TrimSpace(*reason) == "" || strings.TrimSpace(*run) == "" || strings.TrimSpace(*operation) == "" || strings.TrimSpace(*verdict) == "" || (startedHash != "" && *verdict != "abort_run") {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -119,6 +128,7 @@ func (command Command) workflowReconcile(ctx context.Context, arguments []string
 			Scope: scope, WorkflowID: app.WorkflowID(flags.Arg(0)), Sequence: *seq, Reason: *reason,
 		},
 		StepID: flags.Arg(1), RunID: domain.RunID(*run), OperationID: domain.OperationID(*operation), Verdict: *verdict, Evidence: *evidence,
+		ExpectedStartedEventHash: startedHash,
 	})
 	return command.reportWorkflowOutcome("workflow reconcile", outcome, err, flags.jsonOutput)
 }

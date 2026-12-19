@@ -1,5 +1,5 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
-// [OUTPUT]: 可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
+// [OUTPUT]: 最多 32 个累计项、每批最多 8 个未验收项；可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
 // [POS]: 仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,11 +21,13 @@ import (
 )
 
 const (
-	goalNextMaxCandidates = 8
-	goalSequenceVersion   = 1
-	goalNextReview        = "review_required"
-	goalNextBlocked       = "blocked"
-	goalNextListAccepted  = "listed_tasks_accepted"
+	// 长期交接容量随目标合同上限；待推进后缀仍保持原单批上限。
+	goalSequenceMaxCandidates  = contract.MaxAcceptanceCriteria
+	goalNextMaxBatchCandidates = 8
+	goalSequenceVersion        = 1
+	goalNextReview             = "review_required"
+	goalNextBlocked            = "blocked"
+	goalNextListAccepted       = "listed_tasks_accepted"
 )
 
 // goalNextCandidate 记录操作者选择的目标标准、任务身份与完整的已审计划锚点。
@@ -207,6 +209,10 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 			predecessor = &current
 			continue
 		}
+		// 清单可来自外部；必须以实际验收前缀而非文件声明限制待推进批次。
+		if len(candidates)-result.AcceptedPrefix > goalNextMaxBatchCandidates {
+			return goalSequenceScan{}, fmt.Errorf("%w: the unaccepted suffix exceeds %d items", ErrTaskConflict, goalNextMaxBatchCandidates)
+		}
 		result.TaskID, result.CriterionID, result.Status = candidate.TaskID, candidate.CriterionID, goalNextBlocked
 		if current.Definition.IssueSource == nil && current.State == task.Active &&
 			current.WorkflowBinding == nil && current.Workflow == nil && len(current.Assignments) == 0 {
@@ -328,7 +334,7 @@ func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
 	}
 	typed, err := canonicaljson.Marshal(prior)
 	if err != nil || !bytes.Equal(canonical, typed) || prior.SequenceVersion != goalSequenceVersion || !prior.ReviewOnly ||
-		!validIssueDigest(prior.SequenceDigest) || prior.Total < 1 || prior.Total > goalNextMaxCandidates ||
+		!validIssueDigest(prior.SequenceDigest) || prior.Total < 1 || prior.Total > goalSequenceMaxCandidates ||
 		prior.AcceptedPrefix < 0 || prior.AcceptedPrefix > prior.Total {
 		return invalid
 	}
@@ -381,8 +387,11 @@ func decodeGoalNextCandidates(raw []byte, goalID TaskID, criteria map[string]boo
 	var input struct {
 		Candidates []goalNextCandidate `json:"candidates"`
 	}
-	if err := json.Unmarshal(canonical, &input); err != nil || len(input.Candidates) == 0 || len(input.Candidates) > goalNextMaxCandidates {
+	if err := json.Unmarshal(canonical, &input); err != nil || len(input.Candidates) == 0 {
 		return nil, invalid
+	}
+	if len(input.Candidates) > goalSequenceMaxCandidates {
+		return nil, fmt.Errorf("%w: goal sequence exceeds %d total items", ErrTaskConflict, goalSequenceMaxCandidates)
 	}
 	typed, err := canonicaljson.Marshal(input)
 	if err != nil || !bytes.Equal(typed, canonical) {
