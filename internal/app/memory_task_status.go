@@ -118,9 +118,9 @@ type TaskMemoryReference struct {
 	Guidance    *GoalMemoryGuidance   `json:"guidance,omitempty"`
 }
 
-// ReviewTaskMemoryReference 冷读所选历史标准；仅在重新提供匹配摘要时显示正文，不产生模型输入。
-func (service Service) ReviewTaskMemoryReference(ctx context.Context, input TaskScope, id TaskID, revision uint64, criterion, expected string) (TaskMemoryReference, error) {
-	if revision == 0 || !contract.ValidAcceptanceIdentifier(criterion) || (expected != "" && !validIssueDigest(expected)) {
+// ReviewTaskMemoryReference 冷读所选历史标准；只校验摘要时不生成正文，展示另须相同摘要与显式选择，不产生模型输入。
+func (service Service) ReviewTaskMemoryReference(ctx context.Context, input TaskScope, id TaskID, revision uint64, criterion, expected string, showGuidance bool) (TaskMemoryReference, error) {
+	if revision == 0 || !contract.ValidAcceptanceIdentifier(criterion) || ((expected != "" || showGuidance) && !validIssueDigest(expected)) {
 		return TaskMemoryReference{}, fmt.Errorf("%w: select an exact task revision, criterion and valid review digest", ErrTaskConflict)
 	}
 	scope, hash, err := taskMemoryScope(input)
@@ -151,10 +151,10 @@ func (service Service) ReviewTaskMemoryReference(ctx context.Context, input Task
 		return TaskMemoryReference{}, err
 	}
 	view.Digest = digest
-	if expected != "" {
-		if digest != expected {
-			return TaskMemoryReference{}, fmt.Errorf("%w: historical reference no longer matches its reviewed digest", ErrTaskConflict)
-		}
+	if expected != "" && digest != expected {
+		return TaskMemoryReference{}, fmt.Errorf("%w: historical reference no longer matches its reviewed digest", ErrTaskConflict)
+	}
+	if showGuidance {
 		guidance, err := projectGoalMemoryGuidance(&current, []AcceptedTaskCriterion{source})
 		if err != nil {
 			return TaskMemoryReference{}, err
