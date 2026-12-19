@@ -1,5 +1,5 @@
-// [INPUT]: 旧目标交接和操作者明确选择的替换后缀。
-// [OUTPUT]: 保留已核验前缀、范围不变的新冻结清单与检查点；原交接绑定待首派发时拒绝换单。
+// [INPUT]: 旧目标交接和操作者明确选择的替换后缀或下一批缺项计划。
+// [OUTPUT]: 保留已核验前缀的冻结清单；普通重排保持范围，整批验收后可显式补入未覆盖标准。
 // [POS]: 只读规划，不写任务和工作流，不变更审批，不绕开待对账工作。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -8,7 +8,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -18,32 +17,57 @@ import (
 
 // ReplanGoalSequence 从可重验的旧交接显式替换未完成后缀，保留已验收及正在处理的原记录。
 func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem) (GoalHandoff, error) {
+	return service.reviseGoalSequence(ctx, scope, previous, replacement, false)
+}
+
+// ExtendAcceptedGoalSequence 仅在原清单逐项验收后，为同一目标修订中尚未列入的标准追加待审计划。
+func (service Service) ExtendAcceptedGoalSequence(ctx context.Context, scope TaskScope, previous []byte, additions []GoalSequenceItem) (GoalHandoff, error) {
+	return service.reviseGoalSequence(ctx, scope, previous, additions, true)
+}
+
+// reviseGoalSequence 共用交接重核、变更项准入及输出复核；追加模式不得替换任何已有任务。
+func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem, extendAccepted bool) (GoalHandoff, error) {
 	if len(replacement) == 0 || len(replacement) > goalNextMaxCandidates {
-		return GoalHandoff{}, fmt.Errorf("%w: a nonempty replacement suffix is required", ErrTaskConflict)
+		return GoalHandoff{}, fmt.Errorf("%w: a nonempty bounded suffix is required", ErrTaskConflict)
 	}
-	reviewed, err := service.ResumeGoalHandoff(ctx, scope, previous)
+	scan, err := service.scanGoalHandoff(ctx, scope, previous)
 	if err != nil {
 		return GoalHandoff{}, err
 	}
-	// 先用现行恢复协议校验整份文件的形状、来源、摘要和实际验收，再读取原行。
-	var old GoalHandoff
-	if err := json.Unmarshal(previous, &old); err != nil {
-		return GoalHandoff{}, err
-	}
+	reviewed, old := scan.preview, scan.candidates
 	prefix := reviewed.AcceptedPrefix
-	if prefix == reviewed.Total || prefix+len(replacement) > goalNextMaxCandidates {
-		return GoalHandoff{}, fmt.Errorf("%w: no editable suffix or resulting sequence exceeds %d items", ErrTaskConflict, goalNextMaxCandidates)
+	if prefix+len(replacement) > goalNextMaxCandidates {
+		return GoalHandoff{}, fmt.Errorf("%w: resulting sequence exceeds %d items", ErrTaskConflict, goalNextMaxCandidates)
+	}
+	if extendAccepted {
+		if reviewed.Status != goalNextListAccepted {
+			return GoalHandoff{}, fmt.Errorf("%w: extension requires every listed task to be accepted", ErrTaskConflict)
+		}
+		coverage, err := service.goalCriteriaFromProgress(ctx, scope, projectGoalProgress(scan))
+		if err != nil {
+			return GoalHandoff{}, err
+		}
+		for _, item := range replacement {
+			missing := slices.ContainsFunc(coverage.Criteria, func(row GoalCriterionCoverage) bool {
+				return row.CriterionID == item.CriterionID && row.Uncovered
+			})
+			if !missing {
+				return GoalHandoff{}, fmt.Errorf("%w: extension requires an uncovered criterion of the same goal revision", ErrTaskConflict)
+			}
+		}
+	} else if prefix == reviewed.Total {
+		return GoalHandoff{}, fmt.Errorf("%w: no editable suffix", ErrTaskConflict)
 	}
 	suffix, err := service.BuildGoalSequence(ctx, scope, reviewed.GoalTaskID, reviewed.GoalRevision, replacement)
 	if err != nil {
 		return GoalHandoff{}, err
 	}
 	var manifest GoalSequenceManifest
-	manifest.Candidates = append(slices.Clone(old.Sequence.Candidates[:prefix]), suffix.Candidates...)
-	if slices.Equal(old.Sequence.Candidates, manifest.Candidates) {
+	manifest.Candidates = append(slices.Clone(old[:prefix]), suffix.Candidates...)
+	if slices.Equal(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replacement did not change the sequence", ErrTaskConflict)
 	}
-	if !sameGoalSequenceCriteria(old.Sequence.Candidates, manifest.Candidates) {
+	if !extendAccepted && !sameGoalSequenceCriteria(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replanning must preserve exactly the original goal criterion coverage", ErrTaskConflict)
 	}
 	raw, err := canonicaljson.Marshal(manifest)
@@ -55,7 +79,7 @@ func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, 
 		return GoalHandoff{}, err
 	}
 	// 扫描只看至首个未完项；这里另行核对旧后缀中每项，不能跳过稍后已有绑定的任务。
-	if err := service.checkGoalReplanSuffix(ctx, scope, reviewed, old.Sequence.Candidates[prefix:], suffix.Candidates); err != nil {
+	if err := service.checkGoalReplanSuffix(ctx, scope, reviewed, old[prefix:], suffix.Candidates); err != nil {
 		return GoalHandoff{}, err
 	}
 	current, err := service.ResumeGoalHandoff(ctx, scope, previous)
