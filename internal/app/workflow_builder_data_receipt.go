@@ -1,5 +1,5 @@
 // [INPUT]: 显式要求保留的串行或有界并行本地文本 DAG 执行，或工作区内的回执摘要。
-// [OUTPUT]: 可冷读并按阻塞链定位的有界节点证据；不存输入、输出正文或草案目标。
+// [OUTPUT]: 可冷读并按阻塞链及其影响范围定位的有界节点证据；不存输入、输出正文或草案目标。
 // [POS]: 独立的内容寻址数据，不是 Agent Run、人工验收或调度许可。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -68,6 +68,26 @@ func (receipt BuilderDataReceipt) BlockingTrace(id string) []BuilderDataReceiptN
 	}
 	slices.Reverse(trace)
 	return trace
+}
+
+// BlockedDescendants 沿已校验的回执拓扑顺序，列出因指定节点直接或间接受阻的后继；不推测未记录的依赖。
+func (receipt BuilderDataReceipt) BlockedDescendants(id string) ([]BuilderDataReceiptNode, bool) {
+	affected := make(map[string]bool, len(receipt.Nodes))
+	nodes := make([]BuilderDataReceiptNode, 0)
+	for _, node := range receipt.Nodes {
+		if node.NodeID == id {
+			affected[id] = true
+			continue
+		}
+		for _, predecessor := range node.BlockedBy {
+			if affected[predecessor] {
+				affected[node.NodeID] = true
+				nodes = append(nodes, node)
+				break
+			}
+		}
+	}
+	return nodes, affected[id]
 }
 
 // RecordBuilderDataExecution 执行已经单独确认的同步数据计划，并明确要求保存本次最小状态证据。

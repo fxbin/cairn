@@ -517,7 +517,7 @@ Usage:
   cairn runtime-host service stop <control-id> --workspace <path> --state-dir <path> [--expect-slot <n>]
   cairn runtime-host recovery status <run-id> --operation <id> (--started-hash <sha256> | --locate-start) --workspace <path> --state-dir <path> [--json]
   cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration> [--json]
-  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>] [--json]
+  cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n> | --readback-slot <n> [--config <original-path>]] [--json]
   cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]
   cairn runtime-host run <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn inspect --host-observation [--operation-id <id> --started-event-hash <hash>] [scope flags] [--json] <run-id>
@@ -537,6 +537,7 @@ Usage:
   cairn benchmark recall-experience <query> --source <source.json> [--source <source2.json> ...] --workspace <path> --state-dir <path> [--config <path>] [--show-statement] [--json]
   cairn benchmark prepare-experience <task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <local-file> --advice <local-file> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn benchmark experience-review-sheet --plan <plan.json> --expect-plan-sha256 <sha256:...> [--arm baseline|variant] [--progress <sheet-or-arm.json>] [--json]
+  cairn benchmark experience-review-sheet --plan <plan.json> --expect-plan-sha256 <sha256:...> --mask-key <private.json> --expect-mask-key-sha256 <sha256:...> --progress <masked.json>
   cairn benchmark prepare-experience-observations --plan <plan.json> --expect-plan-sha256 <sha256:...> (--review-sheet <filled.json> | --baseline <baseline.json> --variant <variant.json>) [--json]
   cairn benchmark compare-experience --plan <json> --expect-plan-sha256 <sha256:hex> (--observations <json> | --review-sheet <filled.json> | --baseline <json> --variant <json>) --workspace <path> --state-dir <path> [--config <path>] [--case-results] [--decision-errors] [--json]
   cairn benchmark freeze-eval-set --local-config <yaml> --policy-profile-id <id> --suite-max-wall <duration> --comparator-version <label> --out-dir <dir> --max-prompt-tokens <n> --max-summary-bytes <n> --inventory-percent <n> --reserve-percent <n> [--task <id> ...] [--attempts-per-task <n>] [--cairn-root <path>] [--json]
@@ -705,6 +706,7 @@ Usage:
   cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-data-preview <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> [--max-parallel <1–6>] [scope flags] [--json]
   cairn workflow builder-data-run <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> --confirm-digest <sha256:...> [--max-parallel <1–6>] [--record-receipt] [scope flags] [--json]
+  cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id>] [scope flags] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]

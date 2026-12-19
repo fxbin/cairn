@@ -69,7 +69,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 - `task replan-goal-sequence` 从旧交接文件重新核验已经验收的前缀，再用明确的同工作区任务修订替换未启动的后缀。命令输出新的交接文件，不覆盖旧文件，不改变验收标准或启动任务。
 - `task goal-criteria` 显示哪些验收标准仍未列进清单，以及每个标准对应的子项进度。子项验收不等同于标准或目标已验收。
 - `benchmark experience-review-sheet` 按精确计划摘要生成空白评审表。用 `--arm baseline` 与 `--arm variant` 可分别交给评审者；填完再用 `prepare-experience-observations` 整理。表不包含标准答案，也不替代实际执行。
-- 如需隐藏分组，用 `experience-review-sheet --mask-key-out <新私有映射.json>` 导出随机编号的表，再另行按编号提供去分组标识的评审材料。映射和其精确 SHA-256 只由操作者保存；用 `--mask-key`、`--expect-mask-key-sha256` 和 `--filled-masked-sheet` 将回填表还原为普通评审表。只发送编号表和去标识的材料；材料仍可能透露处理方式，这不是双盲或真实运行证明。
+- 如需隐藏分组，用 `experience-review-sheet --mask-key-out <新私有映射.json>` 导出随机编号的表，再另行按编号提供去分组标识的评审材料。映射和其精确 SHA-256 只由操作者保存；用 `--mask-key`、`--expect-mask-key-sha256` 和 `--filled-masked-sheet` 将回填表还原为普通评审表。如需在还原前只核对缺项，把 `--filled-masked-sheet` 换成 `--progress <匿名表.json>`；只列未填的匿名票号和数量，不输出分组或决定。只发送编号表和去标识的材料；材料仍可能透露处理方式，这不是双盲或真实运行证明。
 - 虚构练习材料可在本地一次配到全部票号，避免人工贴错。操作者私有 JSON 形如 `{"kind":"caller_declared_deidentified_fiction","version":1,"plan_sha256":"sha256:…","cases":{"case-1":{"baseline":"第一份虚构文本","variant":"第二份虚构文本"}}}`（列全冻结计划中的案例，填入实际已去除分组线索的文本）。在同一 `--mask-key` 和 `--expect-mask-key-sha256` 下传 `--fictional-materials <私有材料.json> --expect-materials-sha256 <sha256:完整文件摘要>`。输出只将随机票号映射到原样文本；操作者先检查文本本身没有答案、姓名或出处，再将这份输出和空编号表给评审者。不要分享输入 JSON、密钥或计划。工具不自动匿名、不联网、不证明独立执行，仍按调用者声明计分。
 - `benchmark prepare-experience-observations` 读取分别带 `baseline`、`variant` 的决策文件，其格式为 `{"version":1,"plan_sha256":"sha256:…","arm":"baseline","decisions":{"c1":"hold_action"}}`；两组各案例恰一项。也可直接填写默认双臂表的两组 `decisions`，其余字段原样保留，用 `--review-sheet <filled.json>` 代替两份文件。评审表隐藏参考答案，不隐藏组别；回填内容仍是操作者声明。它输出可直接保存的观测 JSON 和精确摘要，不替操作者作决定。
 

@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地目标修订及有序计划清单，或同作用域的目标交接文件。
-// [OUTPUT]: 同一次核验的子任务清单、阻塞点和逐标准覆盖，可单独读取覆盖情况。
+// [OUTPUT]: 同一次核验的子任务清单、阻塞点和逐标准覆盖，区分未列入的必需标准与可选标准。
 // [POS]: 复用只读顺序核验；绑定由操作者声明，不能验收目标或启动任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -17,6 +17,7 @@ import (
 type GoalCriterionCoverage struct {
 	CriterionID  string `json:"criterion_id"`
 	Statement    string `json:"statement"`
+	Required     bool   `json:"required"`
 	Listed       int    `json:"listed"`
 	Accepted     int    `json:"verified_accepted"`
 	Pending      int    `json:"pending_in_view"`
@@ -28,13 +29,14 @@ type GoalCriterionCoverage struct {
 
 // GoalCriteriaView 按目标标准原顺序返回覆盖清单；它只是子任务证据的投影。
 type GoalCriteriaView struct {
-	GoalTaskID        TaskID                  `json:"goal_task_id"`
-	GoalRevision      uint64                  `json:"goal_revision"`
-	SequenceVersion   int                     `json:"sequence_version"`
-	SequenceDigest    string                  `json:"sequence_digest"`
-	UncoveredCriteria int                     `json:"uncovered_criteria"`
-	Criteria          []GoalCriterionCoverage `json:"criteria"`
-	ReviewOnly        bool                    `json:"review_only"`
+	GoalTaskID                TaskID                  `json:"goal_task_id"`
+	GoalRevision              uint64                  `json:"goal_revision"`
+	SequenceVersion           int                     `json:"sequence_version"`
+	SequenceDigest            string                  `json:"sequence_digest"`
+	UncoveredCriteria         int                     `json:"uncovered_criteria"`
+	UncoveredRequiredCriteria int                     `json:"uncovered_required_criteria"`
+	Criteria                  []GoalCriterionCoverage `json:"criteria"`
+	ReviewOnly                bool                    `json:"review_only"`
 }
 
 // ReadGoalCriteria 只扫描一次有序清单，再按同一目标修订补齐没有列入清单的标准。
@@ -103,7 +105,7 @@ func (service Service) goalCriteriaFromProgress(ctx context.Context, scope TaskS
 	byID := make(map[string]int, len(acceptance.Criteria))
 	for _, criterion := range acceptance.Criteria {
 		byID[criterion.ID] = len(result.Criteria)
-		result.Criteria = append(result.Criteria, GoalCriterionCoverage{CriterionID: criterion.ID, Statement: criterion.Statement})
+		result.Criteria = append(result.Criteria, GoalCriterionCoverage{CriterionID: criterion.ID, Statement: criterion.Statement, Required: criterion.Required})
 	}
 	if err := countGoalCriteriaItems(&result, byID, progress.Items); err != nil {
 		return GoalCriteriaView{}, err
@@ -139,6 +141,9 @@ func countGoalCriteriaItems(view *GoalCriteriaView, byID map[string]int, items [
 		row.Uncovered = row.Listed == 0
 		if row.Uncovered {
 			view.UncoveredCriteria++
+			if row.Required {
+				view.UncoveredRequiredCriteria++
+			}
 		}
 	}
 	return nil
