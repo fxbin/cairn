@@ -8,7 +8,7 @@
 command_runtime_host.go: 操作者在独立进程中明确首启一个已准备且有硬上限的本机任务；沿用 App 核验、退出状态与信号，不安装服务或自动续跑。
 command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每轮提示独立，不排队、不接管；不确定时停止。
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；单条私有停止请求由原进程消费，不是存活、接任或重跑依据。
-command_runtime_host_supervise.go: 单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
+command_runtime_host_supervise.go: 只读预检列出每个受阻槽位及原任务复查入口；单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
 command_runtime_host_service_wait.go: 只读等待原宿主关闭回执，限定时长并拒绝目录身份漂移；可用 --json 区分已见关闭回执和到期未确认，不推断进程或任务结果。
 command_runtime_host_service_status.go: 冷读精确宿主控制回执，不加载配置或推断进程活性。
 command_runtime_host_recovery_status.go: 显式冷读原命令恢复证据，不输出证据正文、不新增权限。
@@ -16,7 +16,7 @@ command_runtime_host_observation.go: inspect 的本机窄视图；保留原操�
 
 AGENTS.md: 模块职责地图与成员入口。
 command_benchmark_experience_observations.go: 从一张回填表或两份单臂声明生成比较器可用观测 JSON，不声明是真实运行。
-command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；--progress 仅列普通表缺填位置，不披露决定、不评分；不提供外部分发。
+command_benchmark_experience_review_sheet.go: 从冻结计划导出普通评审表，或用专用映射编号虚构审阅材料、还原复核者的声明；--progress 仅列普通表缺填位置，配合 --arm 可只查对应的单臂声明，不披露决定、不评分；不提供外部分发。
 command_benchmark_experience_recall.go: 仅对显式选择的来源做只读关键词召回，按需展示匹配的已验收标准，不注入模型。
 command_benchmark_experience_prepare.go: 用任务坐标或导出来源准备对照，选择外部建议文件或已验收标准，输出冻结计划 JSON 和精确文件摘要，不写入工作区状态。
 command_benchmark.go: experience-source 提取已验收任务的指定通过标准证据锚；compare-experience 对照显式工作区中已验收任务与两臂本地声明（接受既有观测、普通或匿名评审回填表、或配对声明），仅计分，可按需展示两臂的错荐与漏荐；不验证执行、不写入状态。 其他子命令：benchmark 与评测集冻结子命令。
@@ -43,7 +43,7 @@ command_task_goal_fanout.go: 本地多路目标入口只核验明确列出的配
 command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准、--check-remaining 只读核对尚未轮到的计划锚点，用 --refresh-checkpoint 把原清单与最新核实的检查点输出到新文件（不可重定向至输入文件），或用 --locate-prepared 冷查已准备或已挂接未派发的绑定；--start-arguments 输出同一绑定的首启 argv 和工作目录供人工复查，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。
-command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON；--match-plan 初次组批只从固定子合同精确匹配唯一目标标准，不可与 --item 混用。
+command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON；--match-plan 初次组批只从固定子合同精确匹配唯一目标标准，不可与 --item 混用。--handoff 可直接输出原工作区实时核验的交接文件，不再需要中间清单。
 command_task_goal_progress.go: 复用续跑预览输出逐项进度，显示当前阻塞原因和基于现有记录的人工复查入口，未读取的后续任务明确标注；保留既有 JSON 字段语义。
 command_task_next_preview.go: 从显式工作区、状态目录及给定清单预览下一项；可传入上次输出接续检查，不执行或宣称目标完成。
 command_task_context_test.go: 验证 task context 的 NDJSON 输出、交接摘要与未找到的退出码。

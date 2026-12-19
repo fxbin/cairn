@@ -1,5 +1,5 @@
 // [INPUT]: 操作者通过参数明确列出的有限个原任务、准备修订、精确工作流和定义修订。
-// [OUTPUT]: 整批只读预检的逐项请求上限，或同进程顺序首启的有界回执。
+// [OUTPUT]: 整批只读预检的逐项请求上限或全部受阻槽位，亦可输出同进程顺序首启的有界回执。
 // [POS]: 不读取任务文件夹，不长期排队、补跑、接管、安装或自动启动。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -130,19 +130,35 @@ func (entry hostSuperviseEntry) matches(view app.TaskView, scope app.TaskScope) 
 		b.DefinitionRevision == entry.DefinitionRevision && b.ConfigFingerprint == scope.Config.Fingerprint()
 }
 
-// reportHostSupervisorPreflight 仅读取任务锚点与既有准入；整批通过后再报告逐项请求上限。
+// reportHostSupervisorPreflight 只读核对固定清单，集中指出受阻项；整批通过才报告上限。
 func (command Command) reportHostSupervisorPreflight(ctx context.Context, label string, scope app.TaskScope, entries []hostSuperviseEntry) int {
 	budgets := make([]uint64, len(entries))
+	blocked := 0
 	for i, entry := range entries {
 		budget, err := command.Service.PreviewManualHostPreparedTask(ctx, scope, app.RuntimeHostSupervisedAnchor(entry))
 		if ctx.Err() != nil {
 			return ExitCancelled
 		}
 		if err != nil {
-			fmt.Fprintf(command.Stderr, "%s: slot %d task %s failed preflight; check prepared binding, unused workflow and local provider admission; no task started\n", label, i+1, entry.Task)
-			return ExitDenied
+			blocked++
+			hint := "check the prepared binding, unused workflow and local provider admission"
+			if errors.Is(err, app.ErrTaskConflict) {
+				hint = "compare the task revision and workflow binding with the original records"
+			} else if errors.Is(err, app.ErrConfigDrift) {
+				hint = "compare the current configuration with the frozen binding"
+			}
+			if _, writeErr := fmt.Fprintf(command.Stderr, "%s: slot %d task %s failed preflight: %s; inspect with cairn task get %s using the same --workspace, --state-dir and config\n", label, i+1, entry.Task, hint, entry.Task); writeErr != nil {
+				return ExitFailed
+			}
+			continue
 		}
 		budgets[i] = budget
+	}
+	if blocked > 0 {
+		if _, err := fmt.Fprintf(command.Stderr, "Preflight blocked: %d of %d slots; no host or task started.\n", blocked, len(entries)); err != nil {
+			return ExitFailed
+		}
+		return ExitDenied
 	}
 	for i, entry := range entries {
 		if _, err := fmt.Fprintf(command.Stdout, "slot %d: task %s workflow %s request limit %d\n", i+1, entry.Task, entry.Workflow, budgets[i]); err != nil {

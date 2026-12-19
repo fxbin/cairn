@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工作区、App 实例、审批提交状态和控制回调。
- * [OUTPUT]: 区分当前与上次读取的定义目录、运行历史和显式控制。创建与编辑从对话入口确认。
+ * [OUTPUT]: 区分加载、读取失败与空目录；定义可手动重读，运行历史标注来源。创建与编辑从对话入口确认。
  * [POS]: studio/frontend/src/workbench 工作流导航页视图，不越权绕过对话审查与后端执行边界。
  *
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -120,7 +120,12 @@ export default function WorkflowsView({
 }: WorkflowsViewProps) {
   const portalMode = typeof onConverseCreate === "function";
 
-  const [items, setItems] = useState<WorkflowDefinitionItem[]>([]);
+  const [catalog, setCatalog] = useState<
+    | { status: "loading" }
+    | { status: "error"; message: string }
+    | { status: "ready"; items: WorkflowDefinitionItem[] }
+  >({ status: "loading" });
+  const items = catalog.status === "ready" ? catalog.items : [];
   const [selectedId, setSelectedId] = useState<string>("");
   const [detailTab, setDetailTab] = useState<"definition" | "history">("definition");
   const [busy, setBusy] = useState(false);
@@ -133,12 +138,13 @@ export default function WorkflowsView({
 
   useEffect(() => {
     let active = true;
+    setCatalog({ status: "loading" });
     void desktop
       .listWorkflows(workspace)
       .then((data) => {
         if (!active) return;
         const normalized = data.map((w) => ({ ...w, steps: w.steps ?? [] }));
-        setItems(normalized);
+        setCatalog({ status: "ready", items: normalized });
         setSelectedId((prev) => {
           if (focusedWorkflowId && normalized.some((w) => w.id === focusedWorkflowId)) {
             return focusedWorkflowId;
@@ -150,12 +156,15 @@ export default function WorkflowsView({
         });
       })
       .catch((e) => {
-        if (active) notify(e instanceof Error ? e.message : String(e));
+        if (!active) return;
+        const message = e instanceof Error ? e.message : String(e);
+        setCatalog({ status: "error", message });
+        if (!portalMode) notify(message);
       });
     return () => {
       active = false;
     };
-  }, [workspace, revision, focusedWorkflowId, notify]);
+  }, [workspace, revision, focusedWorkflowId, notify, portalMode]);
 
   const resolvedExecutions = useMemo(() => {
     const byWorkflow = new Map<string, ResolvedWorkflowExecution[]>();
@@ -248,7 +257,16 @@ export default function WorkflowsView({
           </section>
         )}
 
-        {items.length === 0 ? (taskInstances.length > 0 ? null : (
+        {catalog.status === "loading" ? (
+          <p role="status">正在读取工作流定义…</p>
+        ) : catalog.status === "error" ? (
+          <div className="wb-wf-history-empty">
+            <p role="alert">工作流定义读取失败，无法确认目录内容。{catalog.message}</p>
+            <button type="button" className="wb-ghost" onClick={() => setRevision((v) => v + 1)}>
+              重新读取定义
+            </button>
+          </div>
+        ) : items.length === 0 ? (taskInstances.length > 0 ? null : (
           <div className="wb-wf-empty-stage">
             <div className="wb-wf-how-strip" aria-label="对话工作流三步法">
               <span>1. 对话说明目标或贴入现有脚本</span>
