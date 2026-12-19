@@ -20,12 +20,16 @@ func (command Command) runtimeHostCommand(ctx context.Context, args []string) in
 		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run %s [--config <path>]\n", runtimeHostRunUsage)
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--config <path>] [--timeout <duration>]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--json]")
-		fmt.Fprintln(command.Stdout, "       cairn runtime-host service stop <host-id> --workspace <path> --state-dir <path>")
+		fmt.Fprintln(command.Stdout, "       cairn runtime-host service stop <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>]")
+		fmt.Fprintf(command.Stdout, "       cairn runtime-host recovery status %s [--json]\n", runtimeHostRecoveryStatusUsage)
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]")
 		return ExitOK
 	}
 	if len(args) != 0 && args[0] == "service" {
 		return command.runtimeHostService(ctx, args[1:])
+	}
+	if len(args) != 0 && args[0] == "recovery" {
+		return command.runtimeHostRecovery(ctx, args[1:])
 	}
 	if len(args) != 0 && args[0] == "attend" {
 		return command.runtimeHostAttend(ctx, args[1:])

@@ -1,0 +1,214 @@
+/* Task Center 局部样式，复用宣纸暖石／玄武岩双色 Token。 */
+.wb-task-workbench .wb-task-filters button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 7px;
+  background: var(--wb-paper);
+  color: var(--wb-ink);
+}
+
+.wb-task-workbench .wb-task-filters button[aria-pressed="true"],
+.wb-task-workbench .wb-wf-dir-item.is-selected {
+  background: var(--wb-moss-soft);
+  color: var(--wb-moss);
+  border-color: var(--wb-moss-line);
+}
+
+.wb-task-workbench .wb-task-filters button:hover {
+  border-color: var(--wb-moss);
+}
+
+.wb-task-workbench .wb-task-filters button:focus-visible,
+.wb-task-workbench .wb-wf-dir-item:focus-visible,
+.wb-task-disclosure summary:focus-visible {
+  outline: 2px solid var(--wb-moss);
+  outline-offset: 2px;
+}
+
+.wb-task-workbench .wb-task-refresh {
+  margin-inline-start: auto;
+}
+
+.wb-task-workbench .wb-wf-directory-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--wb-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-task-workbench .wb-wf-dir-item {
+  overflow-wrap: anywhere;
+  min-height: 48px;
+}
+
+.wb-task-workbench .wb-wf-dir-item.is-selected {
+  box-shadow: inset 2px 0 0 var(--wb-moss);
+}
+
+.wb-task-directory-status {
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+
+.wb-task-directory-status.is-attention {
+  color: var(--wb-amber);
+}
+
+.wb-task-detail {
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wb-task-detail-heading {
+  justify-content: space-between;
+}
+
+.wb-task-detail-heading h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.wb-task-overview {
+  padding: 16px;
+  border: 1px solid var(--wb-line-strong);
+  border-radius: 12px;
+  background: var(--wb-paper);
+  color: var(--wb-ink);
+}
+
+.wb-task-overview-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wb-task-overview-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--wb-title);
+}
+
+.wb-task-step-count {
+  font-size: 12px;
+  color: var(--wb-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-task-step-count strong {
+  font-size: 16px;
+  color: var(--wb-moss);
+}
+
+.wb-task-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.wb-task-step {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+
+.wb-task-step strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-ink);
+}
+
+.wb-task-step-line {
+  width: 100%;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--wb-line-strong);
+}
+
+.wb-task-step[data-state="succeeded"] .wb-task-step-line {
+  background: var(--wb-moss);
+}
+
+.wb-task-step:is([data-state="running"], [data-state="uncertain"]) .wb-task-step-line {
+  background: var(--wb-amber);
+}
+
+.wb-task-step[data-state="failed"] .wb-task-step-line {
+  background: var(--wb-danger);
+}
+
+.wb-task-next {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: var(--wb-elev);
+  font-size: 13px;
+}
+
+.wb-task-next[data-tone="attention"] {
+  border-color: var(--wb-amber-line);
+  background: var(--wb-amber-soft);
+}
+
+.wb-task-next[data-tone="success"] {
+  border-color: var(--wb-moss-line);
+  background: var(--wb-moss-soft);
+}
+
+.wb-task-next > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-task-dot {
+  flex: 0 0 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--wb-muted);
+}
+
+.wb-task-next[data-tone="attention"] .wb-task-dot {
+  background: var(--wb-amber);
+}
+
+.wb-task-next[data-tone="success"] .wb-task-dot {
+  background: var(--wb-moss);
+}
+
+.wb-task-next p {
+  margin: 4px 0 0 14px;
+  line-height: 1.6;
+  color: var(--wb-ink);
+}
+
+.wb-task-next p span {
+  display: inline-block;
+  margin-inline-end: 8px;
+  font-weight: 600;
+}
+
+.wb-task-disclosure {
+  padding: 9px 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  color: var(--wb-ink);
+}
+
+.wb-task-disclosure summary {
+  cursor: pointer;
+  padding-block: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}

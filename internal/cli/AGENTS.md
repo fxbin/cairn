@@ -10,6 +10,7 @@ command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；单条私有停止请求由原进程消费，不是存活、接任或重跑依据。
 command_runtime_host_supervise.go: 单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
 command_runtime_host_service_status.go: 冷读精确宿主控制回执，不加载配置或推断进程活性。
+command_runtime_host_recovery_status.go: 显式冷读原命令恢复证据，不输出证据正文、不新增权限。
 command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
 
 AGENTS.md: 模块职责地图与成员入口。
@@ -35,8 +36,9 @@ command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选�
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
-目标下一项复核可显式读取前驱记忆，摘要可选作为既有准备路径的附加护栏；关闭时不读取记忆。 摘要重核后可显式读取精确匹配标准的复验清单。
-command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准，或用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
+目标下一项复核可显式读取前驱记忆，摘要可选作为既有准备路径的附加护栏；关闭时不读取记忆。 摘要重核后可显式读取精确匹配标准的复验清单。 可显式核对指定标准的差异并限制展示范围。
+command_task_goal_fanout.go: 本地多路目标入口只核验明确列出的配置与已准备交接，不执行 Worker 或取得其他权限。
+command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准、--check-remaining 只读核对尚未轮到的计划锚点，或用 --locate-prepared 冷查已准备或已挂接未派发的首启参数，不执行。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，不能混用 --item。
 command_task_goal_sequence_build.go: 根据指定任务/定义修订生成清单 JSON。

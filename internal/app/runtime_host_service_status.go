@@ -36,6 +36,7 @@ type RuntimeHostServiceStatus struct {
 	StopRequestRecorded bool                     `json:"stop_request_recorded"`
 	CloseRecorded       bool                     `json:"close_recorded"`
 	ScopeRecorded       bool                     `json:"scope_recorded"`
+	SlotStopSupported   bool                     `json:"slot_stop_supported"`
 	SupervisorExitCode  *int                     `json:"supervisor_exit_code,omitempty"`
 	Slots               []RuntimeHostServiceSlot `json:"slots,omitempty"`
 }
@@ -129,6 +130,10 @@ func readHostServiceStatus(root *os.Root, id string) (RuntimeHostServiceStatus, 
 		return RuntimeHostServiceStatus{}, errors.New("invalid supervisor scope shape")
 	}
 	view.ScopeRecorded = true
+	view.SlotStopSupported, err = ReadRuntimeHostMarker(root, RuntimeHostSlotStopMarker)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
 	afterStop := false
 	successful := 0
 	seenTask := make(map[TaskID]bool, len(anchors))

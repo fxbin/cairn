@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照与经摘要重核的复验清单、标准覆盖或绑定位置。
+// [OUTPUT]: 可重定向的交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、标准覆盖、绑定位置或后续计划锚点观察。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -19,33 +19,35 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	const scopeFlags = " --workspace <path> --state-dir <path>"
 	export := subcommand == "export-goal-handoff"
 	review := subcommand == "review-goal-next"
-	signature := "<handoff.json> [--locate-prepared | --progress | --criteria]" + scopeFlags
+	signature := "<handoff.json> [--locate-prepared | --progress | --criteria | --check-remaining]" + scopeFlags
 	positions := 1
 	if export {
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
 		positions = 2
 	} else if review {
-		signature = "<handoff.json> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>]" + scopeFlags
+		signature = "<handoff.json> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>]" + scopeFlags
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
-	var locatePrepared, progress, criteria, evaluateMemory, showGuidance bool
-	var memoryReview string
+	var locatePrepared, progress, criteria, checkRemaining, evaluateMemory, showGuidance bool
+	var memoryReview, memoryCriterion string
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
 	} else if review {
 		flags.BoolVar(&evaluateMemory, "evaluate-predecessor-memory", false, "compare current local evidence from the last accepted item against this plan, read-only")
 		flags.StringVar(&memoryReview, "expect-memory-review", "", "recheck the exact previous memory review digest")
 		flags.BoolVar(&showGuidance, "show-memory-guidance", false, "show exact matched historical criterion and check IDs after revalidating --expect-memory-review")
+		flags.StringVar(&memoryCriterion, "memory-criterion", "", "inspect why a specific next-plan criterion matches or differs, and limit any shown guidance to that criterion")
 	} else {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
 		flags.BoolVar(&criteria, "criteria", false, "show coverage for every goal criterion, including criteria missing from this handoff")
+		flags.BoolVar(&checkRemaining, "check-remaining", false, "show current progress and check only the later frozen plan anchors; never authorize or start them")
 		flags.BoolVar(&progress, "progress", false, "show the verified per-task progress and the first blocker from this handoff")
 	}
 	if !flags.parse(arguments, positions) {
 		return ExitUsage
 	}
-	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || (locatePrepared && (progress || criteria)) || (progress && criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") {
+	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || (locatePrepared && (progress || criteria)) || (progress && criteria) || (checkRemaining && (progress || locatePrepared || criteria)) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -81,7 +83,9 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	}
 	if review {
 		var result app.GoalNextAdmission
-		if showGuidance {
+		if memoryCriterion != "" {
+			result, err = command.Service.ReviewGoalNextMemoryCriterion(ctx, scope, raw, memoryReview, memoryCriterion, showGuidance)
+		} else if showGuidance {
 			result, err = command.Service.ReadGoalNextMemoryGuidance(ctx, scope, raw, memoryReview)
 		} else if evaluateMemory {
 			result, err = command.Service.ReviewGoalNextAdmissionWithMemory(ctx, scope, raw, memoryReview)
@@ -108,6 +112,12 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 				fmt.Fprintf(command.Stdout, "记忆审阅摘要：%s；到期：%s。仅供参考，未发送给模型。\n", evaluation.Digest, evaluation.ExpiresAt)
 			}
 		}
+		if selected := result.MemoryCriterion; selected != nil {
+			fmt.Fprintf(command.Stdout, "所选标准 %q：%s\n", selected.CriterionID, selected.Status)
+			if len(selected.Differences) != 0 {
+				fmt.Fprintf(command.Stdout, "差异：%q\n", selected.Differences)
+			}
+		}
 		if len(result.MemoryGuidance) != 0 {
 			fmt.Fprintln(command.Stdout, "下一项复验清单（须在新任务重新执行，不沿用历史通过结果）：")
 			for _, item := range result.MemoryGuidance {
@@ -115,6 +125,25 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			}
 		}
 		fmt.Fprintln(command.Stdout, "这只是当前运行条件的核对；没有准备、启动或批准任务。")
+		return ExitOK
+	}
+	if checkRemaining {
+		result, err := command.Service.CheckGoalHandoffRemaining(ctx, scope, raw)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, result)
+		}
+		command.renderGoalProgress(label, result.Progress, false)
+		fmt.Fprintln(command.Stdout, "Later plan checks (read-only; a match is not admission):")
+		if len(result.Remaining) == 0 {
+			fmt.Fprintln(command.Stdout, "  No later plans.")
+		}
+		for _, item := range result.Remaining {
+			fmt.Fprintf(command.Stdout, "  %d. %s (goal criterion: %s): %s\n", item.Position, item.TaskID, item.CriterionID, item.Observation)
+		}
 		return ExitOK
 	}
 	if progress {
