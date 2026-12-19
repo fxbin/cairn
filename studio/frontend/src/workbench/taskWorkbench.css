@@ -212,3 +212,53 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+/* 保留 details/summary 的浏览器语义；动画只解释展开这一动作。 */
+.wb-task-disclosure > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+}
+
+.wb-task-disclosure > summary::marker {
+  content: "";
+}
+
+.wb-task-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wb-task-disclosure > summary::before {
+  content: "";
+  flex: 0 0 6px;
+  block-size: 6px;
+  box-sizing: border-box;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  color: var(--wb-muted);
+  transform: rotate(-45deg);
+}
+
+.wb-task-disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.wb-task-disclosure-body {
+  padding-block-start: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wb-task-disclosure > summary::before {
+    transition: transform 140ms ease-out;
+  }
+
+  .wb-task-disclosure[open] > .wb-task-disclosure-body {
+    animation: wb-task-disclosure-reveal 160ms ease-out both;
+  }
+
+  @keyframes wb-task-disclosure-reveal {
+    from { opacity: 0.84; transform: translateY(-2px); }
+    to { opacity: 1; transform: none; }
+  }
+}
