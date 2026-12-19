@@ -66,7 +66,7 @@ latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与�
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。
-memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；不创建或续期。
+memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准复核摘要后可显示一项历史参考，不创建或续期。
 memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。
 memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
 memory_consolidate.go: MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
@@ -166,7 +166,7 @@ task_goal_fanout.go: 在不同已准备目标工作区依原锁与本机准入�
 task_goal_prepare.go: 冷定位复用目标首启核验并返回原准备修订，区分待挂接和原清单已挂接但未首派发；显式准备在工作区锁内重验下一项，只读定位不派发。
 task_goal_complete.go: 持锁核对固定清单、前缀与当前项，复用单任务工作流验收，不启动下一项。
 task_goal_memory_review.go: 显式比较同一目标已验收前驱的本地有效记忆和下一份冻结合同；可按摘要重核并作为准备护栏，不注入模型。 摘要重核后可显式读取精确匹配标准的复验清单。 可显式核对指定标准的差异并限制展示范围。
-task_goal_handoff.go: 从交接文件重核并投影视图，可从同次扫描取得首个可审项的只读准入；打包有界清单和本次重验进度，不移交授权。
+task_goal_handoff.go: 从交接文件重核并投影视图，可从同次扫描取得首个可审项的只读准入；打包有界清单和本次重验进度，或按原清单刷新检查点的已验收前缀下限，不移交授权。
 task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排未启动后缀；原交接待首派发时拒绝换单；仅显式续批可在整批验收后为同一目标未覆盖的标准追加待审计划；可从显式固定版本的子任务合同精确匹配，拒绝歧义或重复映射，不改状态。
 task_goal_remaining.go: 复用交接的当前进度，按需逐项核验有界后续计划的冻结锚点；不改首项、验收前缀或运行准入。
 task_goal_criteria.go: 从清单或交接复用顺序扫描，可同时读取逐项进度、阻塞与逐标准覆盖，不宣称目标已获验收。
@@ -190,7 +190,7 @@ workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发
 workflow_builder_agent_draft.go: 命名准入模型仅生成适合受限 Agent 的候选，不执行、不发送上下文。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 冻结草案与独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。 显式本地并发使用独立确认摘要，不连接 Provider。
-workflow_builder_data_receipt.go: 可选本地冷读回执，仅含实际节点状态与结果摘要，始终不存正文或表示批准。
+workflow_builder_data_receipt.go: 串行或显式有界并行的可选本地冷读回执，只记录已确认计划摘要、实际节点状态与结果摘要，始终不存正文或表示批准。
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。

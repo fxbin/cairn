@@ -11,10 +11,12 @@ import (
 
 func (command Command) memory(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
+		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, review-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
 		return ExitUsage
 	}
 	switch arguments[0] {
+	case "review-task":
+		return command.memoryReviewTask(ctx, arguments[1:])
 	case "capture-task":
 		return command.memoryCaptureTask(ctx, arguments[1:])
 	case "capture":
@@ -38,7 +40,7 @@ func (command Command) memory(ctx context.Context, arguments []string) int {
 	case "telemetry":
 		return command.memoryTelemetry(ctx, arguments[1:])
 	default:
-		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
+		fmt.Fprintln(command.Stderr, "memory requires capture, capture-task, review-task, recall, explain, inspect, revoke, consolidate, reject, candidate, promotion, or telemetry")
 		return ExitUsage
 	}
 }

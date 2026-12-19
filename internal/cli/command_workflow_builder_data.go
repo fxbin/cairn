@@ -1,6 +1,6 @@
 // [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
 // [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行但不通过人工门。
-// [POS]: 可显式保存工作区内的最小回执，不接工具、模型或周期。
+// [POS]: 串行及有界并行均仅在明确要求时保存工作区内的最小回执，不接工具、模型或周期。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -43,7 +43,7 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 		}
 	})
 	if options.Revision == 0 || options.DraftDigest == "" || (run && expected == "") ||
-		(parallel && (*limit < 1 || *limit > app.BuilderDataParallelLimit || record)) {
+		(parallel && (*limit < 1 || *limit > app.BuilderDataParallelLimit)) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -60,7 +60,9 @@ func (command Command) workflowBuilderData(ctx context.Context, action string, a
 	}
 	if run {
 		var view app.BuilderDataExecution
-		if parallel {
+		if parallel && record {
+			view, err = command.Service.RecordBuilderDataWaves(ctx, app.WorkflowScope(scope), options, *limit, expected)
+		} else if parallel {
 			view, err = command.Service.ExecuteBuilderDataWaves(ctx, app.WorkflowScope(scope), options, *limit, expected)
 		} else if record {
 			view, err = command.Service.RecordBuilderDataExecution(ctx, app.WorkflowScope(scope), options, expected)

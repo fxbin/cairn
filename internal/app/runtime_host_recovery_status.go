@@ -32,9 +32,9 @@ type RuntimeHostRecoveryStatus struct {
 	ReconciledEventHash       string                 `json:"reconciled_event_hash,omitempty"`
 }
 
-// InspectRuntimeHostRecoveryStatus 冷读原命令；仅针对同一快照中仍待结算的原操作复用瞬时观测。
-func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string) (RuntimeHostRecoveryStatus, error) {
-	if workspace == "" || stateDir == "" || runID == "" || operationID == "" || startedHash == "" {
+// InspectRuntimeHostRecoveryStatus 冷读原命令；可显式按操作编号唯一定位原启动；仅针对同一快照中仍待结算的原操作复用瞬时观测。
+func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string, locateStart bool) (RuntimeHostRecoveryStatus, error) {
+	if workspace == "" || stateDir == "" || runID == "" || operationID == "" || (startedHash == "") != locateStart {
 		return RuntimeHostRecoveryStatus{}, ErrRuntimeRecoveryStart
 	}
 	_, workspaceHash, err := workspaceFor(workspace, config.Config{})
@@ -58,7 +58,7 @@ func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, wor
 		var readErr error
 		observed, readErr = snapshot.ObserveRecoveryFence(ctx, attempt)
 		if readErr == nil && observed.OriginalUnsettled {
-			anchor := ports.OperationStart{WorkspaceHash: workspaceHash, RunID: runID, OperationID: operationID, EventHash: startedHash}
+			anchor := ports.OperationStart{WorkspaceHash: workspaceHash, RunID: runID, OperationID: operationID, EventHash: observed.StartedEventHash}
 			originalLiveness = service.liveness.stateForProcess(stateDir, anchor, observed.OriginalProcessOwner)
 		}
 		return readErr
@@ -70,7 +70,7 @@ func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, wor
 		return RuntimeHostRecoveryStatus{}, err
 	}
 	return RuntimeHostRecoveryStatus{
-		RunID: runID, OperationID: operationID, StartedEventHash: startedHash, JournalHeadHash: observed.JournalHeadHash,
+		RunID: runID, OperationID: operationID, StartedEventHash: observed.StartedEventHash, JournalHeadHash: observed.JournalHeadHash,
 		RunPhase: observed.RunPhase, RunTerminal: observed.RunTerminal, OriginalUnsettled: observed.OriginalUnsettled,
 		OriginalOperationLiveness: originalLiveness,
 		FenceGeneration:           observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,

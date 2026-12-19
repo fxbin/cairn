@@ -1,5 +1,5 @@
 // [INPUT]: 显式任务、修订、标准与可选的精确捕获确认。
-// [OUTPUT]: 只读审阅、按任务查询候选，或既有本地候选的身份和状态。
+// [OUTPUT]: 只读审阅、按任务查询候选与复核一条历史标准，或显式捕获来源回执。
 // [POS]: 不保存标准正文；捕获不等于晋升或注入。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -77,6 +77,42 @@ func (command Command) taskMemoryStatus(ctx context.Context, scope app.TaskScope
 	}
 	if view.Status == app.TaskMemoryUncaptured {
 		fmt.Fprintf(command.Stdout, "可先预览：cairn memory capture-task %q --task-revision %d --criterion-id %q --workspace <目录> --state-dir <目录>。仅确认审阅摘要才写入。\n", view.TaskID, view.TaskRevision, view.PassedCriterionIDs[0])
+	}
+	if view.Status == "active" && len(view.PassedCriterionIDs) > 0 {
+		fmt.Fprintf(command.Stdout, "仅作历史参考：cairn memory review-task %q --task-revision %d --criterion-id %q --workspace <目录> --state-dir <目录>。\n", view.TaskID, view.TaskRevision, view.PassedCriterionIDs[0])
+	}
+	return ExitOK
+}
+
+// memoryReviewTask 显式选一项已验收的标准；两次冷读之间用摘要固定来源，不写入或发送内容。
+func (command Command) memoryReviewTask(ctx context.Context, args []string) int {
+	const label = "memory review-task"
+	flags := command.appFlags(label, "<task-id> --task-revision <n> --criterion-id <id> --workspace <path> --state-dir <path> [--show-digest <sha256:...>] [--json]")
+	rev := flags.Uint64("task-revision", 0, "exact accepted task revision")
+	criterion := flags.String("criterion-id", "", "exact passed criterion")
+	digest := flags.String("show-digest", "", "show this historical criterion only after rechecking the previous review digest")
+	if !flags.parse(args, 1) || *rev == 0 || *criterion == "" || flags.workspace == "" || flags.stateDir == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "configuration error:", err)
+		return ExitUsage
+	}
+	view, err := command.Service.ReviewTaskMemoryReference(ctx, scope, app.TaskID(flags.Arg(0)), *rev, *criterion, *digest)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+" failed:", err)
+		return exitFor(err)
+	}
+	if flags.jsonOutput {
+		return command.writeJSONOutput(label, view)
+	}
+	fmt.Fprintf(command.Stdout, "历史参考（不用于当前验收，不发送给模型）：任务 %s r%d，标准 %q；来源 Run %s，候选 %s，到期 %s。\n", view.Source.TaskID, view.Source.TaskRevision, view.Source.CriterionID, view.Source.ReviewRunID, view.CandidateID, view.ExpiresAt.Format(time.RFC3339Nano))
+	if view.Guidance == nil {
+		fmt.Fprintf(command.Stdout, "查看单条历史标准：在相同命令后加 --show-digest %s。\n", view.Digest)
+	} else {
+		fmt.Fprintf(command.Stdout, "原标准：%q；原检查：%q；原任务中必需：%t。\n", view.Guidance.Statement, view.Guidance.CheckIDs, view.Guidance.Required)
 	}
 	return ExitOK
 }

@@ -1,5 +1,5 @@
 // [INPUT]: 操作者明确选择的同一工作区任务。
-// [OUTPUT]: 当前可捕获标准、审查 Run 出处以及已有候选的有效状态。
+// [OUTPUT]: 当前可捕获标准、审查 Run 出处、已有候选的有效状态及显式复核的一条历史参考。
 // [POS]: 独立只读入口，不创建数据库、不续期、不注入、不改任务验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/memory"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/contract"
@@ -49,6 +50,11 @@ func (service Service) ReadTaskMemoryStatus(ctx context.Context, input TaskScope
 	if err != nil {
 		return TaskMemoryStatusView{}, err
 	}
+	return projectTaskMemoryStatus(ctx, scope, hash, current)
+}
+
+// projectTaskMemoryStatus 按给定已核验快照冷读候选，避免人工复用时混合不同任务修订。
+func projectTaskMemoryStatus(ctx context.Context, scope TaskScope, hash string, current TaskView) (TaskMemoryStatusView, error) {
 	view := TaskMemoryStatusView{TaskID: current.ID, TaskRevision: current.Revision, Status: TaskMemoryNotEligible}
 	if current.State != task.Completed || current.Workflow == nil || current.Workflow.Verification == nil || current.Completion == nil || current.Completion.EvidenceRef == nil {
 		return view, nil
@@ -101,4 +107,62 @@ func readVerifiedRunMemoryCandidate(ctx context.Context, scope TaskScope, hash, 
 	}
 	inspected, err := store.Inspect(ctx, id)
 	return inspected.Candidate, err
+}
+
+// TaskMemoryReference 只描述一项已验收任务的历史标准，不代表适用于新任务或取得执行权限。
+type TaskMemoryReference struct {
+	Source      AcceptedTaskCriterion `json:"source"`
+	CandidateID string                `json:"candidate_id"`
+	ExpiresAt   time.Time             `json:"expires_at"`
+	Digest      string                `json:"digest"`
+	Guidance    *GoalMemoryGuidance   `json:"guidance,omitempty"`
+}
+
+// ReviewTaskMemoryReference 冷读所选历史标准；仅在重新提供匹配摘要时显示正文，不产生模型输入。
+func (service Service) ReviewTaskMemoryReference(ctx context.Context, input TaskScope, id TaskID, revision uint64, criterion, expected string) (TaskMemoryReference, error) {
+	if revision == 0 || !contract.ValidAcceptanceIdentifier(criterion) || (expected != "" && !validIssueDigest(expected)) {
+		return TaskMemoryReference{}, fmt.Errorf("%w: select an exact task revision, criterion and valid review digest", ErrTaskConflict)
+	}
+	scope, hash, err := taskMemoryScope(input)
+	if err != nil {
+		return TaskMemoryReference{}, err
+	}
+	current, err := service.GetTask(ctx, scope, id)
+	if err != nil {
+		return TaskMemoryReference{}, err
+	}
+	source, ok := projectAcceptedTaskCriterion(current, criterion)
+	if !ok || current.Revision != revision {
+		return TaskMemoryReference{}, fmt.Errorf("%w: selected criterion has not passed this exact task revision", ErrTaskConflict)
+	}
+	status, err := projectTaskMemoryStatus(ctx, scope, hash, current)
+	if err != nil {
+		return TaskMemoryReference{}, err
+	}
+	if status.Status != memory.StatusActive || status.ExpiresAt == nil {
+		return TaskMemoryReference{}, fmt.Errorf("%w: no active memory for the accepted task", ErrTaskConflict)
+	}
+	view := TaskMemoryReference{Source: source, CandidateID: status.CandidateID, ExpiresAt: *status.ExpiresAt}
+	digest, err := canonicaljson.Fingerprint("cairn.memory.task-reference.v1", struct {
+		StateDir  string              `json:"state_dir"`
+		Reference TaskMemoryReference `json:"reference"`
+	}{scope.StateDir, view})
+	if err != nil {
+		return TaskMemoryReference{}, err
+	}
+	view.Digest = digest
+	if expected != "" {
+		if digest != expected {
+			return TaskMemoryReference{}, fmt.Errorf("%w: historical reference no longer matches its reviewed digest", ErrTaskConflict)
+		}
+		guidance, err := projectGoalMemoryGuidance(&current, []AcceptedTaskCriterion{source})
+		if err != nil {
+			return TaskMemoryReference{}, err
+		}
+		view.Guidance = &guidance[0]
+	}
+	if !view.ExpiresAt.After(time.Now().UTC()) {
+		return TaskMemoryReference{}, fmt.Errorf("%w: historical reference expired", ErrTaskConflict)
+	}
+	return view, nil
 }
