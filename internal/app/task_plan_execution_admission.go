@@ -16,6 +16,9 @@ import (
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
+// errTaskBudgetAsyncDelegation 只标识已核验限额与本次异步委派配置冲突。
+var errTaskBudgetAsyncDelegation = fmt.Errorf("%w: task model request limit does not support asynchronous delegation", ErrTaskTransition)
+
 // validateReviewedTaskExecutionDefinition 拒绝缺少结构化验收、人工终审或包含隐式重试的模板。
 // 不接受通用定义或其它任务的快照；调用者还须核对明确审阅锚点。
 func validateReviewedTaskExecutionDefinition(current task.Task, definition WorkflowDefinition) error {
@@ -91,7 +94,7 @@ func (service Service) CheckSingleTaskPlanAdmission(ctx context.Context, scope T
 		return ReviewedTaskExecutionAdmission{}, err
 	}
 	if exact.MaxModelRequests != 0 && scope.Config.Tools.DelegateAsync {
-		return ReviewedTaskExecutionAdmission{}, fmt.Errorf("%w: task model request limit does not support asynchronous delegation", ErrTaskTransition)
+		return ReviewedTaskExecutionAdmission{}, errTaskBudgetAsyncDelegation
 	}
 	if err := validateHookConfiguration(scope.Config); err != nil {
 		return ReviewedTaskExecutionAdmission{}, err
