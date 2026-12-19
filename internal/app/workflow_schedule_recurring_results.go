@@ -37,6 +37,11 @@ type RecurringSlotResult struct {
 
 // ReadRecurringScheduleResults 冷读全部固定时隙；未知系列或破损回执不解释成未领取。
 func (service Service) ReadRecurringScheduleResults(ctx context.Context, scope TaskScope, id string) (RecurringScheduleResults, error) {
+	return service.readRecurringScheduleResults(ctx, scope, id, nil)
+}
+
+// readRecurringScheduleResults 可选返回已经核验的验收锚点，不另开一轮猜测前序结果。
+func (service Service) readRecurringScheduleResults(ctx context.Context, scope TaskScope, id string, observeAccepted func(int, TaskView)) (RecurringScheduleResults, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return RecurringScheduleResults{}, err
@@ -67,6 +72,9 @@ func (service Service) ReadRecurringScheduleResults(ctx context.Context, scope T
 				view.State, view.TaskID = outcome.State, outcome.Claim.TaskID
 				view.WorkflowID, view.WorkflowPhase = outcome.WorkflowID, outcome.WorkflowPhase
 				view.AcceptedPredecessorEvidence = recurringSlotAccepted(outcome, owner)
+				if view.AcceptedPredecessorEvidence && observeAccepted != nil {
+					observeAccepted(slot.Index, owner)
+				}
 			}
 		}
 		result.Slots = append(result.Slots, view)
