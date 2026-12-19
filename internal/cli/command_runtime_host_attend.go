@@ -54,8 +54,14 @@ func (command Command) runtimeHostAttend(ctx context.Context, args []string) int
 		fmt.Fprintln(command.Stderr, label+" configuration error:", err)
 		return ExitUsage
 	}
+	plainOut := &outputTracker{writer: hostAttendPlainWriter{output: command.Stdout}}
+	plainErr := &outputTracker{writer: hostAttendPlainWriter{output: command.Stderr}}
+	command.Stdout, command.Stderr = plainOut, plainErr
 	reader := bufio.NewReaderSize(os.Stdin, hostAttendLineMax)
 	for ctx.Err() == nil {
+		if plainOut.err != nil || plainErr.err != nil {
+			return ExitFailed
+		}
 		var nonce [hostAttendTicketBytes]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return ExitFailed
@@ -233,4 +239,27 @@ func pinRuntimeHostAttendScope(flags *appCommandFlags) (func() (app.TaskScope, e
 		}
 		return initial, nil
 	}, nil
+}
+
+// hostAttendPlainWriter 让任务和模型文字只能作为终端文本展示，保留正常换行与制表。
+type hostAttendPlainWriter struct {
+	output io.Writer
+}
+
+// Write 仅在交互宿主移除终端控制字符，保留底层错误从而不在输出失败后继续发票。
+func (w hostAttendPlainWriter) Write(p []byte) (int, error) {
+	clean := strings.Map(func(r rune) rune {
+		if (r < 0x20 && r != '\n' && r != '\t') || (r >= 0x7f && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, string(p))
+	n, err := io.WriteString(w.output, clean)
+	if err != nil {
+		return 0, err
+	}
+	if n != len(clean) {
+		return 0, io.ErrShortWrite
+	}
+	return len(p), nil
 }
