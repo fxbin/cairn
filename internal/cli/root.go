@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收、下一项任务预览、准入及准备、投影状态与周期独立限额）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -204,6 +204,9 @@ func (command Command) inspect(ctx context.Context, arguments []string) int {
 	stateDir := flags.String("state-dir", "", "state directory")
 	configPath := flags.String("config", "", "configuration path")
 	trialActivation := flags.Bool("trial-activation", false, "resolve the sandbox-activated compaction variant before inspection")
+	hostObservation := flags.Bool("host-observation", false, "show only local runtime observation; never start a host")
+	operationID := flags.String("operation-id", "", "pin pending operation ID with --started-event-hash (host observation only)")
+	startHash := flags.String("started-event-hash", "", "pin pending start event hash with --operation-id (host observation only)")
 	includeEvents := flags.Bool("events", false, "include full event history")
 	jsonOutput := flags.Bool("json", false, "write JSON to stdout")
 	if err := flags.Parse(arguments); err != nil {
@@ -213,10 +216,19 @@ func (command Command) inspect(ctx context.Context, arguments []string) int {
 		fmt.Fprintln(command.Stderr, "inspect requires a run ID")
 		return ExitUsage
 	}
+	if (!*hostObservation && (*operationID != "" || *startHash != "")) ||
+		(*hostObservation && (*includeEvents || *trialActivation || (*operationID == "") != (*startHash == ""))) {
+		fmt.Fprintln(command.Stderr, "host observation excludes --events and --trial-activation; use --operation-id and --started-event-hash together")
+		return ExitUsage
+	}
 	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
+	}
+	if *hostObservation {
+		return command.inspectRuntimeHost(ctx, app.WorkflowScope{Workspace: *workspace, StateDir: *stateDir, Config: configuration},
+			flags.Arg(0), *operationID, *startHash, *jsonOutput)
 	}
 	configuration, err = command.resolveTrialActivation(ctx, *trialActivation, *workspace, *stateDir, configuration)
 	if err != nil {
@@ -498,6 +510,7 @@ Usage:
   cairn run <task> [--workspace <path>] [--state-dir <path>] [--config <path>] [--base-url <url>] [--model <name>] [--api-key-env <name>] [--max-turns <n>] [--max-tool-calls <n>] [--max-input-tokens <n>] [--max-output-tokens <n>] [--max-wall-time <duration>] [--max-cost-usd <n>] [--trial-activation] [--new-session] [--json]
   cairn resume <run-id> [--approve <fingerprint> | --deny <fingerprint> | --resolve <op-id>=<verdict> --note <text> --evidence <ref> | --abort-run --reason <text>] [--trial-activation] [--json]
   cairn inspect [--workspace <path>] [--state-dir <path>] [--config <path>] [--trial-activation] [--events] [--json] <run-id>
+  cairn inspect --host-observation [--operation-id <id> --started-event-hash <hash>] [scope flags] [--json] <run-id>
   cairn evidence [--workspace <path>] [--state-dir <path>] [--config <path>] [--json] <run-id>
   cairn doctor [--workspace <path>] [--state-dir <path>] [--trial-activation]
   cairn memory capture --run <run-id> [--ttl <duration>] [--supersedes <candidate-id>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
@@ -510,6 +523,7 @@ Usage:
   cairn memory candidate create --source-derived <id> --source-consolidation <id> --baseline-fingerprint <sha256> --max-prompt-tokens <n> --max-summary-bytes <n> --inventory-percent <n> --reserve-percent <n> [--eval-set-fingerprint <sha256>] [--ttl <duration>] [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
   cairn benchmark run --local-config <yaml> [--task <id> ...] [directory overrides] [--prepare-only] [--json]
   cairn benchmark experience-source <task-id> --criterion-id <id> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn benchmark recall-experience <query> --source <source.json> [--source <source2.json> ...] --workspace <path> --state-dir <path> [--config <path>] [--show-statement] [--json]
   cairn benchmark prepare-experience <task-id> --criterion-id <id> --task-revision <n> --cases <manifest.json> --evaluator <local-file> --advice <local-file> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn benchmark experience-review-sheet --plan <plan.json> --expect-plan-sha256 <sha256:...> [--arm baseline|variant] [--json]
   cairn benchmark prepare-experience-observations --plan <plan.json> --expect-plan-sha256 <sha256:...> (--review-sheet <filled.json> | --baseline <baseline.json> --variant <variant.json>) [--json]
@@ -591,7 +605,7 @@ Usage:
   cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
-  cairn task replan-goal-sequence <handoff.json> --item <criterion:task:task-revision:definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
+  cairn task replan-goal-sequence <handoff.json> [--extend-accepted] --item <criterion:task:task-revision:definition-revision> [--item ...] --workspace <path> --state-dir <path> [--config <path>]
   cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task goal-progress <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--resume-from <previous.json>] [--json]
   cairn task next-preview <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--resume-from <previous.json>] [--json]
@@ -676,7 +690,7 @@ Usage:
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json
   cairn workflow builder-agent-preview <draft-id> --revision <n> --preset <name> --launch-id <id> [scope flags] [--json]
-  cairn workflow builder-agent-status <launch-id> [--workspace <path>] [--state-dir <path>] [--json]
+  cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]

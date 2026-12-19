@@ -1,4 +1,4 @@
-// [INPUT]: 可重核的旧交接及明确给定的替换项、作用域和精确修订。
+// [INPUT]: 可重核的旧交接及明确给定的后缀项、替换或验收后追加模式、作用域和精确修订。
 // [OUTPUT]: stdout 单个新的交接文件，不在任何状态库登记。
 // [POS]: 只读 CLI，留存文件由操作者选择，不更新原交接。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,12 +13,13 @@ import (
 	"github.com/fxbin/cairn/internal/app"
 )
 
-// taskReplanGoalSequence 接收完整的新后缀，旧交接供应用层重验此前验收与固定位置。
+// taskReplanGoalSequence 默认替换未完成后缀；显式追加模式只用于全批验收后补充原目标缺项。
 func (command Command) taskReplanGoalSequence(ctx context.Context, arguments []string) int {
 	const label = "task replan-goal-sequence"
-	flags := command.appFlags(label, "<previous-handoff.json> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path>")
+	flags := command.appFlags(label, "<previous-handoff.json> [--extend-accepted] --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path>")
+	extend := flags.Bool("extend-accepted", false, "append plans for uncovered criteria only after every listed task has been accepted")
 	var items []app.GoalSequenceItem
-	flags.Func("item", "ordered replacement suffix (not the accepted prefix); repeat for all wanted rows", func(value string) error {
+	flags.Func("item", "ordered new suffix (not the accepted prefix); repeat for all wanted rows", func(value string) error {
 		item, err := parseGoalSequenceItem(value)
 		if err != nil {
 			return err
@@ -43,7 +44,11 @@ func (command Command) taskReplanGoalSequence(ctx context.Context, arguments []s
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	replacement, err := command.Service.ReplanGoalSequence(ctx, scope, raw, items)
+	revise := command.Service.ReplanGoalSequence
+	if *extend {
+		revise = command.Service.ExtendAcceptedGoalSequence
+	}
+	replacement, err := revise(ctx, scope, raw, items)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)

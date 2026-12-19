@@ -6,6 +6,8 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 ## 成员
 
+runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属和操作活性，不启动宿主。
+
 AGENTS.md: 模块职责地图与文件成员入口。
 task_pr_github.go: 显式读取 Cairn 公共 PR/Actions 元数据，验证运行与尝试，不授权合并。
 task_pr_premerge.go: 显式双次核对开放 PR、公开主线和运行套件关联，不认证检出或合并资格。
@@ -153,8 +155,8 @@ task_planner_candidate.go: 基于精确任务版本复核外部规划文本；�
 task_goal_prepare.go: 冷定位复用目标首启核验并返回原准备修订，区分待挂接和原清单已挂接但未首派发；显式准备在工作区锁内重验下一项，只读定位不派发。
 task_goal_complete.go: 持锁核对固定清单、前缀与当前项，复用单任务工作流验收，不启动下一项。
 task_goal_handoff.go: 从交接文件重核并投影视图，可从同次扫描取得首个可审项的只读准入；打包有界清单和本次重验进度，不移交授权。
-task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排未启动后缀；原交接待首派发时拒绝换单，不改状态。
-task_goal_criteria.go: 从清单或交接复用顺序扫描，按目标标准汇总子项和清单空白，不宣称目标已获验收。
+task_goal_replan.go: 从重验通过的目标交接文件保留前缀、重排未启动后缀；原交接待首派发时拒绝换单；仅显式续批可在整批验收后为同一目标未覆盖的标准追加待审计划，不改状态。
+task_goal_criteria.go: 从清单或交接复用顺序扫描，可同时读取逐项进度、阻塞与逐标准覆盖，不宣称目标已获验收。
 task_goal_sequence_build.go: 从明确的目标和子计划修订生成有序清单，不静默采用更新版本。
 task_goal_next_preview.go: 用同一工作区目标标准与精确审阅锚点核对操作者清单；支持用上次输出重核工作区、清单及已验收前序；逐项进度仅给当前阻塞项附可读原因；不派发，不建立父子关系。
 task_planner_context.go: 有界决策投影及可注入只读规划建议；默认不连模型、不保存。
@@ -169,6 +171,7 @@ workflow_builder_model_artifact.go: 明确保存与核验节点产出摘要匹�
 workflow_builder_model_attempt.go: 显式可选的唯一模型尝试与结果摘要，冷读未确认，不重发或保存正文。
 workflow_builder_agent_series.go: 独立审阅有限前台时隙，领取后复用 Worker，独立留存受控退出及明确略过时隙。
 workflow_builder_agent_series_status.go: 冷读周期确认、已记录退出、领取、工作流授权和已核验 Run，不执行或推定进程存活。
+workflow_builder_agent_wave.go: 用同一事件链序号的已核状态和冻结定义投影下一波，不另开执行入口。
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；新实例记录手动启动或周期领取来源，旧来源保留但不追认归属；可冷取消尚未派发的 Worker 步骤或显式回填既有终态回执，不推进下游。
 workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发的手动只读 Worker，不自动派发下游或处理周期实例。
 workflow_builder_agent_draft.go: 命名准入模型仅生成适合受限 Agent 的候选，不执行、不发送上下文。

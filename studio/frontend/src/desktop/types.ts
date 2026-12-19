@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态和任务历史分页。
+ * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、目标交接核验和任务历史分页。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -1147,6 +1147,29 @@ export interface ReviewedTaskPlanSaveRequest extends TaskPlanPreviewRequest {
 export interface ReviewedTaskPlanSaveReceipt {
   task_id: string;
   definition_revision: number;
+}
+
+export interface GoalHandoffInspectionRequest {
+  workspace: string;
+  handoff: string;
+}
+
+export interface GoalHandoffInspection {
+  progress: {
+    preview: {
+      goal_task_id: string; goal_revision: number; accepted_prefix: number; total: number; status: string;
+    };
+    items: {
+      position: number; task_id: string; criterion_id: string; status: string;
+      blocker?: { reason: string; task_state: string; workflow_id?: string };
+    }[];
+  };
+  coverage: {
+    uncovered_criteria: number;
+    criteria: {
+      criterion_id: string; statement: string; listed: number; verified_accepted: number; uncovered: boolean;
+    }[];
+  };
 }
 
 export interface SavedTaskPlanReviewRequest extends TaskPlanPreviewRequest {

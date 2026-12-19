@@ -32,6 +32,7 @@ SavedTaskPlanReview.tsx: 独立查看已保存计划及前置条件；可显式�
 PlannerCandidateReview.tsx: 原计划旁边审阅用户提供的有界候选，不接保存或执行。
 RecurringAutomationPanel.tsx: 同页展示已审阅配方与可选冻结草案，管理精确时隙授权，分开审阅和明确确认前台运行，查询与取消不替代时隙事实；点击结果时重新核验后跳转到同工作区的任务。
 TaskPlanReview.tsx: 展开查看确定性计划；按用户确认保存确切草案，不启动任务。
+GoalHandoffPanel.tsx: 显式选择本地目标交接并重新核验，一并显示当前阻塞与未覆盖的标准，不做审批或执行。
 TaskCenter.tsx: 在前台同步工作区 Task 目录。关联 Run 和 Workflow 停点，控制复用现有门面；周期跳转只打开精确目标，不把其他任务当兜底。
 TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。
 TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳转。

@@ -1,5 +1,5 @@
 // [INPUT]: 明确选中的草案版本、预设和单次启动标识。
-// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤及单步续跑。
+// [OUTPUT]: 审阅有限数据范围，或控制冻结启动的未派发步骤及单步续跑，或只读列出依赖就绪波次。
 // [POS]: 启动须提交独立的精确确认；不产生定时任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/domain"
@@ -57,13 +58,33 @@ func (command Command) workflowBuilderAgent(ctx context.Context, action string, 
 // workflowBuilderAgentStatus 仅凭原启动标识定位持久状态，不重新启动或加载当前配置。
 func (command Command) workflowBuilderAgentStatus(ctx context.Context, args []string) int {
 	const label = "workflow builder-agent-status"
-	flags := command.appFlags(label, "<launch-id>")
+	flags := command.appFlags(label, "<launch-id> [--ready-wave]")
+	wave := flags.Bool("ready-wave", false, "inspect dependency-ready Workers and the separate human gate; does not dispatch")
 	if !flags.parse(args, 1) || flags.configPath != "" {
 		return ExitUsage
 	}
-	view, err := command.Service.ReadBuilderAgentLaunch(ctx, app.WorkflowScope{
-		Workspace: flags.workspace, StateDir: flags.stateDir,
-	}, flags.Arg(0))
+	scope := app.WorkflowScope{Workspace: flags.workspace, StateDir: flags.stateDir}
+	if *wave {
+		view, err := command.Service.ReadBuilderAgentWave(ctx, scope, flags.Arg(0))
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return exitFor(err)
+		}
+		if flags.jsonOutput {
+			return command.writeJSONOutput(label, view)
+		}
+		fmt.Fprintf(command.Stdout, "Workflow: %s · sequence %d · %s (dependency view only; no dispatch)\n", view.WorkflowID, view.Sequence, view.Phase)
+		if view.Wave == nil {
+			fmt.Fprintln(command.Stdout, "No wave available in this workflow state.")
+		} else {
+			fmt.Fprintf(command.Stdout, "Dependency-ready Workers (%d): %s\n", len(view.Wave.ReadyWorkers), strings.Join(view.Wave.ReadyWorkers, ", "))
+			if view.Wave.HumanReview != "" {
+				fmt.Fprintln(command.Stdout, "Awaiting human review:", view.Wave.HumanReview)
+			}
+		}
+		return ExitOK
+	}
+	view, err := command.Service.ReadBuilderAgentLaunch(ctx, scope, flags.Arg(0))
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
