@@ -1,5 +1,5 @@
 // [INPUT]: 显式冻结计划及其固定摘要，可选单臂、分离的操作者映射或固定的虚构材料。
-// [OUTPUT]: 导出复核表或还原人工声明；不证明执行，不推断因果。
+// [OUTPUT]: 导出复核表、查看普通回填表的缺项或还原人工声明；不证明执行，不推断因果。
 // [POS]: 离线制表命令，不读取或更改任务 state，不执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -21,11 +21,12 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	flags := flag.NewFlagSet(label, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--filled-masked-sheet <filled.json> | --fictional-materials <operator.json> --expect-materials-sha256 <sha256:hex>]] [--json]")
+		fmt.Fprintln(command.Stderr, "Usage: cairn "+label+" --plan <plan.json> --expect-plan-sha256 <sha256:hex> [--progress <review-sheet.json> | --arm baseline|variant | --mask-key-out <new-private.json> | --mask-key <private.json> --expect-mask-key-sha256 <sha256:hex> [--filled-masked-sheet <filled.json> | --fictional-materials <operator.json> --expect-materials-sha256 <sha256:hex>]] [--json]")
 		flags.PrintDefaults()
 	}
 	plan := flags.String("plan", "", "frozen comparison plan")
 	digest := flags.String("expect-plan-sha256", "", "exact previously pinned plan byte digest")
+	progress := flags.String("progress", "", "inspect an ordinary review sheet for pending manual decisions, without scoring or revealing answers")
 	arm := flags.String("arm", "", "emit only one editable blank manifest: baseline or variant")
 	keyOut := flags.String("mask-key-out", "", "create an exclusive private operator mapping, then emit randomized blank tickets; keep mapping and its SHA256 away from reviewer")
 	key := flags.String("mask-key", "", "private operator mapping: recreate its blank ticket sheet, or restore a filled one")
@@ -38,6 +39,7 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 		return ExitUsage
 	}
 	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
+		(*progress != "" && (*arm != "" || *keyOut != "" || *key != "")) ||
 		(*arm != "" && *arm != "baseline" && *arm != "variant") ||
 		((*keyOut != "" || *key != "") && *arm != "") || (*keyOut != "" && *key != "") ||
 		((*key != "") != (*keyDigest != "")) || (*filled != "" && *key == "") ||
@@ -48,6 +50,18 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	if err := ctx.Err(); err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
+	}
+	if *progress != "" {
+		result, err := benchmark.InspectProjectExperienceReviewSheet(*plan, *digest, *progress)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return ExitFailed
+		}
+		if err := ctx.Err(); err != nil {
+			fmt.Fprintln(command.Stderr, label+" failed:", err)
+			return ExitFailed
+		}
+		return command.writeJSONOutput(label, result)
 	}
 	var sheet json.RawMessage
 	var err error

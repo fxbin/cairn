@@ -1,5 +1,5 @@
 // [INPUT]: 操作者明确选择的工作区、状态根、任务当前修订及一次性准备绑定。
-// [OUTPUT]: 原任务运行结果或拒绝；不签发宿主执行令牌。
+// [OUTPUT]: 原任务运行结果或只读预检的请求限额；不签发宿主执行令牌。
 // [POS]: 单次同步调用，沿用原工作区、工作流与 Run 锁、请求配额、审批和人工验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 )
@@ -32,6 +33,28 @@ func (service Service) StartManualHostPreparedTask(ctx context.Context, scope Ta
 	}
 	options.manualHost = true
 	return service.StartPreparedTaskWorkflow(ctx, scope, id, options)
+}
+
+// PreviewManualHostPreparedTask 只读核对原任务、定义及两段模型准入；结果不是首启许可。
+func (service Service) PreviewManualHostPreparedTask(ctx context.Context, scope TaskScope, entry RuntimeHostSupervisedAnchor) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if scope.Workspace == "" || scope.StateDir == "" || scope.Config.Provider.Admission != config.ProviderAdmissionRequired {
+		return 0, ErrTaskTransition
+	}
+	view, err := service.GetTask(ctx, scope, entry.Task)
+	if err != nil {
+		return 0, err
+	}
+	if view.ID != entry.Task || view.State != task.Active {
+		return 0, ErrTaskConflict
+	}
+	opts := PreparedTaskFirstStartOptions{Revision: entry.Revision, WorkflowID: workflow.ID(entry.Workflow), DefinitionRevision: entry.DefinitionRevision, manualHost: true}
+	if err := checkPreparedTaskFirstStart(ctx, scope, view.WorkspaceHash, view, opts); err != nil {
+		return 0, err
+	}
+	return view.WorkflowBinding.MaxModelRequests, nil
 }
 
 // checkManualHostPreparedBinding 在原挂接锁内复核一次性限额身份、有效配置和两段模型准入；不另发授权。

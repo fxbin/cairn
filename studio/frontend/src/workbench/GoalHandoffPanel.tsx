@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
- * [OUTPUT]: 宿主核验的任务次序、本次阻塞原因和标准覆盖，不从文件直接渲染进度。
+ * [OUTPUT]: 宿主核验的任务次序、本次阻塞原因、下一步复查线索和标准覆盖，不从文件直接渲染进度。
  * [POS]: 只读任务中心面板，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -20,6 +20,18 @@ const reasons: Record<string, string> = {
   task_not_active: "任务不在活动状态", workflow_not_attached: "工作流尚未附加",
   workflow_requires_follow_up: "现有工作流需要跟进", existing_run_assignment: "已有运行分配", unknown: "阻塞原因待核实",
 };
+
+// 只展示宿主明确给出的人工复查线索，不从阶段名推导动作。
+const reviewHints = new Map<string, string>([
+  ["inspect_task_acceptance", "工作流已结束。核对验证记录，再单独验收子任务。"],
+  ["inspect_workflow_result", "查看工作流的结果记录。工作流结束不等于子任务已验收。"],
+  ["inspect_pending_reconcile", "先核对原操作是否已生效，不要重试。"],
+  ["inspect_workflow_pause", "先查看工作流的暂停记录。"],
+  ["inspect_pending_tool_approval", "查看此运行待审批的工具调用。工具审批不等于任务验收。"],
+  ["inspect_workflow_acceptance", "先查看工作流人工验收步骤的证据。子任务仍需单独验收。"],
+  ["inspect_failed_step", "查看失败步骤的记录，再决定如何恢复。"],
+  ["locate_prepared_start", "首个步骤尚未派发。使用原交接文件定位已准备的工作流，不要另建。"],
+]);
 
 /** 选取文件后仅在用户确认时读取。换文件或工作区后作废此前请求。 */
 export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
@@ -81,6 +93,11 @@ function GoalFacts({ view: { progress, coverage } }: { view: GoalHandoffInspecti
           <code>{item.task_id}</code> · {item.criterion_id} · {statuses[item.status] ?? item.status}
           {item.blocker && <div>{reasons[item.blocker.reason] ?? item.blocker.reason}（任务状态：{item.blocker.task_state}）
             {item.blocker.workflow_id && <> · 工作流 <code>{item.blocker.workflow_id}</code></>}
+            {item.status === "blocked" && item.blocker.next_review && reviewHints.has(item.blocker.next_review.kind) && <p>
+              <strong>下一步复查：</strong>{reviewHints.get(item.blocker.next_review.kind)}
+              {item.blocker.next_review.step_id && <> 步骤：<code>{item.blocker.next_review.step_id}</code>。</>}
+              {item.blocker.next_review.run_id && <> 运行：<code>{item.blocker.next_review.run_id}</code>。</>}
+            </p>}
           </div>}
         </li>)}
       </ol>

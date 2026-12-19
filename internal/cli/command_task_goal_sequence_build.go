@@ -1,4 +1,4 @@
-// [INPUT]: 显式目标/子任务修订、顺序及本地作用域。
+// [INPUT]: 显式目标/子任务修订、顺序、标准映射或精确合同匹配及本地作用域。
 // [OUTPUT]: stdout 单个可传给 next-preview 的 JSON 清单；失败无部分输出。
 // [POS]: 只读 CLI 适配，不写文件、不绑定或运行计划。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -18,7 +18,7 @@ import (
 // taskBuildGoalSequence 向 stdout 输出既有已保存计划的有序版本锚点。
 func (command Command) taskBuildGoalSequence(ctx context.Context, arguments []string) int {
 	const label = "task build-goal-sequence"
-	flags := command.appFlags(label, "<goal-task-id> --task-revision <n> --item <criterion-id>:<task-id>:<task-revision>:<definition-revision> [--item ...] --workspace <path> --state-dir <path>")
+	flags := command.appFlags(label, "<goal-task-id> --task-revision <n> (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path>")
 	revision := flags.Uint64("task-revision", 0, "exact current goal task revision")
 	var items []app.GoalSequenceItem
 	flags.Func("item", "ordered child plan criterion-id:task-id:task-revision:definition-revision (repeatable)", func(value string) error {
@@ -29,10 +29,12 @@ func (command Command) taskBuildGoalSequence(ctx context.Context, arguments []st
 		items = append(items, item)
 		return nil
 	})
+	var plans []app.GoalSequenceItem
+	flags.Func("match-plan", "derive one exact goal criterion per pinned unstarted child (repeatable, exclusive with --item)", collectGoalPlanRef(&plans))
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if *revision == 0 || len(items) == 0 || flags.workspace == "" || flags.stateDir == "" {
+	if *revision == 0 || (len(items) == 0) == (len(plans) == 0) || flags.workspace == "" || flags.stateDir == "" {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -41,7 +43,11 @@ func (command Command) taskBuildGoalSequence(ctx context.Context, arguments []st
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
-	manifest, err := command.Service.BuildGoalSequence(ctx, scope, app.TaskID(flags.Arg(0)), *revision, items)
+	build := command.Service.BuildGoalSequence
+	if len(plans) != 0 {
+		build, items = command.Service.BuildMatchingGoalSequence, plans
+	}
+	manifest, err := build(ctx, scope, app.TaskID(flags.Arg(0)), *revision, items)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
@@ -62,6 +68,17 @@ func parseGoalSequenceItem(raw string) (app.GoalSequenceItem, error) {
 	}
 	plan.CriterionID = fields[0]
 	return plan, nil
+}
+
+// collectGoalPlanRef 收集初次组批和后续追加共用的固定子计划引用，保留输入顺序。
+func collectGoalPlanRef(plans *[]app.GoalSequenceItem) func(string) error {
+	return func(value string) error {
+		plan, err := parseGoalPlanRef(strings.Split(value, ":"))
+		if err == nil {
+			*plans = append(*plans, plan)
+		}
+		return err
+	}
 }
 
 // parseGoalPlanRef 只读显式任务标识和两级正整数修订，交由业务层核对已保存版本。

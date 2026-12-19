@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、Host 只读观察、目标交接核验和任务历史分页。
+ * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、Host 只读观察、目标交接核验及阻塞项复查线索和任务历史分页。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -1183,7 +1183,10 @@ export interface GoalHandoffInspection {
     };
     items: {
       position: number; task_id: string; criterion_id: string; status: string;
-      blocker?: { reason: string; task_state: string; workflow_id?: string };
+      blocker?: {
+        reason: string; task_state: string; workflow_id?: string;
+        next_review?: { kind: string; step_id?: string; run_id?: string };
+      };
     }[];
   };
   coverage: {

@@ -1,4 +1,4 @@
-// [INPUT]: 显式工作区、目标修订，以及有序子任务与定义修订。
+// [INPUT]: 显式工作区、目标修订、有序子计划双修订及显式映射或精确合同匹配模式。
 // [OUTPUT]: 从本地已保存计划生成 next-preview 兼容清单，不承诺运行准入。
 // [POS]: 只读复用任务和定义制品，不写清单、创建绑定、分配运行或代替验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,6 +24,18 @@ type GoalSequenceItem struct {
 // GoalSequenceManifest 保留操作者给出的顺序，格式可直接提交给 next-preview。
 type GoalSequenceManifest struct {
 	Candidates []goalNextCandidate `json:"candidates"`
+}
+
+// BuildMatchingGoalSequence 为初次组批的固定子计划匹配目标标准；不发现任务或更换操作者指定的顺序和版本。
+func (service Service) BuildMatchingGoalSequence(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, plans []GoalSequenceItem) (GoalSequenceManifest, error) {
+	if !taskPlannerTextAllowed(string(goalID)) || revision == 0 || len(plans) == 0 || len(plans) > goalNextMaxCandidates {
+		return GoalSequenceManifest{}, fmt.Errorf("%w: expected a pinned goal and one to %d ordered task plans", ErrTaskConflict, goalNextMaxCandidates)
+	}
+	matched, err := service.matchGoalPlans(ctx, scope, goalID, revision, plans)
+	if err != nil {
+		return GoalSequenceManifest{}, err
+	}
+	return service.BuildGoalSequence(ctx, scope, goalID, revision, matched)
 }
 
 // BuildGoalSequence 构造可审阅的清单；固定版本和摘要确保证据漂移时后续预览不会自动替换。

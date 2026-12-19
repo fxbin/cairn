@@ -18,7 +18,7 @@ func (command Command) runtimeHostCommand(ctx context.Context, args []string) in
 	if len(args) != 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
 		fmt.Fprintf(command.Stdout, "Usage: cairn %s %s [--config <path>] [--json]\n", "runtime-host run", runtimeHostRunUsage)
 		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run %s [--config <path>]\n", runtimeHostRunUsage)
-		fmt.Fprintln(command.Stdout, "       cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--config <path>] [--timeout <duration>]")
+		fmt.Fprintln(command.Stdout, "       cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--config <path>] [--timeout <duration>] [--check-only]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>] [--json]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration> [--json]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service stop <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>]")
