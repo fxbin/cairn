@@ -10,15 +10,15 @@ package skills
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
-	"encoding/json"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/ports"
-	"unicode/utf8"
 )
 
 // 技能结果码供调用方区分可用性、加载前置条件和内容漂移，不携带外部原文。
@@ -125,7 +125,7 @@ func (skill *Skill) Execute(ctx context.Context, raw json.RawMessage) contract.T
 		if err != nil {
 			return contract.ToolFailure(CodeSkillResourceUnavailable, err.Error())
 		}
-		if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		if !isSkillResourceText(raw) {
 			return contract.ToolFailure(CodeSkillBinaryResource, "resource is binary; only text resources can be read")
 		}
 		return contract.ToolSuccess(SkillResourceContent{Name: arguments.Name, File: arguments.File, Content: string(raw), SHA256: skillDigest(raw)}, "skill resource loaded", int64(len(raw)), skillDigest(raw), false)
@@ -141,6 +141,11 @@ func (skill *Skill) Execute(ctx context.Context, raw json.RawMessage) contract.T
 		return contract.ToolFailure("cancelled", "skill read cancelled")
 	}
 	return contract.ToolSuccess(content, "skill instructions loaded", int64(len(content.Instructions)), content.SHA256, false)
+}
+
+// isSkillResourceText 复用技能工具对文本资源的原有 UTF-8 与空字节判定。
+func isSkillResourceText(raw []byte) bool {
+	return utf8.Valid(raw) && bytes.IndexByte(raw, 0) < 0
 }
 
 // accept 验证成功加载回执并接纳历史正文；重复回执不能悄悄覆盖已激活版本。

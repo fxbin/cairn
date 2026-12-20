@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { desktop } from "../desktop/client";
 import type {
   ChangeSet,
@@ -475,6 +475,7 @@ export interface SidecarWorkbenchProps {
   changes: ChangeSet | null;
   selectedFile: string;
   evidence: EvidenceView | null;
+  evidencePanelRef?: Ref<HTMLDivElement>;
   compactions: ContextCompactionView[];
   timelineKind: TimelineKind;
   filteredTimeline: TimelineItem[];
@@ -521,6 +522,7 @@ export default function SidecarWorkbench({
   changes,
   selectedFile,
   evidence,
+  evidencePanelRef,
   compactions,
   timelineKind,
   filteredTimeline,
@@ -1298,7 +1300,7 @@ export default function SidecarWorkbench({
 
       {/* 标签页七：验证与证据 + Event Journal 哈希时间线 */}
       {activeTab.kind === "evidence" && (
-        <div className="wb-panel-body">
+        <div className="wb-panel-body" role="region" aria-label="验证与证据" tabIndex={-1} ref={evidencePanelRef}>
           {!runId ? (
             <div className="wb-empty">请先选择一个会话以读取其 Verifier 证据与 Event Journal 时间线。</div>
           ) : (
