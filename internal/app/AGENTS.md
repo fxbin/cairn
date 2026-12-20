@@ -107,7 +107,7 @@ session_title.go: SessionTitle 选择标题模型并清理输出。标题不参�
 session_title_test.go: 回归 SessionTitle 选择标题模型并清理输出。标题不参与运行身份。
 setup.go: SetupService 校验配置与探测结果后保存设置。凭据使用独立存储。
 setup_test.go: 回归 SetupService 校验配置与探测结果后保存设置。凭据使用独立存储。
-skills.go: Skill 用例显式注入文件视图和锁。管理入口只写原生目录。
+skills.go: Skill 用例显式注入文件视图和锁。显式来源可单独只读预检；管理入口只写原生目录。
 skills_test.go: 回归 Skill 用例显式注入文件视图和锁。管理入口只写原生目录。
 studio_bootstrap.go: StudioBootstrap 提供用户根和受控评测入口。桌面层不直接持有底层实现。
 studio_content.go: ContentFacade 为模板、内容包与技能提供应用入口。界面层消费稳定数据形状。
