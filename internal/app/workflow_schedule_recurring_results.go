@@ -37,11 +37,6 @@ type RecurringSlotResult struct {
 
 // ReadRecurringScheduleResults 冷读全部固定时隙；未知系列或破损回执不解释成未领取。
 func (service Service) ReadRecurringScheduleResults(ctx context.Context, scope TaskScope, id string) (RecurringScheduleResults, error) {
-	return service.readRecurringScheduleResults(ctx, scope, id, nil)
-}
-
-// readRecurringScheduleResults 可选返回已经核验的验收锚点，不另开一轮猜测前序结果。
-func (service Service) readRecurringScheduleResults(ctx context.Context, scope TaskScope, id string, observeAccepted func(int, TaskView)) (RecurringScheduleResults, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return RecurringScheduleResults{}, err
@@ -50,6 +45,14 @@ func (service Service) readRecurringScheduleResults(ctx context.Context, scope T
 	if err != nil {
 		return RecurringScheduleResults{}, err
 	}
+	return service.readRecurringScheduleResults(ctx, scope, hash, consent, nil)
+}
+
+// readRecurringScheduleResults 用调用方已核验的同一份确认和时隙解释领取；可选返回同次读取的验收锚点。
+func (service Service) readRecurringScheduleResults(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, observeAccepted func(int, TaskView)) (RecurringScheduleResults, error) {
+	if consent.Terms.Schedule.WorkspaceHash != hash {
+		return RecurringScheduleResults{}, ErrStateCorrupt
+	}
 	store, err := workflowsqlite.OpenScheduleContinuationStore(ctx, recurringClaimsDBPath(scope.StateDir, hash), true)
 	if err != nil && !os.IsNotExist(err) {
 		return RecurringScheduleResults{}, err
@@ -57,7 +60,7 @@ func (service Service) readRecurringScheduleResults(ctx context.Context, scope T
 	if store != nil {
 		defer store.Close()
 	}
-	result := RecurringScheduleResults{SeriesID: id, State: consent.State, Slots: make([]RecurringSlotResult, 0, len(consent.Slots))}
+	result := RecurringScheduleResults{SeriesID: consent.Terms.Schedule.ID, State: consent.State, Slots: make([]RecurringSlotResult, 0, len(consent.Slots))}
 	for _, slot := range consent.Slots {
 		if err := ctx.Err(); err != nil {
 			return RecurringScheduleResults{}, err
