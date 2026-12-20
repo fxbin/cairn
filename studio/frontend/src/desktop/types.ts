@@ -1323,11 +1323,19 @@ export interface TaskAssignment {
 
 export interface TaskDetail {
   id: string;
+  workspace_hash?: string;
   state: TaskState;
   revision: number;
   definition: { goal: string; acceptance: string[] };
   assignments: TaskAssignment[];
-  workflow_binding?: { workflow_id: string; attached: boolean; reviewed_plan_digest?: string; definition_revision?: number };
+  workflow_binding?: {
+    workflow_id: string;
+    attached: boolean;
+    reviewed_plan_digest?: string;
+    definition_revision?: number;
+    recurring_series_id?: string;
+    recurring_slot_index?: number;
+  };
   workflow?: WorkflowInstanceView;
   completion?: { run_id: string; evidence_ref?: { sha256: string } };
 }
@@ -1368,10 +1376,35 @@ export interface TaskControlRequest extends TaskContextReadRequest {
   run_id?: string;
   assignment_id?: string;
   session_id?: string;
+  review_recurring_series_id?: string;
+}
+
+export interface TaskRecurringReviewHint {
+  task_id: string;
+  accepted_revision: string;
+  workflow_id: string;
+  series_id: string;
+  event_key: string;
+  slot_index: number;
+  at: string;
+  review_only: boolean;
 }
 
 export interface TaskControlResult {
   error?: ErrorBody;
+  recurring_review_observation_id?: string;
+}
+
+export interface TaskRecurringReviewReadRequest {
+  workspace: string;
+  task_id: string;
+  series_id: string;
+  accepted_revision: string;
+  observation_id: string;
+}
+
+export interface TaskRecurringReviewReadAck {
+  hint?: TaskRecurringReviewHint;
 }
 
 export interface TaskContextReadRequest {
@@ -1420,6 +1453,7 @@ export interface TaskContextResponse {
 
 export interface WorkflowInstanceView {
   workflow_id: string;
+  workspace_hash?: string;
   task_id?: string;
   task_state?: string;
   verification?: WorkflowVerificationView;

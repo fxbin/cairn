@@ -20,6 +20,7 @@ import GoalHandoffPanel, { type GoalReconcileTarget } from "./GoalHandoffPanel";
 import GoalHandoffBuilder from "./GoalHandoffBuilder";
 import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
+import TaskRecurringReviewAcceptance, { taskRecurringReviewBasis } from "./TaskRecurringReviewAcceptance";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
@@ -685,6 +686,9 @@ function TaskCenterDetail({
     request.workflow_id === instance?.workflow_id && request.operation_id === instance?.pending_approval?.operation_id);
 
   const binding = detail.workflow_binding;
+  const recurringReviewSeries = desktop.nativeTaskRecurringReviewAvailable?.() && binding?.attached &&
+    binding.recurring_slot_index && binding.recurring_series_id ? binding.recurring_series_id : undefined;
+  const recurringReviewBasis = recurringReviewSeries && !historyError ? taskRecurringReviewBasis(item, detail, instance, acceptanceRun || undefined) : undefined;
   const firstStartKey = active && binding && !binding.attached && binding.reviewed_plan_digest &&
     binding.definition_revision && !binding.workflow_id.startsWith("wf_schedule_")
     ? `${binding.workflow_id}:${detail.revision}:${binding.definition_revision}` : "";
@@ -712,10 +716,13 @@ function TaskCenterDetail({
     }
   };
 
-  const submit = async (action: TaskControlRequest["action"], run_id?: string) => {
+  const submit = async (action: TaskControlRequest["action"], run_id?: string, reviewSeriesId?: string) => {
     if (submitting.current || !fresh) return;
     setActionError("");
     const request: TaskControlRequest = { workspace, task_id: detail.id, revision: detail.revision, action, run_id };
+    if (action === "complete" && recurringReviewBasis?.active && reviewSeriesId && reviewSeriesId === recurringReviewSeries) {
+      request.review_recurring_series_id = reviewSeriesId;
+    }
     if (action === "run") {
       if (runRequest.current?.revision !== detail.revision) {
         const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -730,6 +737,7 @@ function TaskCenterDetail({
       const result = await desktop.controlTask(request);
       if (result.error) setActionError(result.error.message);
       else if (action === "run") runRequest.current = null;
+      else if (request.review_recurring_series_id) return result.recurring_review_observation_id;
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -852,7 +860,14 @@ function TaskCenterDetail({
         {detail.state === "paused" && (
           <button type="button" disabled={!fresh} onClick={() => void submit("resume")}>恢复任务</button>
         )}
-        {active && acceptanceRun && (
+        {recurringReviewSeries && binding ? (
+          <TaskRecurringReviewAcceptance key={JSON.stringify([workspace, detail.id, binding.workflow_id, recurringReviewSeries])}
+            workspace={workspace} taskId={detail.id} workflowId={binding.workflow_id} seriesId={recurringReviewSeries}
+            revision={detail.revision} completed={detail.state === "completed"} basis={recurringReviewBasis}
+            available={Boolean(active && acceptanceRun)} disabled={!fresh}
+            accept={(series) => submit("complete", acceptanceRun || undefined, series)}
+            inspect={desktop.readTaskRecurringReviewHint} />
+        ) : active && acceptanceRun && (
           <button type="button" disabled={!fresh} onClick={() => void submit("complete", acceptanceRun)}>确认任务验收</button>
         )}
       </div>

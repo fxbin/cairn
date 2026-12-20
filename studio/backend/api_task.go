@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/contract"
@@ -56,24 +57,26 @@ type TaskContextResponse struct {
 
 // TaskControlRequest 按客户端观察的修订提交一个显式动作。
 type TaskControlRequest struct {
-	Workspace     string   `json:"workspace"`
-	StateDir      string   `json:"state_dir,omitempty"`
-	TaskID        string   `json:"task_id"`
-	Action        string   `json:"action"`
-	Revision      uint64   `json:"revision"`
-	Summary       string   `json:"summary,omitempty"`
-	Remaining     []string `json:"remaining,omitempty"`
-	RunID         string   `json:"run_id,omitempty"`
-	AssignmentID  string   `json:"assignment_id,omitempty"`
-	SessionID     string   `json:"session_id,omitempty"`
-	PreviousRunID string   `json:"previous_run_id,omitempty"`
+	Workspace               string   `json:"workspace"`
+	StateDir                string   `json:"state_dir,omitempty"`
+	TaskID                  string   `json:"task_id"`
+	Action                  string   `json:"action"`
+	Revision                uint64   `json:"revision"`
+	Summary                 string   `json:"summary,omitempty"`
+	Remaining               []string `json:"remaining,omitempty"`
+	RunID                   string   `json:"run_id,omitempty"`
+	AssignmentID            string   `json:"assignment_id,omitempty"`
+	SessionID               string   `json:"session_id,omitempty"`
+	PreviousRunID           string   `json:"previous_run_id,omitempty"`
+	ReviewRecurringSeriesID string   `json:"review_recurring_series_id,omitempty"`
 }
 
 // TaskControlAck 返回变更后的任务或具有 Run 投影的任务视图。
 type TaskControlAck struct {
-	Task  *app.Task     `json:"task,omitempty"`
-	View  *app.TaskView `json:"view,omitempty"`
-	Error *ErrorBody    `json:"error,omitempty"`
+	Task                         *app.Task     `json:"task,omitempty"`
+	View                         *app.TaskView `json:"view,omitempty"`
+	Error                        *ErrorBody    `json:"error,omitempty"`
+	RecurringReviewObservationID string        `json:"recurring_review_observation_id,omitempty"`
 }
 
 // CreateTask 调用 App 冻结目标与验收标准。
@@ -169,7 +172,13 @@ func (api *API) ControlTask(ctx context.Context, req TaskControlRequest) (TaskCo
 		body := MapError(err)
 		return TaskControlAck{Error: &body}, nil
 	}
-	return TaskControlAck{Task: &task}, nil
+	ack := TaskControlAck{Task: &task}
+	if nativeTaskRecurringReviewEnabled && ctx.Err() == nil && req.StateDir == "" &&
+		validTaskRecurringReviewCompletion(req, task) {
+		// 只保存一次短时内存观察；不读提示，也不等待任何可选操作。
+		ack.RecurringReviewObservationID = api.recurringReview.issue(req, scope, task, time.Now())
+	}
+	return ack, nil
 }
 
 // runTask 让任务执行随应用寿命运行，并用原事件通道转发已持久化事实。
