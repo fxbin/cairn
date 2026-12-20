@@ -1,5 +1,5 @@
 // [INPUT]: 操作者通过参数明确列出的有限个原任务、准备修订、精确工作流和定义修订。
-// [OUTPUT]: 整批只读预检的逐项请求上限或全部受阻槽位，亦可输出同进程顺序首启的有界回执。
+// [OUTPUT]: 整批只读预检或同进程顺序首启的有界回执；末槽结果独立于本轮取消。
 // [POS]: 不读取任务文件夹，不长期排队、补跑、接管、安装或自动启动。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -204,6 +204,10 @@ func (command Command) driveHostSupervisor(ctx context.Context, label string, ro
 			}
 			return ExitFailed
 		}
+	}
+	// 收尾可以在取消后写完末槽回执，但已观察到取消的监督循环不能报成功。
+	if ctx.Err() != nil {
+		return ExitCancelled
 	}
 	return ExitOK
 }
