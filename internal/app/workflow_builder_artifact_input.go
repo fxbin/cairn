@@ -1,4 +1,4 @@
-// [INPUT]: 同工作区的已核验制品、明确目标根节点与冻结数据计划。
+// [INPUT]: 同工作区的已核验制品、明确目标根节点和补写前已严格校验的数据绑定。
 // [OUTPUT]: 精确来源审阅，确认后仅执行本地文本运算。
 // [POS]: 不接模型、调度、外部工具或隐式文件读取，不写入新状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -7,13 +7,10 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
-	"unicode/utf8"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
@@ -59,21 +56,13 @@ type BuilderArtifactInputExecution struct {
 
 // insertBuilderArtifactInput 只补一个没有手填文本的 normalize_text 绑定。
 func insertBuilderArtifactInput(raw []byte, target, text string) ([]byte, error) {
-	if len(raw) == 0 || len(raw) > 16*1024 || !utf8.Valid(raw) {
-		return nil, workflow.ErrConflict
+	bindings, err := workflow.DecodeBuilderDataBindings(raw)
+	if err != nil {
+		return nil, err
 	}
-	var data struct {
+	data := struct {
 		Bindings []workflow.BuilderDataBinding `json:"bindings"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&data) != nil || len(data.Bindings) < 1 || len(data.Bindings) > 7 {
-		return nil, workflow.ErrConflict
-	}
-	var extra json.RawMessage
-	if decoder.Decode(&extra) != io.EOF {
-		return nil, workflow.ErrConflict
-	}
+	}{Bindings: bindings}
 	found := false
 	for i, entry := range data.Bindings {
 		if entry.NodeID != target {
