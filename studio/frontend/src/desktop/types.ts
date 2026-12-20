@@ -1171,6 +1171,23 @@ export interface ReviewedTaskPlanSaveReceipt {
   definition_revision: number;
 }
 
+export interface InitialGoalPlanSelection {
+  task_id: string;
+  task_revision: string;
+  definition_revision: string;
+}
+
+export interface InitialGoalHandoffRequest {
+  workspace: string;
+  goal_task_id: string;
+  goal_revision: string;
+  children: InitialGoalPlanSelection[];
+}
+
+export interface InitialGoalHandoffView {
+  handoff_json: string;
+}
+
 export interface GoalHandoffInspectionRequest {
   workspace: string;
   handoff: string;

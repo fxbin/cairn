@@ -130,6 +130,8 @@ import type {
   TaskPlannerCandidateView,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
+  InitialGoalHandoffRequest,
+  InitialGoalHandoffView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
   GoalBatchDraftRequest,
@@ -262,6 +264,7 @@ interface DesktopBindings {
   RevokeRecurringAutomation(request: RecurringScheduleLookup): Promise<RecurringScheduleDesktopView>;
   ListScheduleRegistrations(request: ScheduleCatalogRequest): Promise<ScheduleCatalogPage>;
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
+  BuildInitialGoalHandoff(request: InitialGoalHandoffRequest): Promise<InitialGoalHandoffView>;
   InspectGoalHandoff(request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection>;
   PreviewGoalBatchDraft(request: GoalBatchDraftRequest): Promise<GoalBatchDraftView>;
   ReadPreparedTaskBinding(request: PreparedTaskBindingReviewRequest): Promise<PreparedTaskBindingReview>;
