@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/runtime/lock"
 	"gopkg.in/yaml.v3"
 )
@@ -142,6 +143,21 @@ func parseTemplate(raw []byte, fallbackName string) (TemplateDocument, error) {
 	}, nil
 }
 
+// errStoredTemplateNameMismatch 区分明确声明与存储身份不符，不回显正文、路径或声明名。
+var errStoredTemplateNameMismatch = errors.New("template declared name does not match filename")
+
+// parseStoredTemplate 保证列出的模板可按存储名称读取；无名称时仍使用文件名。
+func parseStoredTemplate(raw []byte, name string) (TemplateDocument, error) {
+	document, err := parseTemplate(raw, name)
+	if err != nil {
+		return TemplateDocument{}, err
+	}
+	if document.Name != name {
+		return TemplateDocument{}, errStoredTemplateNameMismatch
+	}
+	return document, nil
+}
+
 // splitTemplateDocument 分离 YAML 头与正文；无头时整篇作为正文。
 func splitTemplateDocument(text string) (header string, body string) {
 	if !strings.HasPrefix(text, "---\n") {
@@ -252,7 +268,15 @@ func (store TemplateStore) List() (TemplateCatalog, error) {
 			catalog.Diagnostics = append(catalog.Diagnostics, TemplateDiagnostic{Name: name, Code: "unreadable"})
 			continue
 		}
-		document, parseErr := parseTemplate(raw, name)
+		document, parseErr := parseStoredTemplate(raw, name)
+		if errors.Is(parseErr, errStoredTemplateNameMismatch) {
+			id := "unrecognized-name"
+			if ValidTemplateName(name) {
+				id = string(contract.Redact([]byte(name)))
+			}
+			catalog.Diagnostics = append(catalog.Diagnostics, TemplateDiagnostic{Name: id, Code: "name_mismatch"})
+			continue
+		}
 		if parseErr != nil {
 			catalog.Diagnostics = append(catalog.Diagnostics, TemplateDiagnostic{Name: name, Code: "invalid"})
 			continue
@@ -279,7 +303,7 @@ func (store TemplateStore) Load(name string) (TemplateDocument, error) {
 		}
 		return TemplateDocument{}, errors.New("read template failed")
 	}
-	document, err := parseTemplate(raw, name)
+	document, err := parseStoredTemplate(raw, name)
 	if err != nil {
 		return TemplateDocument{}, err
 	}
@@ -330,7 +354,7 @@ func (store TemplateStore) Save(document TemplateDocument) error {
 	builder.WriteString(document.Body)
 	builder.WriteString("\n")
 	raw := []byte(builder.String())
-	if _, err := parseTemplate(raw, document.Name); err != nil {
+	if _, err := parseStoredTemplate(raw, document.Name); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(store.Root, ".template-*.tmp")

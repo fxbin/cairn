@@ -23,6 +23,14 @@ import (
 // hostControlPoll 是已启动进程检查自己的取消标记的间隔。
 const hostControlPoll = 250 * time.Millisecond
 
+// runtimeHostControlKind 区分单任务首启与自有入场门的监督批次。
+type runtimeHostControlKind uint8
+
+const (
+	hostControlSingleTask runtimeHostControlKind = iota + 1
+	hostControlSupervised
+)
+
 // runtimeHostService 不管理系统服务，只允许独立进程运行一项任务或请求取消。
 func (command Command) runtimeHostService(ctx context.Context, args []string) int {
 	if len(args) != 0 {
@@ -77,7 +85,7 @@ func (command Command) runtimeHostControlledRun(ctx context.Context, label strin
 	selection := app.RuntimeHostSelectedTask{
 		Task: id, Revision: options.Revision, Workflow: string(options.WorkflowID), DefinitionRevision: options.DefinitionRevision,
 	}
-	return command.withRuntimeHostControl(ctx, label, scope, func(root *os.Root, hostID string) error {
+	return command.withRuntimeHostControl(ctx, label, scope, hostControlSingleTask, func(root *os.Root, hostID string) error {
 		return app.WriteRuntimeHostSelection(root, hostID, selection)
 	}, func(runCtx context.Context, scope app.TaskScope, _ *os.Root) int {
 		view, err := command.Service.StartManualHostPreparedTask(runCtx, scope, id, options)
@@ -86,7 +94,7 @@ func (command Command) runtimeHostControlledRun(ctx context.Context, label strin
 }
 
 // withRuntimeHostControl 保有单进程的私有取消通道；先回收观察器再记录关闭，记录失败不覆盖已有退出原因。
-func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, prepare func(*os.Root, string) error,
+func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, kind runtimeHostControlKind, prepare func(*os.Root, string) error,
 	run func(context.Context, app.TaskScope, *os.Root) int) (code int) {
 	if ctx.Err() != nil {
 		return ExitCancelled
@@ -140,6 +148,11 @@ func (command Command) withRuntimeHostControl(ctx context.Context, label string,
 	if _, err := fmt.Fprintln(command.Stdout, "host control:", hostID); err != nil {
 		return ExitFailed
 	}
+	if kind == hostControlSingleTask {
+		if code := command.checkSingleHostFirstStart(ctx, label, control, root, hostID, info); code != ExitOK {
+			return code
+		}
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	watcherDone := make(chan struct{})
 	go func() {
@@ -151,6 +164,40 @@ func (command Command) withRuntimeHostControl(ctx context.Context, label string,
 		<-watcherDone
 	}()
 	return run(runCtx, scope, root)
+}
+
+// checkSingleHostFirstStart 用原私有目录同步观察已写停止请求；之后到达的请求仍由观察器处理。
+func (command Command) checkSingleHostFirstStart(ctx context.Context, label string,
+	scope app.RuntimeHostControlScope, root *os.Root, id string, info os.FileInfo) int {
+	if ctx.Err() != nil {
+		return ExitCancelled
+	}
+	if !hostControlStillBound(scope, id, info) {
+		fmt.Fprintln(command.Stderr, label+": control scope changed before first start; no task started")
+		return ExitFailed
+	}
+	closed, err := app.ReadRuntimeHostMarker(root, app.RuntimeHostClosedMarker)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+": invalid local close receipt; no task started")
+		return ExitFailed
+	}
+	if closed {
+		fmt.Fprintln(command.Stderr, label+": local close receipt already recorded; no task started")
+		return ExitFailed
+	}
+	stopped, err := app.ReadRuntimeHostMarker(root, app.RuntimeHostCancelMarker)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+": invalid local stop request; no task started")
+		return ExitFailed
+	}
+	if stopped {
+		fmt.Fprintln(command.Stderr, label+": stop already requested; no task started")
+		return ExitCancelled
+	}
+	if ctx.Err() != nil {
+		return ExitCancelled
+	}
+	return ExitOK
 }
 
 // runtimeHostServiceStop 仅请求停止一项准确选择的本机进程，不报告它已取消。
