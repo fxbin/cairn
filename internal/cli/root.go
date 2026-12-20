@@ -576,7 +576,8 @@ Usage:
   cairn template list [--root <path>] [--json]
   cairn template show <name> [--root <path>] [--json]
   cairn template render <name> [--root <path>] [--param name=value]...
-  cairn package inspect|install <dir> [--root <path>] [--json]
+  cairn package inspect <dir> [--json]
+  cairn package install <dir> [--root <path>] [--json]
   cairn package list [--root <path>] [--json]
   cairn package enable|disable <name> [--root <path>]
   cairn session list|tree [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
@@ -708,6 +709,7 @@ Usage:
   cairn workflow memory-capture <workflow-id> --step <id> [--ttl <duration>] --confirm-digest <sha256:...> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-series-status <series-id> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-template dual-review --intent <text> [scope flags] --json
+  cairn workflow builder-agent-template case-assignment --roles <file> --intent <text> --workspace <path> --state-dir <path> [--config <path>] --json
     Offline template: two independent reviews, then synthesis and a human gate. Does not save, schedule or run.
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json
@@ -720,7 +722,7 @@ Usage:
     root-inputs uses {"inputs":[{"node_id":"root","text":"..."}]}; outputs bindings only, not a review or run (8 KiB file limit).
   cairn workflow builder-data-preview <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> [--max-parallel <1–6>] [scope flags] [--json]
   cairn workflow builder-data-run <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> --confirm-digest <sha256:...> [--max-parallel <1–6>] [--record-receipt] [--require-review-ready] [scope flags] [--json]
-  cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id> | --require-review-ready] [scope flags] [--json]
+  cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id> | --review-blockers] [--require-review-ready] [scope flags] [--json]
   cairn workflow builder-agent-cancel-pending <launch-id> --seq <n> --reason <text> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-start <draft-id> --revision <n> --preset <name> --launch-id <id> --confirm-digest <sha256:...> [scope flags] [--json]
   cairn workflow builder-save <draft-id> <proposal.json> --intent <text> --expected-revision <n> --confirm-digest <sha256:...> [--from-agent-candidate] [scope flags] [--json]

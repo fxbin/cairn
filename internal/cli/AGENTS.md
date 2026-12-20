@@ -56,11 +56,11 @@ command_workflow_recurring_run.go: 显式前台首启、仅运行首个顺序槽
 command_workflow_recurring.go: 有限周期审阅、确认、撤销和只读结果；不启动任务。`recurring-preview` 与 `recurring-confirm` 可显式传 `--sequential`，以同一确认摘要限制 `recurring-slot-prepare` 与 `recurring-run`：前序须已明确验收，缺失或未结算时拒绝，不补跑；默认独立时隙不变。可另选 `--max-model-requests-per-slot N`，单个时隙内 Worker 和审查共用正整数上限；禁用委派，不控制系列总量、费用、Token 或传输重试。
 command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读退出回执；读取不装配 Provider。
 command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案；可直接接收未改写的生成记录，不派发。
-command_workflow_builder_agent_draft.go: 受限 Agent 草案的命名预设路径和离线双角度模板，两者均只输出可独立确认的候选。
+command_workflow_builder_agent_draft.go: 受限 Agent 草案的命名预设、离线双角度模板和显式单事项双角色分工，均只输出可独立确认的候选。
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次，并显示直接前序阻塞。
 command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
 command_workflow_builder_fixed_pair.go: 一次性本机固定响应双根审阅、确认与回执冷读；整波未确认时可显示逐根落盘摘要；两个完整根与原固定响应文件均核对后可显式预览文本汇合，不执行下游或验收。
-command_workflow_builder_data.go: 明确逐根文本与冻结身份可只构造绑定 JSON 到 stdout；另行预览、运行固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。 显式有界纯文本波次也可选择只记录最小回执；不启动模型。 冷读时可按节点追溯回执实际记录的阻塞链，或反查受其阻塞的后继；运行与冷读均可按最终人工门是否已就绪设置退出码，不自动验收。
+command_workflow_builder_data.go: 明确逐根文本与冻结身份可只构造绑定 JSON 到 stdout；另行预览、运行固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。 显式有界纯文本波次也可选择只记录最小回执；不启动模型。 冷读时可按节点追溯回执实际记录的阻塞链，或反查受其阻塞的后继；运行与冷读均可按最终人工门是否已就绪设置退出码，不自动验收。 可一次汇总终端人工门的实际失败和传递阻塞。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
 command_workflow_schedule_await.go: 前台等待已确认的单次调度、只读唤醒判定、有界观察和对账；没有常驻进程。
@@ -76,7 +76,7 @@ display_test.go: 人类视图复用合同词表。JSON 输出保持 NDJSON。
 init.go: CLI 收集配置向导输入。SetupService 校验并保存配置。
 mcp.go: 显式 MCP 清单和 OAuth 入口。清单查询不连接服务器。
 mcp_test.go: 验证MCP清单只输出NDJSON且不连接服务器。
-package.go: 声明式内容包命令。安装不执行脚本或授予权限。
+package.go: 声明式内容包命令。inspect 仅核对显式来源，不加载凭据或解析安装目录；安装不执行脚本或授予权限。
 promotion_metrics.go: 从冻结评测记录提取晋升指标摘要。
 promotion_trust_test.go: 拒绝缺少可信验证证据的旧评测结果。
 provider.go: Provider 命令分派。应用层执行探测、配置与准入。
