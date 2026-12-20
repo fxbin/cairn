@@ -262,3 +262,19 @@
     to { opacity: 1; transform: none; }
   }
 }
+
+.wb-goal-handoff-json {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-block-start: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 7px;
+  background: var(--wb-paper);
+  color: var(--wb-ink);
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+}

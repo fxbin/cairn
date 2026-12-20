@@ -2708,8 +2708,28 @@ export default function App() {
         : 0;
 
   const executeComposerSlashCommand = (cmd: ComposerSlashCommand) => {
-    setDraft("");
     setComposerTrigger(null);
+    if (cmd.id === "evidence" || cmd.id === "files") {
+      // 只读导航仅消费当前光标命中的指令，不丢弃已有草稿。
+      const textarea = composerTextareaRef.current;
+      const trigger = composerTrigger;
+      if (!textarea || trigger?.kind !== "slash" || textarea.value !== draft ||
+        textarea.selectionStart !== trigger.end || textarea.selectionEnd !== trigger.end) return;
+      const current = detectComposerTrigger(draft, textarea.selectionStart);
+      if (current?.kind !== "slash" || current.start !== trigger.start || current.query !== trigger.query) return;
+      if (/\S/.test(draft.charAt(current.end))) return;
+      const remainder = draft.slice(0, current.start) + draft.slice(current.end);
+      setDraft((value) => value === draft ? remainder : value);
+      const generation = generationRef.current;
+      window.setTimeout(() => {
+        if (generationRef.current === generation && composerTextareaRef.current === textarea &&
+          document.activeElement === textarea && textarea.value === remainder) {
+          textarea.setSelectionRange(current.start, current.start);
+        }
+      }, 0);
+    } else {
+      setDraft("");
+    }
     switch (cmd.id) {
       case "review":
         setDraft("帮我审查当前 Git 变更，指出潜在风险和测试缺口。");

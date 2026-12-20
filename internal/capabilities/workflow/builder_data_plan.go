@@ -1,4 +1,4 @@
-// [INPUT]: 已冻结的草案形状和操作者逐节点指定的小型文本运算。
+// [INPUT]: 已冻结的草案形状和操作者逐节点指定的严格、有界文本绑定。
 // [OUTPUT]: 可审阅的确定性执行计划、依赖波次及实际数据和人工门状态。
 // [POS]: 内置仅处理文本；模型须显式注入窄端口且保持串行，不读项目或调用工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -7,14 +7,13 @@
 package workflow
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/fxbin/cairn/internal/canonicaljson"
 )
 
 const (
@@ -33,6 +32,45 @@ type BuilderDataBinding struct {
 	NodeID    string  `json:"node_id"`
 	Operation string  `json:"operation"`
 	Text      *string `json:"text,omitempty"`
+}
+
+// DecodeBuilderDataBindings 在解释或补写输入前，拒绝重复或非约定字段；
+// text 缺省与 null 都保留为 nil，具体节点是否允许留空由原编译器决定。
+func DecodeBuilderDataBindings(raw []byte) ([]BuilderDataBinding, error) {
+	bad := fmt.Errorf("%w: expected bounded data bindings with exact member names", ErrConflict)
+	if len(raw) == 0 || len(raw) > builderDataLimit {
+		return nil, bad
+	}
+	normal, err := canonicaljson.NormalizeObjectMembers(raw)
+	if err != nil {
+		return nil, bad
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(normal, &envelope) != nil || len(envelope) != 1 {
+		return nil, bad
+	}
+	var entries []json.RawMessage
+	if json.Unmarshal(envelope["bindings"], &entries) != nil || len(entries) == 0 || len(entries) >= builderNodeLimit {
+		return nil, bad
+	}
+	bindings := make([]BuilderDataBinding, len(entries))
+	for i, entry := range entries {
+		var members map[string]json.RawMessage
+		if json.Unmarshal(entry, &members) != nil || members["node_id"] == nil || members["operation"] == nil {
+			return nil, bad
+		}
+		for key := range members {
+			switch key {
+			case "node_id", "operation", "text":
+			default:
+				return nil, bad
+			}
+		}
+		if json.Unmarshal(entry, &bindings[i]) != nil {
+			return nil, bad
+		}
+	}
+	return bindings, nil
 }
 
 // BuilderDataStep 固定用户绑定的操作和数据来源；不包含草案提示词。
@@ -75,27 +113,22 @@ func CompileBuilderModelDataPlan(draft BuilderDraft, raw []byte) (BuilderDataPla
 // compileBuilderDataPlan 以同一来源规则核验根数据、拓扑和实际绑定。
 func compileBuilderDataPlan(draft BuilderDraft, raw []byte, model bool) (BuilderDataPlan, error) {
 	bad := fmt.Errorf("%w: data plan requires one allowed operation per non-human node", ErrConflict)
-	if len(raw) == 0 || len(raw) > builderDataLimit || !utf8.Valid(raw) || len(draft.Nodes) < 2 || len(draft.Nodes) > builderNodeLimit {
+	if len(draft.Nodes) < 2 || len(draft.Nodes) > builderNodeLimit {
 		return BuilderDataPlan{}, bad
 	}
 	nodes, waves, err := normalizeBuilderGraph(draft.Nodes)
 	if err != nil {
 		return BuilderDataPlan{}, err
 	}
-	var input struct {
-		Bindings []BuilderDataBinding `json:"bindings"`
+	input, err := DecodeBuilderDataBindings(raw)
+	if err != nil {
+		return BuilderDataPlan{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
+	if len(input) != len(nodes)-1 {
 		return BuilderDataPlan{}, bad
 	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err != io.EOF || len(input.Bindings) != len(nodes)-1 {
-		return BuilderDataPlan{}, bad
-	}
-	bindings := make(map[string]BuilderDataBinding, len(input.Bindings))
-	for _, binding := range input.Bindings {
+	bindings := make(map[string]BuilderDataBinding, len(input))
+	for _, binding := range input {
 		if _, exists := bindings[binding.NodeID]; exists {
 			return BuilderDataPlan{}, bad
 		}
