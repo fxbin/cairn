@@ -1,5 +1,5 @@
 // [INPUT]: 受限文件读取、清单与本域同步原语。
-// [OUTPUT]: 校验并发布声明式内容包。
+// [OUTPUT]: 校验并发布声明式内容包，保存启停标记。
 // [POS]: Runtime 内容发布，不依赖技能实现。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -322,6 +323,10 @@ func (store PackageStore) SetPackageEnabled(name string, enabled bool) error {
 	}
 	marker := filepath.Join(target, packageDisabledFile)
 	if enabled {
+		// Windows 目录句柄不支持同步，保留既有移除语义，不承诺目录同步。
+		if runtime.GOOS != "windows" {
+			return enablePackageInDirectory(target, info)
+		}
 		if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errors.New("enable package failed")
 		}
@@ -335,6 +340,32 @@ func (store PackageStore) SetPackageEnabled(name string, enabled bool) error {
 		return errors.New("disable package failed")
 	}
 	return errors.Join(file.Sync(), file.Close(), syncDirectory(target))
+}
+
+// enablePackageInDirectory 通过同一目录句柄移除标记和同步，成功移除后不把同步错误说成未移除。
+func enablePackageInDirectory(target string, expected os.FileInfo) (err error) {
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return errors.New("open installed package directory failed")
+	}
+	removed := false
+	defer func() {
+		if closeErr := root.Close(); removed && (err != nil || closeErr != nil) {
+			err = errors.New("package disable marker removed but directory sync was not confirmed")
+		}
+	}()
+	actual, err := root.Stat(".")
+	if err != nil || !actual.IsDir() || !os.SameFile(expected, actual) {
+		return errors.New("installed package directory changed or is unavailable")
+	}
+	if err := root.Remove(packageDisabledFile); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return errors.New("enable package failed")
+	}
+	removed = true
+	return syncPackageDirectory(root, ".")
 }
 
 // packageDigest 计算内容包清单原始字节的稳定摘要。
