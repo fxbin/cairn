@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Task Center 的工作区、任务标识和 Wails 时间线分页。
  * [OUTPUT]: 显示事件、来源缺口及原始运行与验证入口。
- * [POS]: 展开后只读查询。翻页保留旧记录并忽略失效请求。
+ * [POS]: 展开后只读查询。续页失败保留上次成功记录，可重试原游标或从最新重读。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
@@ -56,19 +56,23 @@ interface TaskTimelineProps {
   onOpenEvidence: (runId: string) => void;
 }
 
-/** 通过同一工作区和任务身份续读时间线。刷新时从最新记录重新开始。 */
-export function TaskTimeline({ workspace, taskId, onOpenRun, onOpenEvidence }: TaskTimelineProps) {
+/** 按工作区与任务身份隔离时间线及其只读请求。 */
+export function TaskTimeline(props: TaskTimelineProps) {
+  return <TaskTimelineReader key={JSON.stringify([props.workspace, props.taskId])} {...props} />;
+}
+
+/** 续页使用已读取的原游标；手动刷新时从最新记录重新开始。 */
+function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: TaskTimelineProps) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<TaskTimelinePage | null>(null);
   const [request, setRequest] = useState({ cursor: "", version: 0 });
   const [busy, setBusy] = useState(true);
-  const [readError, setReadError] = useState(false);
+  const [readError, setReadError] = useState<"latest" | "older" | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let live = true;
     setBusy(true);
-    setReadError(false);
     void desktop.taskTimeline({ workspace, task_id: taskId, cursor: request.cursor }).then(
       (value) => {
         if (!live) return;
@@ -83,17 +87,26 @@ export function TaskTimeline({ workspace, taskId, onOpenRun, onOpenEvidence }: T
           const seen = new Set(kept.map((entry) => entry.id));
           return { ...value, entries: [...kept, ...value.entries.filter((entry) => !seen.has(entry.id))] };
         });
+        setReadError(null);
         setBusy(false);
       },
-      () => { if (live) { setPage(null); setReadError(true); setBusy(false); } },
+      () => {
+        if (!live) return;
+        // 锚点无法核验或其他读取失败时，旧页只作上次成功的记录，不代表本次查证结果。
+        if (!request.cursor) setPage(null);
+        setReadError(request.cursor ? "older" : "latest");
+        setBusy(false);
+      },
     );
     return () => { live = false; };
   }, [open, workspace, taskId, request]);
 
   const read = (cursor = "") => {
     setBusy(true);
-    setReadError(false);
-    if (!cursor) setPage(null);
+    if (!cursor) {
+      setPage(null);
+      setReadError(null);
+    }
     setRequest((previous) => ({ cursor, version: previous.version + 1 }));
   };
 
@@ -104,8 +117,11 @@ export function TaskTimeline({ workspace, taskId, onOpenRun, onOpenEvidence }: T
       setOpen(expanded);
     }}>
       <summary>任务时间线</summary>
-      {open && busy && <p role="status">正在读取任务时间线</p>}
-      {open && readError && <p role="alert">无法读取任务时间线。请从最新记录重新读取。</p>}
+      {open && busy && <p role="status">{request.cursor ? "正在读取更早记录" : "正在读取任务时间线"}</p>}
+      {open && readError === "latest" && <p role="alert">无法读取任务时间线。请从最新记录重新读取。</p>}
+      {open && readError === "older" && (
+        <p role="alert">未能读取更早记录。以下保留上次成功读取的记录，本次未重新核验。</p>
+      )}
       {open && page && (
         <>
           {page.gaps.length > 0 && (
@@ -135,7 +151,9 @@ export function TaskTimeline({ workspace, taskId, onOpenRun, onOpenEvidence }: T
                     查看运行 · {entry.run_id}
                   </button>
                 )}
-                {entry.run_id && (entry.kind === "verification_finished" || entry.kind === "task_accepted") && (
+                {/* 运行证据仍可独立查阅；过时的任务验收锚点不能借原运行证明。 */}
+                {entry.run_id && (entry.kind === "verification_finished" ||
+                  (entry.kind === "task_accepted" && readError !== "older")) && (
                   <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(entry.run_id!)}>
                     {entry.kind === "task_accepted" ? "查看原验收运行的证据" : "查看运行验证证据"}
                   </button>
@@ -147,7 +165,12 @@ export function TaskTimeline({ workspace, taskId, onOpenRun, onOpenEvidence }: T
       )}
       {open && (
         <div className="wb-wf-history-actions">
-          <button type="button" disabled={busy} onClick={() => read()}>重新读取</button>
+          <button type="button" disabled={busy} onClick={() => read()}>
+            {readError === "older" ? "从最新记录重新读取" : "重新读取"}
+          </button>
+          {readError === "older" && request.cursor && (
+            <button type="button" disabled={busy} onClick={() => read(request.cursor)}>重试读取更早记录</button>
+          )}
           {page?.next_cursor && !readError && (
             <button type="button" disabled={busy} onClick={() => read(page.next_cursor)}>读取更早记录</button>
           )}
