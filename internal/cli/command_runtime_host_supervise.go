@@ -79,7 +79,7 @@ func (command Command) runtimeHostSupervise(ctx context.Context, args []string) 
 	if code := command.checkHostSupervisorBatch(passCtx, label, initial, entries, *checkOnly); code != ExitOK || *checkOnly {
 		return code
 	}
-	return command.withRuntimeHostControl(passCtx, label, initial, func(root *os.Root) error {
+	return command.withRuntimeHostControl(passCtx, label, initial, func(root *os.Root, _ string) error {
 		if err := app.WriteRuntimeHostMarker(root, hostDispatchLock); err != nil {
 			return err
 		}

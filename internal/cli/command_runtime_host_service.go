@@ -1,5 +1,5 @@
 // [INPUT]: 一次已准备任务的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
-// [OUTPUT]: 本地等待关闭、取消请求或原任务结果，控制标记不证明 Run 已经叫停。
+// [OUTPUT]: 单任务原选择、取消请求或原任务结果，控制回执不证明 Run 已经启动或叫停。
 // [POS]: 只作为操作者手动启动的进程运行，不安装、自启动、杀 PID、派发队列或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -74,14 +74,19 @@ func hostControlStillBound(scope app.RuntimeHostControlScope, id string, info os
 
 // runtimeHostControlledRun 将一次原首启连接到窄取消入口，不让控制文件参与执行许可。
 func (command Command) runtimeHostControlledRun(ctx context.Context, label string, scope app.TaskScope, id app.TaskID, options app.PreparedTaskFirstStartOptions) int {
-	return command.withRuntimeHostControl(ctx, label, scope, nil, func(runCtx context.Context, scope app.TaskScope, _ *os.Root) int {
+	selection := app.RuntimeHostSelectedTask{
+		Task: id, Revision: options.Revision, Workflow: string(options.WorkflowID), DefinitionRevision: options.DefinitionRevision,
+	}
+	return command.withRuntimeHostControl(ctx, label, scope, func(root *os.Root, hostID string) error {
+		return app.WriteRuntimeHostSelection(root, hostID, selection)
+	}, func(runCtx context.Context, scope app.TaskScope, _ *os.Root) int {
 		view, err := command.Service.StartManualHostPreparedTask(runCtx, scope, id, options)
 		return command.reportTaskExecution(label, false, view, err)
 	})
 }
 
 // withRuntimeHostControl 保有单进程的私有取消通道；可选准备只登记本地审阅范围。
-func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, prepare func(*os.Root) error,
+func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, prepare func(*os.Root, string) error,
 	run func(context.Context, app.TaskScope, *os.Root) int) int {
 	if ctx.Err() != nil {
 		return ExitCancelled
@@ -117,7 +122,7 @@ func (command Command) withRuntimeHostControl(ctx context.Context, label string,
 	defer root.Close()
 	defer app.WriteRuntimeHostMarker(root, app.RuntimeHostClosedMarker)
 	if prepare != nil {
-		if err := prepare(root); err != nil {
+		if err := prepare(root, hostID); err != nil || !hostControlStillBound(control, hostID, info) {
 			fmt.Fprintln(command.Stderr, label+": control setup unavailable")
 			return ExitFailed
 		}
