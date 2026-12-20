@@ -43,6 +43,9 @@ func credentialFreeCommand(args []string) bool {
 	if len(args) >= 2 && (args[0] == "package" || args[0] == "packages") && args[1] == "inspect" {
 		return true
 	}
+	if len(args) >= 2 && (args[0] == "skills" || args[0] == "skill") && args[1] == "inspect-source" {
+		return true
+	}
 	if len(args) >= 2 && args[0] == "workflow" && args[1] == "builder-agent-root-pair" {
 		return true
 	}

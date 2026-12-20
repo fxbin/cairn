@@ -8,6 +8,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -19,6 +20,21 @@ import (
 	"github.com/fxbin/cairn/internal/runtime/tools"
 	"github.com/fxbin/cairn/internal/runtime/userdir"
 )
+
+// InspectSkillSource 独立核验显式来源，不查询原生、共享或用户技能目录。
+func (Service) InspectSkillSource(ctx context.Context, source string) (skills.SkillSourceInspection, error) {
+	if err := ctx.Err(); err != nil {
+		return skills.SkillSourceInspection{}, err
+	}
+	report, err := skills.InspectSkillSource(source, openSkillPackageView)
+	if err != nil {
+		return skills.SkillSourceInspection{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return skills.SkillSourceInspection{}, err
+	}
+	return report, nil
+}
 
 // SkillStoreFor 解析原生安装目录；工作区目标先经过 Workspace.Resolve 防止逃逸。
 func (service Service) SkillStoreFor(workspace, scope string) (skills.SkillStore, error) {

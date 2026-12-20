@@ -781,6 +781,11 @@ export interface BuilderCandidateRequest {
   proposal: string;
 }
 
+// Only preview may interpret the single proposal payload as temporary role input.
+export interface BuilderCandidatePreviewRequest extends BuilderCandidateRequest {
+  preview_mode?: "case-assignment";
+}
+
 export interface BuilderCandidateSaveRequest extends BuilderCandidateRequest {
   draft_id: string;
   expected_revision: number;

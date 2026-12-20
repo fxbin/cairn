@@ -10,6 +10,7 @@ import { desktop } from "../desktop/client";
 import type { BuilderCandidateView, BuilderReviewView, BuilderSourceReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
 import WorkflowBuilderAgentSeries from "./WorkflowBuilderAgentSeries";
 import WorkflowBuilderAgent from "./WorkflowBuilderAgent";
+import WorkflowBuilderCaseAssignment from "./WorkflowBuilderCaseAssignment";
 import WorkflowBuilderDataRun from "./WorkflowBuilderDataRun";
 import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
 
@@ -173,6 +174,7 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
     <details className="wb-wf-history-record">
       <summary>流程草案与排期预览</summary>
       <p>复核候选或查看已保存的固定版本。生成、保存和启动分别确认，时间预览不注册排期。</p>
+      <WorkflowBuilderCaseAssignment workspace={workspace} />
       <fieldset disabled={busy}>
         <label>草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); clearDraft(); }} /></label>
         <label>基准版本（新草案填 0） <input type="number" min="0" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>

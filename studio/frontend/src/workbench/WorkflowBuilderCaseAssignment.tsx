@@ -1,0 +1,96 @@
+// [INPUT]: 当前工作区、单一事项和两个角色的显式分工。
+// [OUTPUT]: 仅在当前表单内查看已核对的临时依赖草案。
+// [POS]: 复用只读候选预览，不连接保存、排期或运行。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+// Author: fxbin
+import { useEffect, useRef, useState } from "react";
+import { desktop } from "../desktop/client";
+import type { BuilderCandidateView } from "../desktop/types";
+
+const fields = [
+  { key: "name", label: "角色名称", limit: 64 },
+  { key: "responsibility", label: "职责", limit: 160 },
+  { key: "deliverable", label: "预期交付", limit: 120 },
+] as const;
+const roleNames = ["角色一", "角色二"] as const;
+type Role = Record<(typeof fields)[number]["key"], string>;
+const emptyRole = (): Role => ({ name: "", responsibility: "", deliverable: "" });
+const phases: Record<string, string> = { analyse: "独立分工", summarize: "汇总", human: "人工核对" };
+
+// 切换工作区时替换整个表单，旧请求不能重新显示旧证据。
+export default function WorkflowBuilderCaseAssignment({ workspace }: { workspace: string }) {
+  return <CaseAssignmentForm key={workspace} workspace={workspace} />;
+}
+
+function CaseAssignmentForm({ workspace }: { workspace: string }) {
+  const [intent, setIntent] = useState("");
+  const [roles, setRoles] = useState(() => [emptyRole(), emptyRole()]);
+  const [view, setView] = useState<BuilderCandidateView | null>(null);
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
+  const request = useRef({ generation: 0, pending: false });
+  useEffect(() => () => { request.current.generation++; }, []);
+  const ready = Boolean(intent.trim()) && roles.every((role) => fields.every(({ key }) => role[key].trim()));
+  const nodes = new Map(view?.draft.nodes.map((node) => [node.id, node]));
+
+  function invalidate() {
+    request.current.generation++;
+    request.current.pending = false;
+    setStatus("idle");
+    setView(null);
+  }
+
+  async function preview() {
+    if (!ready || request.current.pending) return;
+    invalidate();
+    const generation = request.current.generation;
+    request.current.pending = true;
+    setStatus("loading");
+    try {
+      const result = await desktop.previewWorkflowBuilderCandidate({
+        workspace, intent, proposal: JSON.stringify({ roles }), preview_mode: "case-assignment",
+      });
+      if (request.current.generation !== generation) return;
+      if (!result.review_only || !result.digest) throw new Error("invalid preview");
+      setView(result);
+      setStatus("idle");
+    } catch {
+      if (request.current.generation === generation) setStatus("failed");
+    } finally {
+      if (request.current.generation === generation) request.current.pending = false;
+    }
+  }
+
+  return <details>
+    <summary>单事项双角色分工</summary>
+    <p>为这件事填写两套不同的职责和交付。预览不会保存、启动任务或请求模型。</p>
+    <form aria-label="单事项双角色分工" onSubmit={(event) => { event.preventDefault(); void preview(); }}>
+      <label>事项目标 <input value={intent} maxLength={512} onChange={(event) => {
+        const value = event.target.value;
+        invalidate();
+        setIntent(value);
+      }} /></label>
+      {roles.map((role, index) => <fieldset key={roleNames[index]}>
+        <legend>{roleNames[index]}</legend>
+        {fields.map(({ key, label, limit }) => <label key={key}>{label} <input value={role[key]} maxLength={limit} onChange={(event) => {
+          const value = event.target.value;
+          invalidate();
+          setRoles((prior) => prior.map((item, roleIndex) => roleIndex === index ? { ...item, [key]: value } : item));
+        }} /></label>)}
+      </fieldset>)}
+      <button type="submit" className="wb-secondary" disabled={!ready || status === "loading"}>预览分工</button>
+    </form>
+    {status === "loading" && <p role="status">正在核对分工…</p>}
+    {status === "failed" && <p role="alert">未生成预览。请检查两个角色是否重名、职责是否重复，或缩短目标和分工后重试。</p>}
+    {view && <section aria-label="已核对的分工预览">
+      <h3>{view.draft.name}（仅预览）</h3>
+      <ol aria-label="分工依赖">
+        {view.dependency_waves.map((wave) => <li key={wave.join(":")}>
+          <ul>{wave.map((id) => {
+            const node = nodes.get(id);
+            return node && <li key={id}><strong>{phases[node.kind] ?? node.kind}</strong>：{node.goal}</li>;
+          })}</ul>
+        </li>)}
+      </ol>
+    </section>}
+  </details>;
+}
