@@ -134,6 +134,7 @@ import type {
   InitialGoalHandoffView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
+  GoalHandoffRemainingView,
   GoalBatchDraftRequest,
   GoalBatchDraftView,
   PreparedTaskBindingReviewRequest,
@@ -266,6 +267,7 @@ interface DesktopBindings {
   PrepareReviewedTaskPlan(request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt>;
   BuildInitialGoalHandoff(request: InitialGoalHandoffRequest): Promise<InitialGoalHandoffView>;
   InspectGoalHandoff(request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection>;
+  CheckGoalHandoffRemaining(request: GoalHandoffInspectionRequest): Promise<GoalHandoffRemainingView>;
   PreviewGoalBatchDraft(request: GoalBatchDraftRequest): Promise<GoalBatchDraftView>;
   ReadPreparedTaskBinding(request: PreparedTaskBindingReviewRequest): Promise<PreparedTaskBindingReview>;
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
- * [OUTPUT]: 宿主核验的任务进度、待对账运行定位、标准覆盖及原生只读续批草案，不从文件直接渲染进度。
+ * [OUTPUT]: 宿主核验的任务进度、待对账运行定位、标准覆盖、原生只读续批草案和后续计划锚点核对，不从文件直接渲染进度。
  * [POS]: 只读任务中心面板，核验反馈不移动键盘焦点，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import { useEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
-import type { GoalBatchDraftView, GoalHandoffInspection } from "../desktop/types";
+import type { GoalBatchDraftView, GoalHandoffInspection, GoalHandoffRemainingView } from "../desktop/types";
 
 // 与 App 的 GoalHandoffMaxBytes 一致；宿主再次独立校验。
 const maxHandoffBytes = 16 * 1024;
@@ -33,6 +33,35 @@ const reviewHints = new Map<string, string>([
   ["locate_prepared_start", "首个步骤尚未派发。使用原交接文件定位已准备的工作流，不要另建。"],
 ]);
 
+const remainingObservations = new Map<string, string>([
+  ["anchor_matches", "冻结计划锚点相符"],
+  ["task_revision_changed", "任务修订已改变"],
+  ["definition_revision_changed", "计划定义修订已改变"],
+  ["plan_drift", "计划摘要已变化"],
+  ["task_missing", "任务缺失"],
+  ["plan_missing", "尚无已保存计划"],
+  ["existing_task_work", "已有准备或执行记录"],
+  ["task_not_active", "任务不再活动"],
+  ["external_issue_task", "此项来自外部议题"],
+  ["plan_invalid", "已保存计划不符合预期"],
+  ["unavailable", "暂无法核对"],
+]);
+
+/** 只消费同一交接已知后续行的检查结果，不从缺失行或位置推断任何状态。 */
+function remainingMatches(inspection: GoalHandoffInspection, current: GoalHandoffRemainingView): boolean {
+  const { preview, items } = inspection.progress;
+  const offset = preview.accepted_prefix + 1;
+  const tail = items.slice(offset);
+  return current.sequence_digest === preview.sequence_digest && current.current_task_id === preview.task_id &&
+    current.current_status === preview.status && current.total === preview.total && current.accepted_prefix === preview.accepted_prefix &&
+    Array.isArray(current.remaining_plan_checks) && tail.length === preview.total - offset &&
+    current.remaining_plan_checks.length === tail.length && current.remaining_plan_checks.every((row, i) => {
+      const item = tail[i];
+      return row.position === offset + i + 1 && item.position === row.position && item.status === "not_evaluated" &&
+        item.task_id === row.task_id && item.criterion_id === row.criterion_id && remainingObservations.has(row.observation);
+    });
+}
+
 /** 宿主已核验的当前待对账项，只用于定位任务详情。 */
 export interface GoalReconcileTarget {
   taskId: string;
@@ -51,13 +80,17 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
   const [view, setView] = useState<GoalHandoffInspection | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [verifiedHandoff, setVerifiedHandoff] = useState("");
+  const [verification, setVerification] = useState<{ workspace: string; handoff: string } | null>(null);
+  const verifiedHandoff = verification?.workspace === workspace ? verification.handoff : "";
+  const [remaining, setRemaining] = useState<GoalHandoffRemainingView["remaining_plan_checks"] | null>(null);
+  const [remainingError, setRemainingError] = useState("");
+  const [remainingBusy, setRemainingBusy] = useState(false);
   const [budget, setBudget] = useState("");
   const [draft, setDraft] = useState<GoalBatchDraftView | null>(null);
   const [draftError, setDraftError] = useState("");
   const [draftBusy, setDraftBusy] = useState(false);
   const generation = useRef(0);
-  useEffect(() => () => { generation.current++; }, []);
+  useEffect(() => () => { generation.current++; }, [workspace]);
 
   function clearDraft() {
     setDraft(null);
@@ -65,14 +98,21 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
     setDraftBusy(false);
   }
 
+  function clearRemaining() {
+    setRemaining(null);
+    setRemainingError("");
+    setRemainingBusy(false);
+  }
+
   function select(next: File | null) {
     generation.current++;
     onResetReconcile?.();
     setView(null);
     setBusy(false);
-    setVerifiedHandoff("");
+    setVerification(null);
     setBudget("");
     clearDraft();
+    clearRemaining();
     const invalid = next !== null && (next.size === 0 || next.size > maxHandoffBytes);
     setError(invalid ? "交接文件必须是非空 JSON，且不超过 16 KiB。" : "");
     setFile(invalid ? null : next);
@@ -85,15 +125,16 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
     setBusy(true);
     setView(null);
     setError("");
-    setVerifiedHandoff("");
+    setVerification(null);
     setBudget("");
     clearDraft();
+    clearRemaining();
     try {
       const handoff = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       if (id !== generation.current) return;
       const result = await desktop.inspectGoalHandoff({ workspace, handoff });
       if (id === generation.current) {
-        setVerifiedHandoff(handoff);
+        setVerification({ workspace, handoff });
         setView(result);
       }
     } catch {
@@ -104,6 +145,10 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
   }
 
   const preview = view?.progress.preview;
+  const canCheckRemaining = desktop.nativeGoalRemainingCheckAvailable?.() === true && verifiedHandoff !== "" &&
+    preview?.review_only === true && !!preview.sequence_digest && !!preview.task_id &&
+    (preview.status === "review_required" || preview.status === "blocked") && preview.total > preview.accepted_prefix + 1 &&
+    view?.progress.items[preview.accepted_prefix]?.blocker?.reason !== "request_budget_requires_no_async_delegation";
   const canDraft = desktop.nativeGoalDraftAvailable() && verifiedHandoff !== "" &&
     preview?.status === "listed_tasks_accepted" && (view?.coverage.uncovered_required_criteria ?? 0) > 0;
   const validBudget = /^[1-9][0-9]{0,19}$/.test(budget) && (budget.length < 20 || budget <= "18446744073709551615");
@@ -129,6 +174,33 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
     }
   }
 
+  async function inspectRemaining() {
+    if (!view || !canCheckRemaining || busy || remainingBusy) return;
+    const id = ++generation.current;
+    setRemaining(null);
+    setRemainingError("");
+    setRemainingBusy(true);
+    const discard = () => {
+      setView(null);
+      setVerification(null);
+      onResetReconcile?.();
+      setRemainingError("无法按上次进度核对后续计划，请先重新读取交接。");
+    };
+    try {
+      const checked = await desktop.checkGoalHandoffRemaining({ workspace, handoff: verifiedHandoff });
+      if (id !== generation.current) return;
+      if (!remainingMatches(view, checked)) {
+        discard();
+        return;
+      }
+      setRemaining(checked.remaining_plan_checks);
+    } catch {
+      if (id === generation.current) discard();
+    } finally {
+      if (id === generation.current) setRemainingBusy(false);
+    }
+  }
+
   return (
     <details className="wb-wf-history-record">
       <summary>目标任务与验收标准</summary>
@@ -140,6 +212,18 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
       </p>
       {error && <p role="alert">{error}</p>}
       {view && <GoalFacts view={view} onInspectReconcile={onInspectReconcile} />}
+      {canCheckRemaining && <section aria-label="后续计划锚点">
+        <button type="button" disabled={remainingBusy || busy} onClick={() => void inspectRemaining()}>
+          {remainingBusy ? "正在核对后续计划…" : "核对后续冻结计划"}
+        </button>
+        {remaining && <>
+          <p>仅核对本次读取的后续计划；不表示可运行、任务已验收或整批状态同时有效。</p>
+          <ol start={remaining[0]?.position}>{remaining.map((item) => <li key={item.position}>
+            <code>{item.task_id}</code> · {item.criterion_id} · {remainingObservations.get(item.observation)}
+          </li>)}</ol>
+        </>}
+      </section>}
+      {remainingError && <p role="alert">{remainingError}</p>}
       {canDraft && <section className="wb-wf-history-record" aria-label="下一批任务草案">
         <h3>下一批任务草案</h3>
         <p>最多列出 8 个未覆盖的必需标准。预算仅作建议，不会创建任务、批准或执行。</p>
