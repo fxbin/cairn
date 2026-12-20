@@ -46,8 +46,11 @@ func credentialFreeCommand(args []string) bool {
 	if len(args) >= 2 && (args[0] == "skills" || args[0] == "skill") && args[1] == "inspect-source" {
 		return true
 	}
-	if len(args) >= 2 && args[0] == "workflow" && args[1] == "builder-agent-root-pair" {
-		return true
+	if len(args) >= 2 && args[0] == "workflow" {
+		switch args[1] {
+		case "builder-agent-root-pair", "builder-agent-join-target-preview", "builder-agent-role-inspect":
+			return true
+		}
 	}
 	if len(args) >= 3 && args[0] == "runtime-host" && (args[1] == "service" || args[1] == "recovery") && args[2] == "status" {
 		return true

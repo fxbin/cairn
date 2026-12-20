@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察、冻结角色卡）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -712,6 +712,8 @@ Usage:
   cairn workflow builder-agent-template dual-review --intent <text> [scope flags] --json
   cairn workflow builder-agent-template case-assignment --roles <file> --intent <text> --workspace <path> --state-dir <path> [--config <path>] --json
     Offline template: two independent reviews, then synthesis and a human gate. Does not save, schedule or run.
+  cairn workflow builder-agent-role-inspect <draft-id> --revision <n> --draft-digest <sha256:...> --role <role-a|role-b> --workspace <path> --state-dir <path> [--json]
+    Read one frozen case role and static limits; no configuration or runtime access (does not take --config).
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json
   cairn workflow builder-agent-preview <draft-id> --revision <n> --preset <name> --launch-id <id> [scope flags] [--json]

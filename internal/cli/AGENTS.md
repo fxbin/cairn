@@ -57,6 +57,7 @@ command_workflow_recurring.go: 有限周期审阅、确认、撤销和只读结�
 command_workflow_builder_agent_series.go: 有限 Agent 前台周期审阅、运行和冷读退出回执；读取不装配 Provider。
 command_workflow_builder.go: 只读审查候选，并按显式摘要冻结草案；可直接接收未改写的生成记录，不派发。
 command_workflow_builder_agent_draft.go: 受限 Agent 草案的命名预设、离线双角度模板和显式单事项双角色分工，均只输出可独立确认的候选。
+command_workflow_builder_agent_role_inspect.go: 显式冷读被冻结的一份单事项角色及模板静态上限，不读取当前配置或给出运行批准。
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次，并显示直接前序阻塞。
 command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
 command_workflow_builder_fixed_pair.go: 一次性本机固定响应双根审阅、确认与回执冷读；整波未确认时可显示逐根落盘摘要；两个完整根与原固定响应文件均核对后可显式预览文本汇合，不执行下游或验收。
