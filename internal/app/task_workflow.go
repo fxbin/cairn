@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。目标首派发可绑定精确工作流链头；工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。目标首派发可绑定精确工作流链头；创建时可附前台来源；工作流和 Run Journal 分别保存推进与运行事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -171,7 +171,11 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	if workflow.IsScheduleDispatchWorkflowID(workflow.ID(view.WorkflowBinding.WorkflowID)) {
 		return view, false, ErrScheduleInitialStartRequired
 	}
-	if err := ensureTaskWorkflowInstance(ctx, scope, view.Task); err != nil {
+	var launch *workflow.HostLaunchRecordV1
+	if prepared != nil && prepared.hostLaunchDigest != "" {
+		launch = &workflow.HostLaunchRecordV1{LaunchSHA256: prepared.hostLaunchDigest, PreparedRevision: view.Revision}
+	}
+	if err := ensureTaskWorkflowInstanceWithLaunch(ctx, scope, view.Task, launch); err != nil {
 		return view, false, err
 	}
 	if err := view.AttachWorkflow(); err != nil {
@@ -269,11 +273,23 @@ func freezeTaskWorkflowDefinition(scope TaskScope, current task.Task, definition
 
 // ensureTaskWorkflowInstance 只允许准备阶段创建预分配的实例。重试核对同一创建锚点。
 func ensureTaskWorkflowInstance(ctx context.Context, scope TaskScope, current task.Task) error {
+	return ensureTaskWorkflowInstanceWithLaunch(ctx, scope, current, nil)
+}
+
+// ensureTaskWorkflowInstanceWithLaunch 只在首次创建处记录此次显式来源，绝不对已存在的实例补写或据此续跑。
+func ensureTaskWorkflowInstanceWithLaunch(ctx context.Context, scope TaskScope, current task.Task, launch *workflow.HostLaunchRecordV1) error {
 	binding := current.WorkflowBinding
 	if binding == nil || binding.Attached || current.State != task.Active {
 		return ErrTaskTransition
 	}
+	if launch != nil && (current.Revision != launch.PreparedRevision || binding.MaxModelRequests == 0 ||
+		binding.RecurringSeriesID != "" || binding.ReviewedPlanDigest == "" || binding.WorkflowID != limitedReviewedWorkflowID(*binding)) {
+		return ErrTaskConflict
+	}
 	_, err := readTaskWorkflowSnapshot(ctx, scope.StateDir, current.WorkspaceHash, current)
+	if launch != nil && err == nil {
+		return ErrTaskConflict
+	}
 	if !errors.Is(err, ErrWorkflowNotFound) {
 		return err
 	}
@@ -295,7 +311,7 @@ func ensureTaskWorkflowInstance(ctx context.Context, scope TaskScope, current ta
 		return err
 	}
 	if binding.ReviewedPlanDigest != "" {
-		_, err = createReviewedTaskWorkflowInstance(ctx, scope, current, definition, ref)
+		_, err = createReviewedTaskWorkflowInstance(ctx, scope, current, definition, ref, launch)
 	} else {
 		_, err = createWorkflowInstanceAt(ctx, WorkflowScope(scope), current.WorkspaceHash, definition, ref, workflow.ID(binding.WorkflowID), string(current.ID))
 	}

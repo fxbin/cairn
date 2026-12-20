@@ -1,5 +1,5 @@
 // [INPUT]: 一次已准备任务的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
-// [OUTPUT]: 单任务原选择、取消请求或原任务结果；缺少自身关闭回执不伪装成宿主成功退出。
+// [OUTPUT]: 单任务原选择、显式选择的创建摘要、取消请求或原任务结果；缺少自身关闭回执不伪装成宿主成功退出。
 // [POS]: 只作为操作者手动启动的进程运行，不安装、自启动、杀 PID、派发队列或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -81,13 +81,19 @@ func hostControlStillBound(scope app.RuntimeHostControlScope, id string, info os
 }
 
 // runtimeHostControlledRun 将一次原首启连接到窄取消入口，不让控制文件参与执行许可。
-func (command Command) runtimeHostControlledRun(ctx context.Context, label string, scope app.TaskScope, id app.TaskID, options app.PreparedTaskFirstStartOptions) int {
+func (command Command) runtimeHostControlledRun(ctx context.Context, label string, scope app.TaskScope, id app.TaskID, options app.PreparedTaskFirstStartOptions, recordLaunch bool) int {
 	selection := app.RuntimeHostSelectedTask{
 		Task: id, Revision: options.Revision, Workflow: string(options.WorkflowID), DefinitionRevision: options.DefinitionRevision,
 	}
+	var launchID string
 	return command.withRuntimeHostControl(ctx, label, scope, hostControlSingleTask, func(root *os.Root, hostID string) error {
+		launchID = hostID
 		return app.WriteRuntimeHostSelection(root, hostID, selection)
 	}, func(runCtx context.Context, scope app.TaskScope, _ *os.Root) int {
+		if recordLaunch {
+			view, err := command.Service.StartManualHostPreparedTaskWithLaunchRecord(runCtx, scope, id, options, launchID)
+			return command.reportTaskExecution(label, false, view, err)
+		}
 		view, err := command.Service.StartManualHostPreparedTask(runCtx, scope, id, options)
 		return command.reportTaskExecution(label, false, view, err)
 	})

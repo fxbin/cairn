@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖domain 身份与冻结二进制哈希编码。
- * [OUTPUT]: 提供工作流事件、任务身份锚点、链校验与 Snapshot 投影。
+ * [OUTPUT]: 提供工作流事件、任务及可选前台启动来源锚点、链校验与 Snapshot 投影。
  * [POS]: 能力的事实合同；SQLite 叶子和 App 共用同一重放。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -99,17 +99,24 @@ const (
 	StepKindAccept = "accept"
 )
 
+// HostLaunchRecordV1 只为单任务前台首启标记创建来源，不证明工作流挂接、步骤启动、进程存活或执行权。
+type HostLaunchRecordV1 struct {
+	LaunchSHA256     string `json:"launch_sha256"`
+	PreparedRevision uint64 `json:"prepared_revision"`
+}
+
 // RunCreatedPayload 是 workflow_run_created 的负载。Task 为可选的任务制品
 // 绑定：执行链写入方必须提供，缺失时恢复入口失败关闭而不是猜测任务正文。
 type RunCreatedPayload struct {
-	Steps               []StepSpec     `json:"steps"`
-	PlanSHA256          string         `json:"plan_sha256"`
-	ConfigFingerprint   string         `json:"config_fingerprint"`
-	AuthorizationSource string         `json:"authorization_source"`
-	Task                StepIO         `json:"task,omitempty"`
-	Definition          *DefinitionRef `json:"definition,omitempty"`
-	SessionID           string         `json:"session_id,omitempty"`
-	TaskID              string         `json:"task_id,omitempty"`
+	Steps               []StepSpec          `json:"steps"`
+	PlanSHA256          string              `json:"plan_sha256"`
+	ConfigFingerprint   string              `json:"config_fingerprint"`
+	AuthorizationSource string              `json:"authorization_source"`
+	Task                StepIO              `json:"task,omitempty"`
+	Definition          *DefinitionRef      `json:"definition,omitempty"`
+	SessionID           string              `json:"session_id,omitempty"`
+	TaskID              string              `json:"task_id,omitempty"`
+	HostLaunch          *HostLaunchRecordV1 `json:"host_launch_v1,omitempty"`
 }
 
 // StepStartedPayload 是 workflow_step_started 的负载。RunID 可选绑定驱动该
@@ -256,6 +263,10 @@ func validatePayload(eventType EventType, payload json.RawMessage) error {
 			created.TaskID != "" && (created.Definition == nil || !validDefinitionID(created.TaskID) || created.AuthorizationSource != TaskWorkflowAuthorization) {
 			return errors.New("task workflow requires a versioned task binding and authorization")
 		}
+		if mark := created.HostLaunch; mark != nil && (created.TaskID == "" || mark.PreparedRevision == 0 ||
+			!validDefinitionDigest(mark.LaunchSHA256) || strings.ToLower(mark.LaunchSHA256) != mark.LaunchSHA256) {
+			return errors.New("invalid task workflow host launch record")
+		}
 		seen := make(map[string]struct{}, len(created.Steps))
 		for index, spec := range created.Steps {
 			if spec.ID == "" {
@@ -369,6 +380,7 @@ type Snapshot struct {
 	Definition        *DefinitionRef
 	SessionID         string
 	TaskID            string
+	HostLaunch        *HostLaunchRecordV1
 	Specs             []StepSpec
 	Attempts          map[string][]Attempt
 	Paused            bool
@@ -414,7 +426,7 @@ func Project(events []Event) (*Snapshot, error) {
 		StepRuns:            make(map[string]string, len(created.Steps)),
 		ResumeIndex:         -1,
 		Definition:          created.Definition, SessionID: created.SessionID, Specs: created.Steps,
-		TaskID: created.TaskID, Attempts: make(map[string][]Attempt, len(created.Steps)),
+		TaskID: created.TaskID, HostLaunch: created.HostLaunch, Attempts: make(map[string][]Attempt, len(created.Steps)),
 	}
 	stepIndex := make(map[string]int, len(created.Steps))
 	for index, spec := range created.Steps {
