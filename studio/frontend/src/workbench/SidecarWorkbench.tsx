@@ -473,7 +473,6 @@ export interface SidecarWorkbenchProps {
   omniboxFocusRevision: number;
   changes: ChangeSet | null;
   selectedFile: string;
-  diff: string;
   evidence: EvidenceView | null;
   compactions: ContextCompactionView[];
   timelineKind: TimelineKind;
@@ -519,7 +518,6 @@ export default function SidecarWorkbench({
   omniboxFocusRevision,
   changes,
   selectedFile,
-  diff,
   evidence,
   compactions,
   timelineKind,
@@ -1288,7 +1286,6 @@ export default function SidecarWorkbench({
           workspace={workspace}
           changes={changes}
           selectedFile={selectedFile}
-          activeDiff={diff}
           onChooseFile={onChooseDiffFile}
           onOpenFileTab={onOpenFileTab}
           onSaveComment={onSaveDiffComment}

@@ -1,11 +1,11 @@
 /**
- * INPUT: workspace 路径、ChangeSet 变更列表、选中文件与 Diff 文本及审查备注回调。
- * OUTPUT: 连续多文件 Diff 卡片流与右侧可筛选层级变更目录树的一体化审查视图。
+ * INPUT: workspace 路径、ChangeSet 变更列表、选中文件、桌面只读差异接口及审查备注回调。
+ * OUTPUT: Diff 卡片按工作区、变更范围及最新请求展示；旧响应不会覆盖当前审查。
  * POS: studio/frontend/src/workbench 变更审查子视图，由 SidecarWorkbench 承载渲染。
  *
  * Author: fxbin
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { ChangeEntry, ChangeSet } from "../desktop/types";
 import DiffViewer, { countDiffStatsFromText, type DiffViewMode } from "./DiffViewer";
@@ -15,6 +15,17 @@ const TREE_OPEN_STORAGE_KEY = "cairn.gui.changesTreeOpen";
 const EAGER_DIFF_FILE_LIMIT = 24;
 
 type ReviewScope = "all" | "unstaged" | "staged";
+
+type DiffRead =
+  | { status: "loading" }
+  | { status: "ready"; text: string }
+  | { status: "failed" };
+
+interface ReviewReadContext {
+  workspace: string;
+  scope: ReviewScope;
+  requests: Map<string, symbol>;
+}
 
 /**
  * DirTreeNode 表示右侧「已更改的文件」面板中的目录层级节点。
@@ -172,6 +183,7 @@ async function fetchEntryDiff(
   workspace: string,
   entry: ChangeEntry,
   scope: ReviewScope,
+  isCurrent: () => boolean,
 ): Promise<string> {
   try {
     if (scope === "all") {
@@ -179,22 +191,24 @@ async function fetchEntryDiff(
     }
     return await desktop.diffFile(workspace, entry.relative, scope);
   } catch (err) {
-    if (entry.status !== "untracked" || scope === "staged") {
+    if (!isCurrent() || entry.status !== "untracked" || scope === "staged") {
       throw err;
     }
-    if (typeof desktop.previewFile !== "function") return "";
+    if (typeof desktop.previewFile !== "function") throw err;
     const preview = await desktop.previewFile(workspace, entry.relative);
     if (preview.binary) {
-      return "Binary files differ";
+      return "未跟踪二进制文件（无法生成文本 Diff）\n请在「文件」页查看属性或使用外部编辑器打开。";
     }
-    if (!preview.text) return "";
+    if (!preview.text) return "未跟踪文件无可预览的文本内容。";
     const lines = preview.text.replace(/\n$/, "").split("\n");
     return [
       `diff --git a/${entry.relative} b/${entry.relative}`,
+      "new file mode (preview only)",
       "--- /dev/null",
       `+++ b/${entry.relative}`,
       `@@ -0,0 +1,${lines.length} @@`,
       ...lines.map((line) => `+${line}`),
+      ...(preview.truncated ? ["… 内容已截断，仅预览前 256KB"] : []),
     ].join("\n");
   }
 }
@@ -221,7 +235,6 @@ export interface ChangesReviewPanelProps {
   workspace: string;
   changes: ChangeSet | null;
   selectedFile: string;
-  activeDiff: string;
   onChooseFile: (relative: string) => void;
   onOpenFileTab: (relative: string) => void;
   onSaveComment: (line: string, body: string, relativeOverride?: string) => Promise<void>;
@@ -235,7 +248,6 @@ export default function ChangesReviewPanel({
   workspace,
   changes,
   selectedFile,
-  activeDiff,
   onChooseFile,
   onOpenFileTab,
   onSaveComment,
@@ -248,33 +260,24 @@ export default function ChangesReviewPanel({
   const [groupOpen, setGroupOpen] = useState(true);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
-  const [diffByFile, setDiffByFile] = useState<Record<string, string>>({});
-  const [loadingByFile, setLoadingByFile] = useState<Record<string, boolean>>({});
+  const [diffByFile, setDiffByFile] = useState(() => new Map<string, DiffRead>());
   const [copiedPath, setCopiedPath] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const [scrollActiveFile, setScrollActiveFile] = useState("");
 
   const streamRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const requestedSetRef = useRef<Set<string>>(new Set());
+  const readContextRef = useRef<ReviewReadContext | null>(null);
 
-  // 切换工作区或比较范围时重置缓存的各文件差异映射。
-  useEffect(() => {
-    requestedSetRef.current.clear();
-    setDiffByFile({});
-    setLoadingByFile({});
+  // 在新范围绘制前清除旧卡片；切走又切回也会创建新的请求上下文。
+  useLayoutEffect(() => {
+    readContextRef.current = { workspace, scope, requests: new Map() };
+    setDiffByFile(new Map());
     setCollapsedCards({});
+    setRefreshing(false);
+    return () => { readContextRef.current = null; };
   }, [workspace, scope]);
-
-  // 同步父组件已获取的当前选中文件 Diff（保证单文件切换与测试零额外请求）。
-  useEffect(() => {
-    if (scope === "all" && selectedFile && activeDiff !== "") {
-      requestedSetRef.current.add(`all:${selectedFile}`);
-      setDiffByFile((prev) =>
-        prev[selectedFile] === activeDiff ? prev : { ...prev, [selectedFile]: activeDiff },
-      );
-    }
-  }, [scope, selectedFile, activeDiff]);
 
   const entries = useMemo(() => {
     const raw = changes?.entries || [];
@@ -295,51 +298,46 @@ export default function ChangesReviewPanel({
 
   const loadSingleEntryDiff = useCallback(
     async (entry: ChangeEntry, force = false) => {
-      if (!workspace || typeof desktop.diffFile !== "function") return;
-      const cacheKey = `${scope}:${entry.relative}`;
-      if (!force && requestedSetRef.current.has(cacheKey)) return;
-      requestedSetRef.current.add(cacheKey);
-      setLoadingByFile((prev) => ({ ...prev, [entry.relative]: true }));
+      const context = readContextRef.current;
+      if (!context || !workspace || context.workspace !== workspace || context.scope !== scope) return;
+      const { relative } = entry;
+      if (!force && context.requests.has(relative)) return;
+      const token = Symbol();
+      const loading: DiffRead = { status: "loading" };
+      context.requests.set(relative, token);
+      setDiffByFile((prev) => new Map(prev).set(relative, loading));
+      const isCurrent = () => readContextRef.current === context && context.requests.get(relative) === token;
+      const finish = (result: DiffRead) => {
+        if (!isCurrent()) return;
+        setDiffByFile((prev) => prev.get(relative) === loading
+          ? new Map(prev).set(relative, result)
+          : prev);
+      };
       try {
-        const text = await fetchEntryDiff(workspace, entry, scope);
-        setDiffByFile((prev) => ({ ...prev, [entry.relative]: text }));
+        const text = await fetchEntryDiff(workspace, entry, scope, isCurrent);
+        finish({ status: "ready", text });
       } catch {
-        setDiffByFile((prev) => ({ ...prev, [entry.relative]: "" }));
-      } finally {
-        setLoadingByFile((prev) => ({ ...prev, [entry.relative]: false }));
+        finish({ status: "failed" });
       }
     },
     [workspace, scope],
   );
 
-  // 自动预加载前 N 个变更文件的 Diff，形成无需逐个点击即可顺滑通读的连续审查流。
+  // 预载当前选中文件与前 N 个可见文件，所有范围使用同一读取路径。
   useEffect(() => {
-    const eagerSlice = filteredEntries.slice(0, EAGER_DIFF_FILE_LIMIT);
-    for (const entry of eagerSlice) {
-      // 默认 all 范围下，当前 selectedFile 已由上层发起请求，避免重复触发同参调用。
-      if (scope === "all" && entry.relative === selectedFile) {
-        continue;
-      }
+    if (refreshing) return;
+    const match = entries.find((item) => item.relative === selectedFile);
+    if (match) void loadSingleEntryDiff(match);
+    for (const entry of filteredEntries.slice(0, EAGER_DIFF_FILE_LIMIT)) {
       void loadSingleEntryDiff(entry);
     }
-  }, [filteredEntries, scope, selectedFile, loadSingleEntryDiff]);
-
-  // 当切换到 staged / unstaged 范围时，也为当前选中文件拉取对应范围的 Diff。
-  useEffect(() => {
-    if (scope === "all") return;
-    const match = entries.find((item) => item.relative === selectedFile) || entries[0];
-    if (match) {
-      void loadSingleEntryDiff(match);
-    }
-  }, [scope, entries, selectedFile, loadSingleEntryDiff]);
+  }, [entries, filteredEntries, selectedFile, refreshing, refreshRevision, loadSingleEntryDiff]);
 
   const statsByFile = useMemo(() => {
     const map = new Map<string, { add: number; del: number }>();
     for (const entry of entries) {
-      const rawText =
-        scope === "all" && entry.relative === selectedFile && activeDiff
-          ? activeDiff
-          : diffByFile[entry.relative] || "";
+      const read = diffByFile.get(entry.relative);
+      const rawText = read?.status === "ready" ? read.text : undefined;
       if (scope === "all" && ((entry.additions ?? 0) > 0 || (entry.deletions ?? 0) > 0)) {
         map.set(entry.relative, {
           add: entry.additions ?? 0,
@@ -356,7 +354,7 @@ export default function ChangesReviewPanel({
       }
     }
     return map;
-  }, [entries, scope, selectedFile, activeDiff, diffByFile]);
+  }, [entries, scope, diffByFile]);
 
   const totalStats = useMemo(() => {
     if (
@@ -437,16 +435,18 @@ export default function ChangesReviewPanel({
   };
 
   const handleRefresh = async () => {
-    if (refreshing) return;
+    const context = readContextRef.current;
+    if (refreshing || !context) return;
+    context.requests.clear();
+    setDiffByFile(new Map());
     setRefreshing(true);
-    requestedSetRef.current.clear();
     try {
       await onRefreshChanges?.();
-      for (const entry of filteredEntries.slice(0, EAGER_DIFF_FILE_LIMIT)) {
-        void loadSingleEntryDiff(entry, true);
-      }
     } finally {
-      setRefreshing(false);
+      if (readContextRef.current === context) {
+        setRefreshRevision((revision) => revision + 1);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -708,16 +708,8 @@ export default function ChangesReviewPanel({
               const lang = fileLangMeta(entry.relative);
               const stat = statsByFile.get(entry.relative);
               const isCollapsed = isCardCollapsed(entry.relative);
-              const rawText =
-                scope === "all" && entry.relative === selectedFile && activeDiff
-                  ? activeDiff
-                  : diffByFile[entry.relative];
-              const isLoading =
-                Boolean(loadingByFile[entry.relative]) ||
-                (rawText === undefined &&
-                  scope === "all" &&
-                  entry.relative === selectedFile &&
-                  activeDiff === "");
+              const read = diffByFile.get(entry.relative);
+              const isLoading = refreshing || read?.status === "loading";
 
               return (
                 <section
@@ -820,23 +812,24 @@ export default function ChangesReviewPanel({
 
                   {!isCollapsed && (
                     <div className="wb-cr-card-body">
-                      {rawText === undefined ? (
+                      {read?.status !== "ready" ? (
                         isLoading ? (
                           <div className="wb-cr-empty-diff">正在读取文件差异…</div>
                         ) : (
                           <div className="wb-cr-empty-diff">
+                            {read?.status === "failed" && <span role="status">无法读取文件差异。</span>}
                             <button
                               type="button"
                               className="wb-file-open-btn"
                               onClick={() => void loadSingleEntryDiff(entry, true)}
                             >
-                              加载此文件差异
+                              {read?.status === "failed" ? "重试此文件差异" : "加载此文件差异"}
                             </button>
                           </div>
                         )
                       ) : (
                         <DiffViewer
-                          text={rawText}
+                          text={read.text}
                           relative={entry.relative}
                           workspace={workspace}
                           viewMode={viewMode}
