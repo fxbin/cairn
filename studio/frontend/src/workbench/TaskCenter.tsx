@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
  * [OUTPUT]: 持续读取当前工作区任务目录，按已确认的搜索词和状态筛选目录，人工验收不自动切换对象，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
- * [POS]: Task 是导航入口。运行与审批复用原有执行边界。
+ * [POS]: 固定目标待对账导航只读核对原挂接及 Run 的当前记录。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
@@ -16,7 +16,7 @@ import type {
   WorkflowInstanceView,
 } from "../desktop/types";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
-import GoalHandoffPanel from "./GoalHandoffPanel";
+import GoalHandoffPanel, { type GoalReconcileTarget } from "./GoalHandoffPanel";
 import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
@@ -110,6 +110,8 @@ export default function TaskCenter(props: TaskCenterProps) {
   const needle = (query ?? "").trim().toLowerCase();
   const [selectedId, setSelectedId] = useState("");
   const [recurringTarget, setRecurringTarget] = useState<RecurringTaskTarget | null>(null);
+  const [goalRoute, setGoalRoute] = useState<{ workspace: string; target: GoalReconcileTarget } | null>(null);
+  const goalTarget = goalRoute?.workspace === workspace ? goalRoute.target : null;
 
   useEffect(() => {
     let live = true;
@@ -165,30 +167,52 @@ export default function TaskCenter(props: TaskCenterProps) {
       : [item.id];
     return fields.some((field) => field?.toLowerCase().includes(needle));
   });
-  const requested = recurringTarget ? rows.find(({ item }) => item.id === recurringTarget.taskId &&
-    item.source_state === "known" && (!recurringTarget.workflowId || item.workflow_id === recurringTarget.workflowId)) : undefined;
-  const selected = recurringTarget ? requested : (filter === "review" || query !== null)
+  const target = goalTarget ?? recurringTarget;
+  const requested = target ? rows.find(({ item }) => item.id === target.taskId &&
+    item.source_state === "known" && (!target.workflowId || item.workflow_id === target.workflowId)) : undefined;
+  const selected = target ? requested : (filter === "review" || query !== null)
     ? visible.find(({ item }) => item.id === selectedId)
     : rows.find(({ item }) => item.id === selectedId) ?? visible[0];
 
   function chooseTask(id: string) {
+    setGoalRoute(null);
     setRecurringTarget(null);
     setSelectedId(id);
   }
 
   function changeQuery(value: string) {
+    setGoalRoute(null);
     setCompositionText(null);
     setRecurringTarget(null);
     setQuery(value);
   }
 
   function openRecurringTask(target: RecurringTaskTarget) {
+    setGoalRoute(null);
     setCompositionText(null);
     setQuery(null);
     setFilter("all");
     setRecurringTarget(target);
     setSelectedId(target.taskId);
     setRefresh((value) => value + 1);
+  }
+
+  function openGoalReconcile(target: GoalReconcileTarget) {
+    setCompositionText(null);
+    setQuery(null);
+    setFilter("all");
+    setRecurringTarget(null);
+    setGoalRoute({ workspace, target });
+    setSelectedId(target.taskId);
+    setRefresh((value) => value + 1);
+  }
+
+  function resetGoalReconcile() {
+    if (!goalTarget) return;
+    setGoalRoute(null);
+    // 退出固定目标不自动落到第一条任务。
+    setQuery("");
+    setSelectedId("");
   }
 
   useEffect(() => {
@@ -235,7 +259,7 @@ export default function TaskCenter(props: TaskCenterProps) {
         />
         {query && <button type="button" className="wb-secondary" onClick={() => { changeQuery(""); searchInput.current?.focus(); }}>清除搜索</button>}
       </div>
-      <GoalHandoffPanel key={workspace} workspace={workspace} />
+      <GoalHandoffPanel key={workspace} workspace={workspace} onInspectReconcile={openGoalReconcile} onResetReconcile={resetGoalReconcile} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注及待人工验收计数暂不可用。{historyError}</p>}
       {catalogError && <p role="alert">无法读取任务目录。{catalogError}</p>}
       {!catalog && !catalogError && <p role="status">正在读取任务目录</p>}
@@ -243,6 +267,9 @@ export default function TaskCenter(props: TaskCenterProps) {
       {Boolean(catalog?.length) && visible.length === 0 && <p role="status">{needle && inFilter.length > 0 ? "当前筛选下没有匹配的任务。可更换关键词或清除搜索。" : filter === "review" ? historyError
         ? "暂时无法核对待人工验收的工作流。"
         : "当前已核实的工作流中，没有等待人工验收的任务。" : "此筛选暂无任务。"}</p>}
+      {goalTarget && !requested && (
+        <p role="status">当前目录还未核实原目标任务和工作流。可刷新任务或重新核验交接。</p>
+      )}
       {recurringTarget && !requested && (
         <div role="status">
           正在核对所选时隙的目标任务。找不到匹配时，可刷新或返回任务列表。
@@ -272,12 +299,13 @@ export default function TaskCenter(props: TaskCenterProps) {
           </aside>
           {!selected ? <p role="status">{filter === "review" ? "从列表选择一项，查看验收条件与证据。" : "从列表选择任务，查看详情。"}</p> : selected.item.source_state === "known" ? (
             <TaskCenterDetail
-              key={JSON.stringify([workspace, selected.item.id])}
+              key={JSON.stringify([workspace, selected.item.id, goalTarget ? [goalTarget.workflowId, goalTarget.stepId, goalTarget.runId, refresh] : null])}
               {...props}
               item={selected.item}
               liveInstance={selected.instance}
               liveRun={selected.run}
               recurringTarget={recurringTarget}
+              goalTarget={goalTarget}
               onOpenRecurringTask={openRecurringTask}
               refresh={refresh}
               refreshCatalog={() => setRefresh((value) => value + 1)}
@@ -310,6 +338,7 @@ interface DetailProps extends TaskCenterProps {
   refresh: number;
   refreshCatalog: () => void;
   recurringTarget: RecurringTaskTarget | null;
+  goalTarget: GoalReconcileTarget | null;
   onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
@@ -494,10 +523,19 @@ function TaskProgressSummary({ task, workflow, liveWorkflow, run, current, missi
   );
 }
 
+/** 只关联同一个已核验步骤与待对账运行，不把未知运行或历史记录当成当前目标。 */
+function matchesGoalReconcile(workflow: WorkflowInstanceView | undefined, target: GoalReconcileTarget): boolean {
+  const step = workflow?.steps[workflow.resume_index];
+  return Boolean(workflow && workflow.workflow_id === target.workflowId && workflow.task_id === target.taskId &&
+    !workflow.finished && workflow.sequence && workflow.operation_liveness !== "in_flight" &&
+    step?.id === target.stepId && step.run_id === target.runId && step.run_phase !== "binding_unconfirmed" &&
+    workflow.pending_reconcile?.run_id === target.runId && workflow.pending_reconcile.operation_id);
+}
+
 /** 在真实任务修订与当前 Workflow 链头上提供用户动作。 */
 function TaskCenterDetail({
   workspace, item, liveInstance, liveRun, historyError, approvalsInFlight, onControlWorkflow,
-  onOpenRun, onOpenEvidence, refresh, refreshCatalog, recurringTarget, onOpenRecurringTask,
+  onOpenRun, onOpenEvidence, refresh, refreshCatalog, recurringTarget, goalTarget, onOpenRecurringTask,
 }: DetailProps) {
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [detailError, setDetailError] = useState("");
@@ -526,10 +564,33 @@ function TaskCenterDetail({
 
   const reachedTarget = Boolean(recurringTarget && detail?.id === recurringTarget.taskId &&
     (!recurringTarget.workflowId || detail.workflow_binding?.workflow_id === recurringTarget.workflowId));
+  const reachedGoal = Boolean(goalTarget && !refreshing && detail?.id === goalTarget.taskId &&
+    detail.revision === item.revision && detail.workflow_binding?.attached &&
+    detail.workflow_binding.workflow_id === goalTarget.workflowId && matchesGoalReconcile(detail.workflow, goalTarget));
   useEffect(() => {
-    if (reachedTarget) heading.current?.focus();
-  }, [reachedTarget]);
+    if (reachedTarget || reachedGoal) heading.current?.focus();
+  }, [reachedTarget, reachedGoal]);
 
+  if (goalTarget) {
+    if (refreshing) return <p role="status">正在核对关联的待对账运行。</p>;
+    const workflow = detail?.workflow;
+    const pending = workflow?.pending_reconcile;
+    if (!reachedGoal || !detail || !workflow || !pending) {
+      return <p role="alert">关联的待对账运行已变化或无法核实。请重新核验目标交接。</p>;
+    }
+    return (
+      <article className="wb-wf-history-record wb-task-detail">
+        <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
+        <p role="status">这是关联运行重新读取时的待对账记录，不确认它仍是此前的操作。本页不能提交对账或运行控制。</p>
+        <dl>
+          <dt>工作流</dt><dd><code>{workflow.workflow_id}</code> · 序号 {workflow.sequence}</dd>
+          <dt>步骤</dt><dd><code>{goalTarget.stepId}</code></dd>
+          <dt>运行</dt><dd><code>{pending.run_id}</code></dd>
+          <dt>本次读到的操作</dt><dd>{pending.tool_name} · <code>{pending.operation_id}</code></dd>
+        </dl>
+      </article>
+    );
+  }
   if (recurringTarget && detail && !reachedTarget) {
     return <p role="alert">时隙回执与当前任务不一致。请刷新后核对。</p>;
   }
