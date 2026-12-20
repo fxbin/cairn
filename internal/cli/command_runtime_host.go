@@ -17,7 +17,7 @@ import (
 func (command Command) runtimeHostCommand(ctx context.Context, args []string) int {
 	if len(args) != 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
 		fmt.Fprintf(command.Stdout, "Usage: cairn %s %s [--config <path>] [--json]\n", "runtime-host run", runtimeHostRunUsage)
-		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run %s [--config <path>]\n", runtimeHostRunUsage)
+		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run %s [--record-launch] [--config <path>]\n", runtimeHostRunUsage)
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--config <path>] [--timeout <duration>] [--check-only]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service status <host-id> --workspace <path> --state-dir <path> [--expect-slot <n> | --readback-slot <n> [--config <original-path>]] [--json]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration> [--json]")
@@ -55,6 +55,10 @@ func (command Command) runtimeHostRun(ctx context.Context, args []string, contro
 	revision := flags.Uint64("revision", 0, "exact prepared task revision")
 	workflowID := flags.String("workflow-id", "", "exact prepared workflow ID")
 	definitionRevision := flags.Uint64("definition-revision", 0, "exact prepared definition revision")
+	var recordLaunch bool
+	if controlled {
+		flags.BoolVar(&recordLaunch, "record-launch", false, "record this foreground launch digest and prepared revision on new workflow creation only")
+	}
 	if !flags.parse(args, 1) {
 		return ExitUsage
 	}
@@ -72,7 +76,7 @@ func (command Command) runtimeHostRun(ctx context.Context, args []string, contro
 		Revision: *revision, WorkflowID: app.WorkflowID(*workflowID), DefinitionRevision: *definitionRevision,
 	}
 	if controlled {
-		return command.runtimeHostControlledRun(ctx, label, scope, id, options)
+		return command.runtimeHostControlledRun(ctx, label, scope, id, options, recordLaunch)
 	}
 	view, err := command.Service.StartManualHostPreparedTask(ctx, scope, id, options)
 	return command.reportTaskExecution(label, flags.jsonOutput, view, err)

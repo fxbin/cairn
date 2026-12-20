@@ -1,5 +1,5 @@
-// [INPUT]: 临时包根句柄与有界目录遍历。
-// [OUTPUT]: 由深到浅同步目录并保留错误证据。
+// [INPUT]: 已验证的清单资源路径，或临时包根句柄与有界目录遍历。
+// [OUTPUT]: 核查可确定的目录项预算，或由深到浅同步目录并保留错误证据。
 // [POS]: 内容包发布的持久化边界。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -13,11 +13,39 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 )
 
 // packageMaxTreeEntries 保留原共享同步器的目录项预算，包含目录和普通文件。
 const packageMaxTreeEntries = 1024
+
+// packageUnambiguousDirPath 只选取不会发生大小写或规范化折叠的简单父目录。
+var packageUnambiguousDirPath = regexp.MustCompile(`^[a-z0-9_-]+(/[a-z0-9_-]+)*$`)
+
+// exceedsKnownPackageTreeBudget 只拒绝可证明超预算的本地发布布局；其它布局仍由实际目录遍历判断。
+func exceedsKnownPackageTreeBudget(resources []PackageResource) bool {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return false
+	}
+	// 根目录本身不计；每份成功写入的资源和清单各占一个目录项。
+	directoryBudget := packageMaxTreeEntries - len(resources) - 1
+	directories := make(map[string]struct{})
+	for _, item := range resources {
+		parent := filepath.Dir(item.Path)
+		if parent != "." && !packageUnambiguousDirPath.MatchString(filepath.ToSlash(parent)) {
+			return false
+		}
+		for ; parent != "." && len(directories) <= directoryBudget; parent = filepath.Dir(parent) {
+			if _, seen := directories[parent]; seen {
+				break
+			}
+			directories[parent] = struct{}{}
+		}
+	}
+	return len(directories) > directoryBudget
+}
 
 // syncPackageTree 在发布前由深到浅同步临时包目录，保证资源文件的目录项也完成持久化。
 func syncPackageTree(root *os.Root) error {

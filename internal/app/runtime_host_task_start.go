@@ -1,5 +1,5 @@
 // [INPUT]: 操作者明确选择的工作区、状态根、任务当前修订及一次性准备绑定。
-// [OUTPUT]: 原任务运行结果或只读预检的请求限额；不签发宿主执行令牌。
+// [OUTPUT]: 原任务运行结果或只读预检的请求限额；显式记录时只传入启动摘要，不签发宿主执行令牌。
 // [POS]: 单次同步调用，沿用原工作区、工作流与 Run 锁、请求配额、审批和人工验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 
 	"github.com/fxbin/cairn/internal/capabilities/task"
@@ -33,6 +34,15 @@ func (service Service) StartManualHostPreparedTask(ctx context.Context, scope Ta
 	}
 	options.manualHost = true
 	return service.StartPreparedTaskWorkflow(ctx, scope, id, options)
+}
+
+// StartManualHostPreparedTaskWithLaunchRecord 只在手动前台宿主明确选择记录时附上本次控制标识摘要；复用原准入与首启。
+func (service Service) StartManualHostPreparedTaskWithLaunchRecord(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, hostID string) (TaskView, error) {
+	if !ValidRuntimeHostControlID(hostID) {
+		return TaskView{}, fmt.Errorf("%w: invalid host launch identifier", ErrTaskConflict)
+	}
+	options.hostLaunchDigest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-host-launch-v1:"+hostID)))
+	return service.StartManualHostPreparedTask(ctx, scope, id, options)
 }
 
 // PreviewManualHostPreparedTask 只读核对原任务、定义及两段模型准入；结果不是首启许可。

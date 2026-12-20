@@ -182,7 +182,7 @@ func (service Service) startBuilderAgent(ctx context.Context, scope WorkflowScop
 	ref.TruncatedPreview = ""
 	anchor := WorkflowDefinitionRef{ID: def.ID, Revision: def.Revision, Artifact: ref}
 	id := builderAgentWorkflowID(hash, selection.LaunchID)
-	view, err := appendAuthorizedWorkflowInstance(ctx, scope, hash, def, anchor, id, "", authorization)
+	view, err := appendAuthorizedWorkflowInstance(ctx, scope, hash, def, anchor, id, "", authorization, nil)
 	if err != nil {
 		return WorkflowOutcome{}, fmt.Errorf("create builder Agent workflow %s: %w", id, err)
 	}

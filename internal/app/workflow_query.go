@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖workflow 历史投影与本模块只读存储入口。
- * [OUTPUT]: 提供工作流状态视图与 WorkflowStatus。
+ * [OUTPUT]: 提供工作流状态及可选的原创建来源，不推断执行事实。
  * [POS]: 只读应用用例；不启动步骤或调度器。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -59,6 +59,7 @@ type WorkflowReconcileView struct {
 type WorkflowStatusView struct {
 	WorkflowID           string                         `json:"workflow_id"`
 	TaskID               string                         `json:"task_id,omitempty"`
+	HostLaunch           *workflow.HostLaunchRecordV1   `json:"host_launch_v1,omitempty"`
 	TaskState            string                         `json:"task_state,omitempty"`
 	WorkspaceHash        string                         `json:"workspace_hash"`
 	ConfigFingerprint    string                         `json:"config_fingerprint"`
@@ -115,6 +116,7 @@ func workflowViewFromSnapshot(snapshot *workflow.Snapshot) WorkflowStatusView {
 	view := WorkflowStatusView{
 		WorkflowID:        string(snapshot.WorkflowID),
 		TaskID:            snapshot.TaskID,
+		HostLaunch:        snapshot.HostLaunch,
 		WorkspaceHash:     snapshot.WorkspaceHash,
 		ConfigFingerprint: snapshot.ConfigFingerprint,
 		PlanSHA256:        snapshot.PlanSHA256,

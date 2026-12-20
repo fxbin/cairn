@@ -286,12 +286,21 @@ func runBuilderDataOperation(step BuilderDataStep, inputs []string) (string, str
 			}
 		}
 	}
-	total := len(inputs) - 1
-	for _, text := range inputs {
-		total += len(text)
-		if total > builderDataLimit {
-			return "", "output_limit_exceeded"
-		}
+	output, ok := JoinBuilderDataText(inputs)
+	if !ok {
+		return "", "output_limit_exceeded"
 	}
-	return strings.Join(inputs, "\n"), ""
+	return output, ""
+}
+
+// JoinBuilderDataText 按调用者已核定的依赖顺序拼接，使用固定文本运算的同一输出上限。
+func JoinBuilderDataText(inputs []string) (string, bool) {
+	remaining := builderDataLimit - max(len(inputs)-1, 0)
+	for _, text := range inputs {
+		if len(text) > remaining {
+			return "", false
+		}
+		remaining -= len(text)
+	}
+	return strings.Join(inputs, "\n"), true
 }

@@ -22,6 +22,7 @@ type PreparedTaskFirstStartOptions struct {
 	OnEvent            EventSink
 	recurringClaim     *RecurringSlotClaim
 	goal               *firstStartGoalBinding
+	hostLaunchDigest   string
 	manualHost         bool
 	fanoutRoots        *goalFanoutRoots
 }
