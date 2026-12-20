@@ -1,5 +1,5 @@
 // [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
-// [OUTPUT]: 仅构造的绑定，或有限计划、节点结果及回执；人审就绪不表示通过。
+// [OUTPUT]: 仅构造的绑定，或有限计划、节点结果、回执及人审阻塞归因；人审就绪不表示通过。
 // [POS]: 串行及有界并行均仅在明确要求时保存工作区内的最小回执，不接工具、模型或周期。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -179,8 +179,9 @@ func (command Command) builderDataReviewGate(label string, required, ready bool)
 // workflowBuilderDataReceipt 冷读明确指定的工作区回执，不运行节点。
 func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []string) int {
 	const label = "workflow builder-data-receipt"
-	flags := command.appFlags(label, "<sha256:...> [--explain-node <id> | --blocked-by <id> | --require-review-ready]")
+	flags := command.appFlags(label, "<sha256:...> [--explain-node <id> | --blocked-by <id> | --review-blockers] [--require-review-ready]")
 	requireReady := flags.Bool("require-review-ready", false, builderDataReviewReadyHelp)
+	reviewBlockers := flags.Bool("review-blockers", false, "group recorded failures and nodes blocked on the terminal gate path; historical only")
 	var selected, query string
 	selectNode := func(mode string) func(string) error {
 		return func(id string) error {
@@ -196,7 +197,7 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 	if !flags.parse(args, 1) {
 		return ExitUsage
 	}
-	if *requireReady && selected != "" {
+	if (*requireReady || *reviewBlockers) && selected != "" {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -209,6 +210,9 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)
+	}
+	if *reviewBlockers {
+		return command.reportBuilderDataReviewBlockers(label, flags.Arg(0), view.ReviewBlockers(), flags.jsonOutput, *requireReady)
 	}
 	nodes := view.Nodes
 	if query == "impact" {
@@ -260,4 +264,26 @@ func (command Command) workflowBuilderDataReceipt(ctx context.Context, args []st
 		fmt.Fprintln(command.Stdout)
 	}
 	return command.builderDataReviewGate(label, *requireReady, len(nodes) > 0 && nodes[len(nodes)-1].State == "waiting_human")
+}
+
+// reportBuilderDataReviewBlockers 先输出完整历史归因，再沿用显式要求人审就绪的退出码。
+func (command Command) reportBuilderDataReviewBlockers(label, digest string, view app.BuilderDataReviewBlockers, asJSON, requireReady bool) int {
+	if asJSON {
+		if code := command.writeJSONOutput(label, struct {
+			ReceiptDigest string `json:"receipt_digest"`
+			app.BuilderDataReviewBlockers
+		}{ReceiptDigest: digest, BuilderDataReviewBlockers: view}); code != ExitOK {
+			return code
+		}
+	} else {
+		fmt.Fprintf(command.Stdout, "Recorded review gate %s: %s (historical only)\n", view.TerminalNode, view.TerminalState)
+		for _, cause := range view.Failures {
+			fmt.Fprintf(command.Stdout, "Failed %s: %s\n", cause.NodeID, cause.Reason)
+		}
+		for _, node := range view.Blocked {
+			fmt.Fprintf(command.Stdout, "Blocked %s: waiting on %s; recorded failures: %s\n",
+				node.NodeID, strings.Join(node.DirectBlockers, ", "), strings.Join(node.FailedAncestors, ", "))
+		}
+	}
+	return command.builderDataReviewGate(label, requireReady, view.TerminalState == "waiting_human")
 }
