@@ -79,7 +79,7 @@ func (command Command) runtimeHostServiceStatus(ctx context.Context, args []stri
 			slot.Index, slot.Task, slot.Workflow, slot.AttemptRecorded, outcome)
 	}
 	if view.SupervisorExitCode != nil {
-		fmt.Fprintf(command.Stdout, "supervisor exit recorded: %d\n", *view.SupervisorExitCode)
+		fmt.Fprintf(command.Stdout, "supervisor loop return recorded: %d (not the process exit code)\n", *view.SupervisorExitCode)
 	}
 	fmt.Fprintln(command.Stdout, "Local receipts only; process liveness and workflow state are not inferred.")
 	return ExitOK

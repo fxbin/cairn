@@ -31,6 +31,7 @@ const (
 )
 
 // RuntimeHostServiceStatus 是瞬时本地回执观察；无标记不证明进程仍在运行。
+// SupervisorExitCode 沿用既有 JSON 字段，记录监督循环返回值，不是关闭回执或外层进程退出码。
 type RuntimeHostServiceStatus struct {
 	HostID              string                     `json:"host_id"`
 	StopRequestRecorded bool                       `json:"stop_request_recorded"`

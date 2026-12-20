@@ -5,7 +5,11 @@
  *
  * Author: fxbin
  */
-import { useEffect, useRef, useState } from "react";
+import { toString } from "mdast-util-to-string";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { isWritePatchTool, type ChatBlock } from "../desktop/chatBlocks";
 import { parseUserMessageAttachments } from "./composerContext";
 import { stripWorkflowProtocolSuffix } from "./workflowConversation";
@@ -35,17 +39,14 @@ const MAX_TITLE_CHARS = 96;
 const MAX_EXCERPT_CHARS = 180;
 const CLOSE_GRACE_MS = 110;
 const ESTIMATED_POPOVER_HEIGHT = 116;
+// 与对话渲染使用同一 Markdown 语法，索引由真实标题节点生成。
+const headingParser = unified().use(remarkParse).use(remarkGfm).freeze();
 
 /**
- * 为 Markdown 标题节点生成确定性召回锚点 ID，确保索引建表与正文 DOM 渲染严格一致。
+ * 按同一文本块的源行标识标题；格式化和同名标题不影响身份。
  */
-export function makeHeadingRecallId(blockId: string, headingText: string): string {
-  const normalized = headingText
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .slice(0, 48);
-  return `${blockId}--h-${normalized || "section"}`;
+export function makeHeadingRecallId(blockId: string, sourceLine: number): string {
+  return blockId + "--h-" + sourceLine;
 }
 
 /**
@@ -72,53 +73,27 @@ function cleanPreviewText(raw: string, maxLen = MAX_EXCERPT_CHARS): string {
 }
 
 /**
- * 将单个 Agent 消息切分为一二三级 Markdown 标题章节（忽略围栏代码块内的 # 行）。
+ * 只索引顶层单行一到三级标题，保持原有章节范围，不把代码等其他节点当标题。
  */
 function extractHeadingSections(
   block: Extract<ChatBlock, { kind: "agent" }>,
 ): Array<{ id: string; title: string; excerpt: string }> {
-  const lines = block.text.split(/\r?\n/);
-  const sections: Array<{ rawTitle: string; bodyLines: string[] }> = [];
-  let inFence = false;
-  let current: { rawTitle: string; bodyLines: string[] } | null = null;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (/^(```|~~~)/.test(trimmed)) {
-      inFence = !inFence;
-      if (current) current.bodyLines.push(line);
-      continue;
-    }
-    if (!inFence) {
-      const headingMatch = /^#{1,3}\s+(.+?)\s*#*$/.exec(trimmed);
-      if (headingMatch?.[1]) {
-        if (current) sections.push(current);
-        current = { rawTitle: headingMatch[1], bodyLines: [] };
-        continue;
-      }
-    }
-    if (current) {
-      current.bodyLines.push(line);
-    }
-  }
-  if (current) sections.push(current);
-
-  const seen = new Set<string>();
-  const out: Array<{ id: string; title: string; excerpt: string }> = [];
-  for (const sec of sections) {
-    const cleanTitle = cleanPreviewText(sec.rawTitle, MAX_TITLE_CHARS);
-    if (!cleanTitle) continue;
-    const anchor = makeHeadingRecallId(block.id, sec.rawTitle);
-    if (seen.has(anchor)) continue;
-    seen.add(anchor);
-    const bodyPreview = cleanPreviewText(sec.bodyLines.join("\n"), MAX_EXCERPT_CHARS);
-    out.push({
-      id: anchor,
-      title: cleanTitle,
-      excerpt: bodyPreview || "见本节正文详情",
-    });
-  }
-  return out;
+  const headings = headingParser.parse(block.text).children.flatMap((node) => {
+    if (node.type !== "heading" || node.depth > 3 || !node.position) return [];
+    const { start, end } = node.position;
+    if (start.line !== end.line || start.offset === undefined || end.offset === undefined) return [];
+    return [{
+      id: makeHeadingRecallId(block.id, start.line),
+      title: cleanPreviewText(toString(node, { includeHtml: false }), MAX_TITLE_CHARS),
+      start: start.offset,
+      end: end.offset,
+    }];
+  });
+  return headings.flatMap(({ id, title, end }, index) => {
+    if (!title) return [];
+    const excerpt = cleanPreviewText(block.text.slice(end, headings[index + 1]?.start));
+    return [{ id, title, excerpt: excerpt || "见本节正文详情" }];
+  });
 }
 
 /**
@@ -320,16 +295,17 @@ export function buildSessionRecallStops(blocks: ChatBlock[]): SessionRecallStop[
 export interface SessionRecallRailProps {
   stops: SessionRecallStop[];
   activeId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, focusTarget: boolean) => void;
 }
 
 /**
- * 渲染会话画布左侧鱼眼对话召回刻度尺与悬浮预览卡；支持悬停预览与点击锚点跳转。
+ * 渲染会话画布左侧鱼眼对话召回刻度尺与悬浮预览卡；支持悬停、指针跳转与键盘定位正文。
  */
 export default function SessionRecallRail({ stops, activeId, onSelect }: SessionRecallRailProps) {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [popoverTop, setPopoverTop] = useState(0);
   const railRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -340,16 +316,33 @@ export default function SessionRecallRail({ stops, activeId, onSelect }: Session
     };
   }, []);
 
-  useEffect(() => {
-    setHoveredIndex((prev) => (prev !== null && prev < stops.length ? prev : null));
-  }, [stops.length]);
+  const hoveredIndex = stops.findIndex((item) => item.id === hoveredId);
+  const hoveredStop = hoveredIndex < 0 ? undefined : stops[hoveredIndex];
+
+  // 同一位置可能换成其他停靠站；预览绑定身份，并在重排后按原按钮重新定位。
+  useLayoutEffect(() => {
+    if (hoveredId === null) return;
+    if (hoveredIndex < 0 || stops.length < 2) {
+      triggerRef.current = null;
+      setHoveredId(null);
+      return;
+    }
+    const railEl = railRef.current;
+    const triggerEl = triggerRef.current;
+    if (!railEl || !triggerEl) return;
+    const railRect = railEl.getBoundingClientRect();
+    const btnRect = triggerEl.getBoundingClientRect();
+    const rawTop = btnRect.top - railRect.top - 12;
+    const maxTop = Math.max(0, railEl.clientHeight - ESTIMATED_POPOVER_HEIGHT);
+    setPopoverTop(Math.min(Math.max(0, rawTop), maxTop));
+  }, [hoveredId, hoveredIndex, stops.length]);
 
   if (stops.length < 2) {
     return null;
   }
 
   const activeIdx = stops.findIndex((item) => item.id === activeId);
-  const focusIndex = hoveredIndex !== null ? hoveredIndex : activeIdx >= 0 ? activeIdx : 0;
+  const focusIndex = hoveredIndex >= 0 ? hoveredIndex : activeIdx >= 0 ? activeIdx : 0;
 
   const cancelClose = () => {
     if (closeTimerRef.current !== null) {
@@ -361,24 +354,17 @@ export default function SessionRecallRail({ stops, activeId, onSelect }: Session
   const scheduleClose = () => {
     cancelClose();
     closeTimerRef.current = window.setTimeout(() => {
-      setHoveredIndex(null);
+      triggerRef.current = null;
+      setHoveredId(null);
       closeTimerRef.current = null;
     }, CLOSE_GRACE_MS);
   };
 
-  const revealStopAt = (idx: number, triggerEl: HTMLElement | null) => {
+  const revealStopAt = (id: string, triggerEl: HTMLButtonElement) => {
     cancelClose();
-    setHoveredIndex(idx);
-    const railEl = railRef.current;
-    if (!railEl || !triggerEl) return;
-    const railRect = railEl.getBoundingClientRect();
-    const btnRect = triggerEl.getBoundingClientRect();
-    const rawTop = btnRect.top - railRect.top - 12;
-    const maxTop = Math.max(0, railEl.clientHeight - ESTIMATED_POPOVER_HEIGHT);
-    setPopoverTop(Math.min(Math.max(0, rawTop), maxTop));
+    triggerRef.current = triggerEl;
+    setHoveredId(id);
   };
-
-  const hoveredStop = hoveredIndex !== null ? stops[hoveredIndex] : undefined;
 
   return (
     <aside
@@ -404,10 +390,10 @@ export default function SessionRecallRail({ stops, activeId, onSelect }: Session
               className={classes.join(" ")}
               aria-label={`跳转到：${stop.title}`}
               aria-current={idx === (activeIdx >= 0 ? activeIdx : 0) ? "true" : undefined}
-              onMouseEnter={(e) => revealStopAt(idx, e.currentTarget)}
-              onFocus={(e) => revealStopAt(idx, e.currentTarget)}
+              onMouseEnter={(e) => revealStopAt(stop.id, e.currentTarget)}
+              onFocus={(e) => revealStopAt(stop.id, e.currentTarget)}
               onBlur={scheduleClose}
-              onClick={() => onSelect(stop.id)}
+              onClick={(event) => onSelect(stop.id, event.detail === 0)}
             >
               <span className="wb-turn-rail-bar" aria-hidden="true" />
             </button>
@@ -424,11 +410,11 @@ export default function SessionRecallRail({ stops, activeId, onSelect }: Session
           style={{ top: popoverTop }}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
-          onClick={() => onSelect(hoveredStop.id)}
+          onClick={(event) => onSelect(hoveredStop.id, event.detail === 0)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              onSelect(hoveredStop.id);
+              onSelect(hoveredStop.id, true);
             }
           }}
         >
