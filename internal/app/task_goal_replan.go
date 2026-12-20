@@ -22,11 +22,17 @@ const (
 	goalReplaceSuffix goalRevisionMode = iota
 	goalExtendListed
 	goalExtendMatching
+	goalReplaceMatching
 )
 
 // ReplanGoalSequence 从可重验的旧交接显式替换未完成后缀，保留已验收及正在处理的原记录。
 func (service Service) ReplanGoalSequence(ctx context.Context, scope TaskScope, previous []byte, replacement []GoalSequenceItem) (GoalHandoff, error) {
 	return service.reviseGoalSequence(ctx, scope, previous, replacement, goalReplaceSuffix)
+}
+
+// ReplanMatchingGoalPlans 按唯一冻结合同等位替换已验收前缀之后尚未开始的任务。
+func (service Service) ReplanMatchingGoalPlans(ctx context.Context, scope TaskScope, previous []byte, plans []GoalSequenceItem) (GoalHandoff, error) {
+	return service.reviseGoalSequence(ctx, scope, previous, plans, goalReplaceMatching)
 }
 
 // ExtendAcceptedGoalSequence 仅在原清单逐项验收后，为同一目标修订中尚未列入的标准追加待审计划。
@@ -53,16 +59,23 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	if prefix+len(replacement) > goalSequenceMaxCandidates {
 		return GoalHandoff{}, fmt.Errorf("%w: resulting sequence exceeds %d total items", ErrTaskConflict, goalSequenceMaxCandidates)
 	}
-	if mode != goalReplaceSuffix {
-		if reviewed.Status != goalNextListAccepted {
-			return GoalHandoff{}, fmt.Errorf("%w: extension requires every listed task to be accepted", ErrTaskConflict)
+	extend := mode == goalExtendListed || mode == goalExtendMatching
+	if extend && reviewed.Status != goalNextListAccepted {
+		return GoalHandoff{}, fmt.Errorf("%w: extension requires every listed task to be accepted", ErrTaskConflict)
+	}
+	if !extend && prefix == reviewed.Total {
+		return GoalHandoff{}, fmt.Errorf("%w: no editable suffix", ErrTaskConflict)
+	}
+	if mode == goalReplaceMatching && (prefix == 0 || len(old)-prefix != len(replacement)) {
+		return GoalHandoff{}, fmt.Errorf("%w: matched replacement requires a verified accepted prefix and one plan per original suffix position", ErrTaskConflict)
+	}
+	if mode == goalExtendMatching || mode == goalReplaceMatching {
+		replacement, err = service.matchGoalPlans(ctx, scope, reviewed.GoalTaskID, reviewed.GoalRevision, replacement)
+		if err != nil {
+			return GoalHandoff{}, err
 		}
-		if mode == goalExtendMatching {
-			replacement, err = service.matchGoalPlans(ctx, scope, reviewed.GoalTaskID, reviewed.GoalRevision, replacement)
-			if err != nil {
-				return GoalHandoff{}, err
-			}
-		}
+	}
+	if extend {
 		coverage, err := service.goalCriteriaFromProgress(ctx, scope, projectGoalProgress(scan))
 		if err != nil {
 			return GoalHandoff{}, err
@@ -75,8 +88,6 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 				return GoalHandoff{}, fmt.Errorf("%w: extension requires an uncovered criterion of the same goal revision", ErrTaskConflict)
 			}
 		}
-	} else if prefix == reviewed.Total {
-		return GoalHandoff{}, fmt.Errorf("%w: no editable suffix", ErrTaskConflict)
 	}
 	suffix, err := service.BuildGoalSequence(ctx, scope, reviewed.GoalTaskID, reviewed.GoalRevision, replacement)
 	if err != nil {
@@ -87,7 +98,7 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	if slices.Equal(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replacement did not change the sequence", ErrTaskConflict)
 	}
-	if mode == goalReplaceSuffix && !sameGoalSequenceCriteria(old, manifest.Candidates) {
+	if !extend && !sameGoalSequenceCriteria(old, manifest.Candidates) {
 		return GoalHandoff{}, fmt.Errorf("%w: replanning must preserve exactly the original goal criterion coverage", ErrTaskConflict)
 	}
 	raw, err := canonicaljson.Marshal(manifest)
@@ -109,7 +120,27 @@ func (service Service) reviseGoalSequence(ctx context.Context, scope TaskScope, 
 	if current != reviewed || result.Checkpoint.AcceptedPrefix != prefix {
 		return GoalHandoff{}, fmt.Errorf("%w: goal sequence evidence changed during replanning", ErrTaskConflict)
 	}
+	if mode == goalReplaceMatching {
+		if err := service.checkUnstartedMatchedReplacement(ctx, scope, old[prefix:], suffix.Candidates); err != nil {
+			return GoalHandoff{}, err
+		}
+	}
 	return result, nil
+}
+
+// checkUnstartedMatchedReplacement 核对新旧后缀同位置标准与计划锚；不是跨任务原子快照或派发准入。
+func (service Service) checkUnstartedMatchedReplacement(ctx context.Context, scope TaskScope, old, replacement []goalNextCandidate) error {
+	for i, item := range old {
+		next := replacement[i]
+		if item.CriterionID != next.CriterionID {
+			return fmt.Errorf("%w: matched replacement changes the criterion at suffix item %d", ErrTaskConflict, i+1)
+		}
+		if service.observeRemainingGoalPlan(ctx, scope, item) != "anchor_matches" ||
+			(item != next && service.observeRemainingGoalPlan(ctx, scope, next) != "anchor_matches") {
+			return fmt.Errorf("%w: both old and replacement plans must be current, unstarted and unbound at suffix item %d", ErrTaskConflict, i+1)
+		}
+	}
+	return ctx.Err()
 }
 
 // matchGoalPlans 只接受与唯一目标标准同正文、同必需性、同有序检查的子标准；不把匹配当作验收。
