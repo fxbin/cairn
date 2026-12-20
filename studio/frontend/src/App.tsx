@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
- * [OUTPUT]: 工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享。
+ * [OUTPUT]: 工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享；祖先正文缓存限定于工作区代际。
  * [POS]: Studio 主工作台入口。流程状态由 App 提供。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -1108,7 +1108,7 @@ export default function App() {
   const projectRef = useRef("");
   const generationRef = useRef(0);
   const runRef = useRef<string | null>(null);
-  const ancestorCacheRef = useRef<Map<string, RunDetail>>(new Map());
+  const ancestorCacheRef = useRef<{ workspace: string; generation: number; byRun: Map<string, RunDetail> } | null>(null);
   const followWorkflowId = useRef<string | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1399,7 +1399,7 @@ export default function App() {
       setComposerMenuIndex(0);
       setShowScrollBottom(false);
       setAncestorDetails([]);
-      ancestorCacheRef.current.clear();
+      ancestorCacheRef.current = { workspace: path, generation, byRun: new Map() };
       setActiveRecallId(null);
       setFlashedRecallId(null);
       setWorkflowComposeCtx(null);
@@ -1732,33 +1732,34 @@ export default function App() {
       return;
     }
     let alive = true;
-    const targetWorkspace = workspace;
+    const cache = ancestorCacheRef.current;
     const targetRunId = runId;
-    const generation = generationRef.current;
+    if (!cache || cache.workspace !== workspace) return;
+    const currentScope = () => cache === ancestorCacheRef.current &&
+      cache.workspace === projectRef.current && cache.generation === generationRef.current;
 
     const loadAncestors = async () => {
       const resolved = await Promise.all(
         ancestorRunIds.map(async (ancId) => {
-          const cached = ancestorCacheRef.current.get(ancId);
-          if (cached) return cached;
+          if (!currentScope()) return null;
+          const cached = cache.byRun.get(ancId);
+          if (cached?.run_id === ancId) return cached;
           try {
             const loaded = await desktop.inspectRun({
-              workspace: targetWorkspace,
+              workspace: cache.workspace,
               run_id: ancId,
               include_events: true,
             });
-            if (loaded && finished.has(loaded.state)) {
-              ancestorCacheRef.current.set(ancId, loaded);
-            }
+            if (!currentScope() || loaded?.run_id !== ancId) return null;
+            // 同作用域下的终态可供后续读取；旧视图不能渲染到当前会话。
+            if (finished.has(loaded.state)) cache.byRun.set(ancId, loaded);
             return loaded;
           } catch {
             return null;
           }
         }),
       );
-      if (!alive || generation !== generationRef.current || runRef.current !== targetRunId) {
-        return;
-      }
+      if (!alive || !currentScope() || runRef.current !== targetRunId) return;
       setAncestorDetails(resolved.filter((item): item is RunDetail => item !== null));
     };
 
