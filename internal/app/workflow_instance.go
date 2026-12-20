@@ -67,11 +67,11 @@ func createWorkflowInstanceAt(ctx context.Context, scope WorkflowScope, hash str
 		taskID != "" && ref.ID != taskWorkflowDefinitionID(TaskID(taskID)) {
 		return WorkflowStatusView{}, errors.New("task workflow definitions require their owning task")
 	}
-	return appendAuthorizedWorkflowInstance(ctx, scope, hash, definition, ref, id, taskID, "")
+	return appendAuthorizedWorkflowInstance(ctx, scope, hash, definition, ref, id, taskID, "", nil)
 }
 
 // appendAuthorizedWorkflowInstance 写入调用方已核对的冻结归属，不能从通用草稿直接访问。
-func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID, builderAuthorization string) (WorkflowStatusView, error) {
+func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, hash string, definition WorkflowDefinition, ref WorkflowDefinitionRef, id workflow.ID, taskID, builderAuthorization string, launch *workflow.HostLaunchRecordV1) (WorkflowStatusView, error) {
 	if isBuilderAgentDefinition(ref.ID) {
 		if taskID != "" || (builderAuthorization != builderAgentManualAuthorization && builderAuthorization != builderAgentSeriesAuthorization) {
 			return WorkflowStatusView{}, workflow.ErrConflict
@@ -97,7 +97,7 @@ func appendAuthorizedWorkflowInstance(ctx context.Context, scope WorkflowScope, 
 		Payload: contract.MustEncodeRedactedJSON(workflow.RunCreatedPayload{
 			Steps: specs, PlanSHA256: workflowPlanDigest(specs, ref.Artifact.SHA256, fingerprint),
 			ConfigFingerprint: fingerprint, AuthorizationSource: authorization,
-			Definition: &ref, SessionID: domain.NewID("session"), TaskID: taskID,
+			Definition: &ref, SessionID: domain.NewID("session"), TaskID: taskID, HostLaunch: launch,
 		}),
 	})
 	if err != nil {

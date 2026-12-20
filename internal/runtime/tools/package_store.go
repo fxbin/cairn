@@ -1,5 +1,5 @@
 // [INPUT]: 受限文件读取、清单与本域同步原语。
-// [OUTPUT]: 校验并发布大小受限的声明式内容包，保存启停标记。
+// [OUTPUT]: 核查声明式内容包与可确定的目录项预算，受限发布并保存启停标记。
 // [POS]: Runtime 内容发布，不依赖技能实现。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -151,10 +151,16 @@ func validatePackageResourcePath(path string) error {
 	return nil
 }
 
-// InspectPackage 只读校验本地内容包的清单、资源摘要与待发布清单大小；不安装。
+// InspectPackage 只读校验清单、资源、发布大小与可确定的目录项预算，不安装。
 func InspectPackage(source string) (PackageManifest, error) {
 	manifest, _, err := inspectPackageForPublication(source)
-	return manifest, err
+	if err != nil {
+		return PackageManifest{}, err
+	}
+	if exceedsKnownPackageTreeBudget(manifest.Resources) {
+		return PackageManifest{}, fmt.Errorf("declared package tree exceeds %d entries (files and directories)", packageMaxTreeEntries)
+	}
+	return manifest, nil
 }
 
 // inspectPackageForPublication 复用源文件核验并返回不超出已安装清单读取上限的实际发布字节。

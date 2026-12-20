@@ -86,8 +86,8 @@ func (service Service) PreviewBuilderFixedPair(ctx context.Context, scope Workfl
 // prepareBuilderFixedPair 绑定真实工作区、草案与原样文本；不信任输入文件声明的目标。
 func (service Service) prepareBuilderFixedPair(ctx context.Context, scope WorkflowScope, options BuilderFixedPairOptions) (BuilderFixedPairReview, builderAgentRootPair, string, error) {
 	bad := workflow.ErrConflict
-	if !workflow.DefinitionID(options.LaunchID).Valid() || options.Revision == 0 || !validBuilderReceiptDigest(options.DraftDigest) || len(options.Fixtures) == 0 ||
-		len(options.Fixtures) > BuilderFixedPairInputLimit || !utf8.Valid(options.Fixtures) {
+	if !workflow.DefinitionID(options.LaunchID).Valid() || options.Revision == 0 || !validBuilderReceiptDigest(options.DraftDigest) ||
+		!validBuilderFixedPairFixtures(options.Fixtures) {
 		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", bad
 	}
 	scope, hash, err := scope.resolve()
@@ -117,37 +117,57 @@ func (service Service) prepareBuilderFixedPair(ctx context.Context, scope Workfl
 	if err != nil {
 		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", err
 	}
-	var input struct {
-		Roots []BuilderFixedRootFixture `json:"roots"`
-	}
-	normal, err := canonicaljson.NormalizeObjectMembers(options.Fixtures)
+	view, err := buildFixedPairReview(options.LaunchID, options.Fixtures, version, hash, stateHash)
 	if err != nil {
-		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", bad
+		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", err
 	}
-	dec := json.NewDecoder(bytes.NewReader(normal))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || len(input.Roots) != builderAgentRootPairSize {
-		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", bad
-	}
-	view := BuilderFixedPairReview{StateHash: stateHash, LaunchID: options.LaunchID, DraftID: version.ID, Revision: version.Revision, DraftDigest: options.DraftDigest,
-		Mode: builderFixedRootPairMode, ReservedCalls: builderAgentRootPairSize}
 	var bindings [builderAgentRootPairSize]builderAgentRootText
-	for i, root := range input.Roots {
-		if root.Response == nil || len(*root.Response) > builderAgentRootTextLimit || root.HoldMS < 0 || root.HoldMS > builderFixedRootHoldLimitMS {
-			return BuilderFixedPairReview{}, builderAgentRootPair{}, "", bad
-		}
-		view.Roots[i], view.Goals[i] = root, nodes[i].Prompt
+	for i, root := range view.Roots {
 		bindings[i] = builderAgentRootText{NodeID: root.NodeID, Text: root.Text}
 	}
 	pair, err := compileBuilderAgentRootPair(def, builderFixedRootPairMode, bindings)
 	if err != nil {
 		return BuilderFixedPairReview{}, builderAgentRootPair{}, "", err
 	}
+	return view, pair, hash, nil
+}
+
+// validBuilderFixedPairFixtures 在读取任何持久状态之前拒绝不合规的显式输入。
+func validBuilderFixedPairFixtures(fixtures []byte) bool {
+	return len(fixtures) > 0 && len(fixtures) <= BuilderFixedPairInputLimit && utf8.Valid(fixtures)
+}
+
+// buildFixedPairReview 以同一规范编码重建原审阅；只消费已经核定的草案版本，不读取配置或打开端口。
+func buildFixedPairReview(launchID string, fixtures []byte, version WorkflowBuilderVersion, hash, stateHash string) (BuilderFixedPairReview, error) {
+	bad := workflow.ErrConflict
+	if len(version.Review.Draft.Nodes) < builderAgentRootPairSize {
+		return BuilderFixedPairReview{}, bad
+	}
+	var input struct {
+		Roots []BuilderFixedRootFixture `json:"roots"`
+	}
+	normal, err := canonicaljson.NormalizeObjectMembers(fixtures)
+	if err != nil {
+		return BuilderFixedPairReview{}, bad
+	}
+	dec := json.NewDecoder(bytes.NewReader(normal))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || len(input.Roots) != builderAgentRootPairSize {
+		return BuilderFixedPairReview{}, bad
+	}
+	view := BuilderFixedPairReview{StateHash: stateHash, LaunchID: launchID, DraftID: version.ID, Revision: version.Revision,
+		DraftDigest: version.Review.Digest, Mode: builderFixedRootPairMode, ReservedCalls: builderAgentRootPairSize}
+	for i, root := range input.Roots {
+		if root.Response == nil || len(*root.Response) > builderAgentRootTextLimit || root.HoldMS < 0 || root.HoldMS > builderFixedRootHoldLimitMS {
+			return BuilderFixedPairReview{}, bad
+		}
+		view.Roots[i], view.Goals[i] = root, version.Review.Draft.Nodes[i].Goal
+	}
 	view.Digest, _, err = builderFixedPairDigest("review", struct {
 		WorkspaceHash string
 		Review        BuilderFixedPairReview
 	}{hash, view})
-	return view, pair, hash, err
+	return view, err
 }
 
 // RunBuilderFixedPair 以单条原子记录预留全波，退出不重发或归还未知额度。
@@ -240,61 +260,73 @@ func (service Service) RunBuilderFixedPair(ctx context.Context, input WorkflowSc
 
 // ReadBuilderFixedPair 冷读准确的尝试 ID；不能构造 Worker 或解释失踪结果。
 func (service Service) ReadBuilderFixedPair(ctx context.Context, input WorkflowScope, id string) (BuilderFixedPairReceipt, error) {
+	observation, err := service.readBuilderFixedPair(ctx, input, id)
+	return observation.receipt, err
+}
+
+// builderFixedPairObservation 将已核回执与这次读取使用的同一冻结草案一起交给只读投影。
+type builderFixedPairObservation struct {
+	receipt BuilderFixedPairReceipt
+	version WorkflowBuilderVersion
+}
+
+// readBuilderFixedPair 只读取一次固定响应回执，并复核它与冻结图及范围的对应关系。
+func (service Service) readBuilderFixedPair(ctx context.Context, input WorkflowScope, id string) (builderFixedPairObservation, error) {
 	if !workflow.DefinitionID(id).Valid() {
-		return BuilderFixedPairReceipt{}, workflow.ErrConflict
+		return builderFixedPairObservation{}, workflow.ErrConflict
 	}
 	scope, hash, err := input.resolve()
 	if err != nil {
-		return BuilderFixedPairReceipt{}, err
+		return builderFixedPairObservation{}, err
 	}
 	stateDir, stateHash, err := builderFixedPairStateIdentity(scope.StateDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return BuilderFixedPairReceipt{}, ErrWorkflowNotFound
+		return builderFixedPairObservation{}, ErrWorkflowNotFound
 	}
 	if err != nil {
-		return BuilderFixedPairReceipt{}, err
+		return builderFixedPairObservation{}, err
 	}
 	scope.StateDir = stateDir
 	store, err := openBuilderFixedPairStore(ctx, scope, hash, true)
 	if errors.Is(err, os.ErrNotExist) {
-		return BuilderFixedPairReceipt{}, ErrWorkflowNotFound
+		return builderFixedPairObservation{}, ErrWorkflowNotFound
 	}
 	if err != nil {
-		return BuilderFixedPairReceipt{}, err
+		return builderFixedPairObservation{}, err
 	}
 	defer store.Close()
 	startKey, resultKey := "start:"+id, "result:"+id
 	root0, root1 := builderFixedRootRecordKind(0), builderFixedRootRecordKind(1)
 	records, err := store.ReadBatch(ctx, startKey, resultKey, root0+":"+id, root1+":"+id)
 	if errors.Is(err, workflowsqlite.ErrPersistedContent) {
-		return BuilderFixedPairReceipt{}, errors.Join(ErrStateCorrupt, err)
+		return builderFixedPairObservation{}, errors.Join(ErrStateCorrupt, err)
 	}
 	if err != nil {
-		return BuilderFixedPairReceipt{}, err
+		return builderFixedPairObservation{}, err
 	}
 	if len(records) == 0 {
-		return BuilderFixedPairReceipt{}, ErrWorkflowNotFound
+		return builderFixedPairObservation{}, ErrWorkflowNotFound
 	}
 	startRecord := records[startKey]
 	start, err := validateBuilderFixedPairRecord(startRecord, "start", id, hash, stateHash)
 	if err != nil {
-		return BuilderFixedPairReceipt{}, err
+		return builderFixedPairObservation{}, err
 	}
 	version, err := service.ReadWorkflowBuilderVersion(ctx, scope, start.DraftID, start.Revision)
 	if err != nil || version.Review.Digest != start.DraftDigest {
-		return BuilderFixedPairReceipt{}, ErrStateCorrupt
+		return builderFixedPairObservation{}, ErrStateCorrupt
 	}
 	graph, err := builderAgentNodes(version.Review.Draft.Nodes)
 	if err != nil || len(graph) < builderAgentRootPairSize+1 {
-		return BuilderFixedPairReceipt{}, ErrStateCorrupt
+		return builderFixedPairObservation{}, ErrStateCorrupt
 	}
 	for i, id := range start.Roots {
 		if graph[i].ID != id || len(graph[i].Inputs) != 0 {
-			return BuilderFixedPairReceipt{}, ErrStateCorrupt
+			return builderFixedPairObservation{}, ErrStateCorrupt
 		}
 	}
 	if !builderFixedPairStateMatches(stateDir, stateHash) {
-		return BuilderFixedPairReceipt{}, ErrStateCorrupt
+		return builderFixedPairObservation{}, ErrStateCorrupt
 	}
 	// 单根产出不代表整波终态；只从已经持久层核对的记录投影。
 	var observed [builderAgentRootPairSize]BuilderFixedRootOutput
@@ -302,7 +334,7 @@ func (service Service) ReadBuilderFixedPair(ctx context.Context, input WorkflowS
 		if record, ok := records[kind+":"+id]; ok {
 			observed[i], err = validateBuilderFixedRootOutput(record, start, startRecord.Digest, i)
 			if err != nil {
-				return BuilderFixedPairReceipt{}, err
+				return builderFixedPairObservation{}, err
 			}
 		}
 	}
@@ -313,11 +345,11 @@ func (service Service) ReadBuilderFixedPair(ctx context.Context, input WorkflowS
 				start.ObservedRootOutputs = append(start.ObservedRootOutputs, output)
 			}
 		}
-		return start, nil
+		return builderFixedPairObservation{receipt: start, version: version}, nil
 	}
 	result, err := validateBuilderFixedPairRecord(resultRecord, "result", id, hash, stateHash)
 	if err != nil || !validBuilderFixedPairResult(result) {
-		return BuilderFixedPairReceipt{}, ErrStateCorrupt
+		return builderFixedPairObservation{}, ErrStateCorrupt
 	}
 	lineage := result
 	lineage.State, lineage.FinishedAt, lineage.Nodes = builderFixedPairReserved, nil, nil
@@ -325,14 +357,14 @@ func (service Service) ReadBuilderFixedPair(ctx context.Context, input WorkflowS
 	a, _ := json.Marshal(lineage)
 	b, _ := json.Marshal(start)
 	if !bytes.Equal(a, b) {
-		return BuilderFixedPairReceipt{}, ErrStateCorrupt
+		return builderFixedPairObservation{}, ErrStateCorrupt
 	}
 	for i, output := range observed {
 		if output.NodeID != "" && (result.Nodes[i].State != "completed" || result.Nodes[i].OutputDigest != output.OutputDigest) {
-			return BuilderFixedPairReceipt{}, ErrStateCorrupt
+			return builderFixedPairObservation{}, ErrStateCorrupt
 		}
 	}
-	return result, nil
+	return builderFixedPairObservation{receipt: result, version: version}, nil
 }
 
 // openBuilderFixedPairStore 为本机排练复用只插入一次的独立 SQLite 回执能力。

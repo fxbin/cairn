@@ -19,7 +19,7 @@ schedule_registration.go: 定时规则和已审阅任务锚点的草案合同。
 schedule_recurring.go: 有限周期合同和精确槽位键；纯观察、不授权或执行。
 builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，直接前序阻塞附同一快照持久化状态，不派发。
 builder_draft.go: 有界动态工作流依赖图提议，只读、不作为可执行定义。
-builder_data_plan.go: 共享有界绑定解码，拒绝非约定成员名与重复成员；冻结依赖图只运算明确数据，不触及外部资源。
+builder_data_plan.go: 共享有界绑定解码，拒绝非约定成员名与重复成员；冻结依赖图只运算明确数据，复用同一只读有界文本拼接，不触及外部资源。
 builder_data_construct.go: 将显式逐根文本构造成普通固定运算绑定，仅编译、无执行或审阅凭据。
 builder_data_waves.go: 按冻结拓扑波次以独立节点输入运行固定文本运算，最多六路，不改变现有 Agent 执行。
 schedule_test.go: 触发、错过策略、运行缺失、并发与所有者回归。

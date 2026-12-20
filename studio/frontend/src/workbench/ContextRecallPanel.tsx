@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用户选择的主 Run、明确关键词与查询范围。
- * [OUTPUT]: 脱敏历史片段、本页来源筛选和可展开的事件锚点。
+ * [OUTPUT]: 脱敏历史片段、本页来源筛选和可展开的事件锚点；翻页失败保留当前已核验页。
  * [POS]: 证据面板中的显式搜索，不会将片段发送给模型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -18,11 +18,12 @@ export default function ContextRecallPanel({ workspace, runId }: { workspace: st
   const [page, setPage] = useState<ContextRecallPage | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const [source, setSource] = useState<"all" | ContextRecallHit["source"]>("all");
-  const requests = useRef(0);
-  useEffect(() => () => { requests.current++; }, []);
+  const requests = useRef({ generation: 0, pending: false });
+  useEffect(() => () => { requests.current.generation++; }, []);
 
   const invalidate = () => {
-    requests.current++;
+    requests.current.generation++;
+    requests.current.pending = false;
     setSource("all");
     setPage(null);
     setStatus("idle");
@@ -30,13 +31,15 @@ export default function ContextRecallPanel({ workspace, runId }: { workspace: st
   const query = keyword.trim();
   const queryValid = query.length > 0 && Array.from(query).length <= queryLimit;
   const search = async (cursor?: ContextRecallCursor) => {
-    if (!queryValid) return;
-    const request = ++requests.current;
-    setPage(null);
+    if (!queryValid || requests.current.pending) return;
+    const request = ++requests.current.generation;
+    requests.current.pending = true;
+    // 翻页时保留原证据和按钮，只有新的一页核对成功才替换。
+    if (!cursor) setPage(null);
     setStatus("loading");
     try {
       const value = await desktop.recallContext({ workspace, run_id: runId, query, include_chain: chain, cursor });
-      if (requests.current !== request) return;
+      if (requests.current.generation !== request) return;
       if (value.run_id !== runId) {
         setStatus("failed");
         return;
@@ -44,7 +47,9 @@ export default function ContextRecallPanel({ workspace, runId }: { workspace: st
       setPage(value);
       setStatus("idle");
     } catch {
-      if (requests.current === request) setStatus("failed");
+      if (requests.current.generation === request) setStatus("failed");
+    } finally {
+      if (requests.current.generation === request) requests.current.pending = false;
     }
   };
 
@@ -58,8 +63,8 @@ export default function ContextRecallPanel({ workspace, runId }: { workspace: st
       <label><input type="checkbox" checked={chain} onChange={(event) => { invalidate(); setChain(event.target.checked); }} /> 包含同会话的近期前驱</label>
       <button type="submit" className="wb-secondary" disabled={!queryValid || status === "loading"}>搜索历史</button>
     </form>
-    {status === "loading" && <p role="status">正在搜索…</p>}
-    {status === "failed" && <p role="status">暂时无法读取所选范围的历史。</p>}
+    {status === "loading" && <p role="status">{page ? "正在读取下一页…" : "正在搜索…"}</p>}
+    {status === "failed" && <p role="status">{page ? "无法读取下一页，已保留当前页。" : "暂时无法读取所选范围的历史。"}</p>}
     {page && <>
       <label>本页来源 <select value={source} onChange={(event) => {
         const value = event.currentTarget.value;
@@ -79,7 +84,8 @@ export default function ContextRecallPanel({ workspace, runId }: { workspace: st
           </dl>
         </details>
       </li>)}</ul>
-      {page.next && <button type="button" className="wb-secondary" onClick={() => void search(page.next)}>下一页</button>}
+      {page.next && <button type="button" className="wb-secondary" aria-disabled={status === "loading" || undefined}
+        onClick={() => void search(page.next)}>{status === "failed" ? "重试下一页" : "下一页"}</button>}
       {page.chain_limited && <p>仅搜索了近期会话前驱，较早的运行未包含在内。</p>}
     </>}
   </section>;

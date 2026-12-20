@@ -23,7 +23,7 @@ ContextInspectorPanel.tsx: 按需展示不含正文的上下文用量和覆盖�
 ContextPinPanel.tsx: 显式操作主运行的 Pin，按事件标记活动项。
 ContextCompactionPanel.tsx: 仅预览安全关闭范围，再显式确认锚点并展示排队回执。
 
-ContextRecallPanel.tsx: 按需查询可见历史，本页可按任务或答复筛选并查看事件来源；不额外读取或发送给模型。
+ContextRecallPanel.tsx: 按需查询可见历史，本页可按任务或答复筛选并查看事件来源；翻页失败可由原游标重试，不额外读取或发送给模型。
 
 
 sideDiscussion.css: 旁路问答、选段、回执布局。
