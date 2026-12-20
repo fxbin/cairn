@@ -118,10 +118,7 @@ func ParsePackageManifest(raw []byte) (PackageManifest, error) {
 			return PackageManifest{}, errors.New("duplicate package resource path")
 		}
 		seen[resource.Path] = struct{}{}
-		if !strings.HasPrefix(resource.SHA256, "sha256:") || len(resource.SHA256) != len("sha256:")+sha256.Size*2 {
-			return PackageManifest{}, errors.New("invalid package resource digest")
-		}
-		if _, err := hex.DecodeString(strings.TrimPrefix(resource.SHA256, "sha256:")); err != nil {
+		if _, ok := decodePackageResourceDigest(resource.SHA256); !ok {
 			return PackageManifest{}, errors.New("invalid package resource digest")
 		}
 	}
@@ -177,7 +174,7 @@ func InspectPackage(source string) (PackageManifest, error) {
 		if totalBytes > PackageMaxTotalBytes {
 			return PackageManifest{}, errors.New("package total size exceeds limit")
 		}
-		if packageDigest(content) != normalizePackageDigest(resource.SHA256) {
+		if !matchesPackageResourceDigest(content, resource.SHA256) {
 			return PackageManifest{}, fmt.Errorf("package resource %s digest mismatch", resource.Path)
 		}
 	}
@@ -223,7 +220,7 @@ func (store PackageStore) InstallPackage(source string) (entry PackageEntry, err
 	defer func() { err = errors.Join(err, target.Close()) }()
 	for _, resource := range manifest.Resources {
 		content, readErr := view.ReadBoundedFile(resource.Path, PackageMaxFileBytes)
-		if readErr != nil || packageDigest(content) != normalizePackageDigest(resource.SHA256) {
+		if readErr != nil || !matchesPackageResourceDigest(content, resource.SHA256) {
 			return PackageEntry{}, errors.New("package source changed during installation")
 		}
 		if err := writePackageResource(target, resource.Path, content); err != nil {
@@ -340,18 +337,27 @@ func (store PackageStore) SetPackageEnabled(name string, enabled bool) error {
 	return errors.Join(file.Sync(), file.Close(), syncDirectory(target))
 }
 
-// packageDigest 计算内容包清单与资源的稳定摘要。
+// packageDigest 计算内容包清单原始字节的稳定摘要。
 func packageDigest(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// normalizePackageDigest 归一化资源摘要的显示前缀。
-func normalizePackageDigest(value string) string {
-	if strings.HasPrefix(value, "sha256:") {
-		return value
+// decodePackageResourceDigest 严格核对前缀和长度，只解码摘要，不改写清单原值。
+func decodePackageResourceDigest(value string) ([sha256.Size]byte, bool) {
+	var digest [sha256.Size]byte
+	encoded, ok := strings.CutPrefix(value, "sha256:")
+	if !ok || len(encoded) != hex.EncodedLen(len(digest)) {
+		return digest, false
 	}
-	return "sha256:" + value
+	n, err := hex.Decode(digest[:], []byte(encoded))
+	return digest, err == nil && n == len(digest)
+}
+
+// matchesPackageResourceDigest 比较固定长度的摘要字节，十六进制大小写不改变资源身份。
+func matchesPackageResourceDigest(content []byte, expected string) bool {
+	digest, ok := decodePackageResourceDigest(expected)
+	return ok && sha256.Sum256(content) == digest
 }
 
 // PackageSummary 返回单行可读摘要。
