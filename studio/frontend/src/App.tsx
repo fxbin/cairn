@@ -44,6 +44,7 @@ import SidecarWorkbench, {
   type SidecarTabKind,
 } from "./workbench/SidecarWorkbench";
 import WorkflowsView from "./workbench/WorkflowsView";
+import { createSideQuestionDrafts } from "./workbench/sideQuestionDrafts";
 import TaskCenter from "./workbench/TaskCenter";
 import ScheduleCatalog from "./workbench/ScheduleCatalog";
 import WorkflowBuilderReview from "./workbench/WorkflowBuilderReview";
@@ -1048,6 +1049,7 @@ export default function App() {
     buildBuiltinSidecarTab("workbench"),
   ]);
   const [activeSidecarTabId, setActiveSidecarTabId] = useState("workbench");
+  const [sideQuestionDrafts] = useState(createSideQuestionDrafts);
   const [omniboxFocusRev, setOmniboxFocusRev] = useState(0);
   const [expandedDiff, setExpandedDiff] = useState(false);
   const [changes, setChanges] = useState<ChangeSet | null>(null);
@@ -5040,6 +5042,7 @@ export default function App() {
           runId={runId}
           selectedRun={selected}
           mainRunState={detail?.run_id === runId ? detail?.state : selected?.state}
+          sideQuestionDrafts={sideQuestionDrafts}
           runStatusText={statusName(selected)}
           tabs={sidecarTabs}
           activeTabId={activeSidecarTabId}
