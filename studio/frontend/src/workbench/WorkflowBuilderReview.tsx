@@ -1,16 +1,16 @@
 /**
- * [INPUT]: 当前工作区、显式目标与候选、草案修订及手填时间。
+ * [INPUT]: 当前工作区、显式目标与候选、手动带入的分工草案、草案修订及手填时间。
  * [OUTPUT]: 候选依赖、确认后冻结的版本和只读时间窗口。
  * [POS]: 预览本身不执行；Agent 启动必须经单独审阅。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { BuilderCandidateView, BuilderReviewView, BuilderSourceReviewView, BuilderTimingReviewRequest, BuilderTimingReviewView } from "../desktop/types";
 import WorkflowBuilderAgentSeries from "./WorkflowBuilderAgentSeries";
 import WorkflowBuilderAgent from "./WorkflowBuilderAgent";
-import WorkflowBuilderCaseAssignment from "./WorkflowBuilderCaseAssignment";
+import WorkflowBuilderCaseAssignment, { type CaseAssignmentEditorInput } from "./WorkflowBuilderCaseAssignment";
 import WorkflowBuilderDataRun from "./WorkflowBuilderDataRun";
 import WorkflowBuilderRehearsal from "./WorkflowBuilderRehearsal";
 
@@ -41,6 +41,10 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
   const [timing, setTiming] = useState<{ request: BuilderTimingReviewRequest; view: BuilderTimingReviewView } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadedCase, setLoadedCase] = useState(false);
+  const editorPanel = useRef<HTMLDetailsElement>(null);
+  const editorProposal = useRef<HTMLTextAreaElement>(null);
+  const editorUnavailable = busy || Boolean(intent.trim() || proposal.trim());
   const version = Number(revision);
   const validTarget = draftId.trim() !== "" && revision.trim() !== "" && Number.isSafeInteger(version) && version >= 0;
   const graph = candidate ?? draft?.review;
@@ -58,7 +62,21 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
     setDraft(null);
     setCandidate(null);
     setSource(null);
+    setLoadedCase(false);
     clearTiming();
+  }
+
+  function loadCaseEditor(input: CaseAssignmentEditorInput) {
+    if (input.workspace !== workspace || editorUnavailable) return;
+    // 不修改冻结草案及保存目标；既有编辑器必须重新审阅，不接受此前摘要。
+    setCandidate(null);
+    setSource(null);
+    setError("");
+    setIntent(input.intent);
+    setProposal(input.proposal);
+    setLoadedCase(true);
+    if (editorPanel.current) editorPanel.current.open = true;
+    editorProposal.current?.focus();
   }
 
   async function reviewCandidate() {
@@ -174,14 +192,15 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
     <details className="wb-wf-history-record">
       <summary>流程草案与排期预览</summary>
       <p>复核候选或查看已保存的固定版本。生成、保存和启动分别确认，时间预览不注册排期。</p>
-      <WorkflowBuilderCaseAssignment workspace={workspace} />
+      <WorkflowBuilderCaseAssignment workspace={workspace} editorUnavailable={editorUnavailable} onLoadEditor={loadCaseEditor} />
       <fieldset disabled={busy}>
         <label>草案 ID <input value={draftId} onChange={(event) => { setDraftId(event.target.value); clearDraft(); }} /></label>
         <label>基准版本（新草案填 0） <input type="number" min="0" step="1" value={revision} onChange={(event) => { setRevision(event.target.value); clearDraft(); }} /></label>
         <button type="button" disabled={!validTarget || version === 0} onClick={() => void read()}>查看版本</button>
-        <details>
+        <details ref={editorPanel}>
           <summary>输入候选</summary>
           <p>输入自然语言目标，并粘贴已有的候选 JSON。离线示例不会请求模型或保存文件。</p>
+          {loadedCase && <p role="status">分工已带入，尚未保存。请核对草案 ID 和基准版本，再点「审阅候选」。</p>}
           <button type="button" onClick={() => {
             setIntent(sampleIntent); setProposal(sampleProposal); clearDraft();
           }}>填入离线示例</button>
@@ -195,7 +214,7 @@ export default function WorkflowBuilderReview({ workspace, onOpenRun, onOutcome 
               <button type="button" onClick={() => void generateCandidate()}>确认发送并生成草案</button>
             </div>
           )}
-          <label>候选 JSON <textarea rows={6} maxLength={8192} value={proposal} onChange={(event) => { setProposal(event.target.value); clearDraft(); }} /></label>
+          <label>候选 JSON <textarea ref={editorProposal} rows={6} maxLength={8192} value={proposal} onChange={(event) => { setProposal(event.target.value); clearDraft(); }} /></label>
           <button type="button" disabled={!validTarget || !intent.trim() || !proposal.trim()} onClick={() => void reviewCandidate()}>审阅候选</button>
         </details>
         {graph && (
