@@ -92,9 +92,14 @@ function recordedTaskFailure(workflow: WorkflowInstanceView | undefined, manualS
   }
 }
 
+/** 已验收和已取消的任务不再以关联运行的旧阻塞标记作为当前状态。 */
+function isClosedTask(state: TaskListItem["state"]): state is "completed" | "cancelled" {
+  return state === "completed" || state === "cancelled";
+}
+
 function taskAttention(item: TaskListItem, instance?: WorkflowInstanceView, run?: RunHistoryView): string {
   if (item.source_state !== "known") return "任务来源待核验";
-  if (item.state === "completed" || item.state === "cancelled") return "";
+  if (isClosedTask(item.state)) return "";
   const stop = stopLabel(instance ?? (item.workflow_id ? undefined : run));
   if (stop === "正在执行") return "";
   if (stop) return stop;
@@ -341,7 +346,8 @@ export default function TaskCenter(props: TaskCenterProps) {
                 >
                   <strong>{item.goal || item.id}</strong>
                   <span className={attention ? "wb-task-directory-status is-attention" : "wb-task-directory-status"}>
-                    {attention || stopLabel(instance ?? (item.workflow_id ? undefined : run)) || (item.state && taskLabels[item.state])}
+                    {attention || (isClosedTask(item.state) ? taskLabels[item.state] :
+                      stopLabel(instance ?? (item.workflow_id ? undefined : run)) || (item.state && taskLabels[item.state]))}
                   </span>
                 </button>
               ))}
@@ -757,7 +763,13 @@ function TaskCenterDetail({
       {detail.workflow_binding && (
         <section aria-label="关联工作流">
           <h3>关联工作流</h3>
-          <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : detail.workflow_binding.attached ? "绑定状态待核验" : "已记录准备绑定，暂无可核验的工作流实例"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
+          {isClosedTask(detail.state) ? (
+            <p>此任务{detail.state === "completed" ? "已验收" : "已取消"}。{workflow?.steps.length
+              ? "可展开「阶段尝试」复核历史记录。"
+              : "当前没有可核对的阶段记录。"}</p>
+          ) : (
+            <p>{workflow ? workflowPhaseLabel(workflow.finish_state ?? workflow.phase ?? "ready") : detail.workflow_binding.attached ? "绑定状态待核验" : "已记录准备绑定，暂无可核验的工作流实例"}{instance && stopLabel(instance) ? ` · ${stopLabel(instance)}` : ""}</p>
+          )}
           {binding?.reviewed_plan_digest && binding.definition_revision && (
             <PreparedTaskBindingPanel
               key={JSON.stringify([workspace, detail.id, detail.revision, binding.workflow_id, binding.definition_revision])}
