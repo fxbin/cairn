@@ -1,9 +1,9 @@
 /**
  * 后续任务队列：提交仅记录候选，人工确认才创建真实 Run。
- * 所有动作经现有 desktop bridge，不构造本地成功状态。
+ * 所有动作经现有 desktop bridge；列表只采纳当前工作区最新读取，不构造本地成功状态。
  * Author: fxbin
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { QueueItem } from "../desktop/types";
 
@@ -27,37 +27,42 @@ function describeQueueBadge(item: QueueItem): { tone: string; label: string } {
   return { tone: "is-muted", label: item.state };
 }
 
-/**
- * 右侧后续任务候选队列面板：强化「入队 ≠ 自动运行」的显式确认门禁。
- */
-export function QueuePanel({
-  workspace,
-  revision,
-  onRun,
-  onError,
-}: {
+interface QueuePanelProps {
   workspace: string;
   revision: number;
   onRun: (id: string) => void;
   onError: (message: string) => void;
-}) {
+}
+
+/** 切换工作区立即丢弃旧队列，不继承旧列表或读取。 */
+export function QueuePanel(props: QueuePanelProps) {
+  return <WorkspaceQueue key={props.workspace} {...props} />;
+}
+
+/** 右侧候选队列保留「入队 ≠ 自动运行」的显式确认。 */
+function WorkspaceQueue({ workspace, revision, onRun, onError }: QueuePanelProps) {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(false);
+  // null 表示面板已退出；每次读取有唯一身份，重挂也不会误接旧响应。
+  const readToken = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    readToken.current = Symbol();
+    return () => { readToken.current = null; };
+  }, []);
 
   const load = useCallback(async () => {
-    if (!workspace) {
-      setItems([]);
-      return;
-    }
+    if (!workspace || readToken.current === null) return;
+    const token = Symbol();
+    readToken.current = token;
     setLoading(true);
     try {
       const result = await desktop.listQueue({ workspace });
-      setItems(result);
+      if (token === readToken.current) setItems(result);
     } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
+      if (token === readToken.current) onError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (token === readToken.current) setLoading(false);
     }
   }, [workspace, onError]);
 

@@ -11,7 +11,7 @@ DiffViewer.tsx: 展示已取得的文件差异。
 FilesPanel.tsx: 文件树与文件预览。
 OpenLocationIcon.tsx: 对接宿主打开位置的图标。
 ProviderSettings.tsx: Provider 配置、准入与模型选择。
-QueuePanel.tsx: 持久队列列表及显式动作。
+QueuePanel.tsx: 持久队列列表及显式动作；切换工作区丢弃旧列表，仅最新读取可更新列表及反馈。
 RecoveryPanel.tsx: 普通 Run 的另行对账及终止表单。
 SessionRecallRail.tsx: 会话召回导航；标题锚点按 Markdown 源行定位，键盘跳转使相应正文获得焦点。
 SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
