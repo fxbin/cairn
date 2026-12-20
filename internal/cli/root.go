@@ -402,8 +402,12 @@ func (command Command) doctor(ctx context.Context, arguments []string) int {
 		fmt.Fprintf(command.Stdout, "sandbox confinement: %s (%s)\n", report.Sandbox.ConfinementReason, report.Sandbox.ConfinementAdvice())
 	}
 	fmt.Fprintf(command.Stdout, "tools: %s\n", strings.Join(report.Tools, ", "))
-	extensions := report.Capabilities.Extensions
-	fmt.Fprintf(command.Stdout, "extensions (configuration only): model=%t, skills=%t, MCP=%d declared/%d disabled, hook rules=%d\n", extensions.ModelConfigured, extensions.SkillsEnabled, extensions.MCPDeclared, extensions.MCPDisabled, extensions.HookRules)
+	if report.ConfigValid {
+		extensions := report.Capabilities.Extensions
+		fmt.Fprintf(command.Stdout, "extensions (configuration only): model=%t, skills=%t, MCP=%d declared/%d disabled, hook rules=%d\n", extensions.ModelConfigured, extensions.SkillsEnabled, extensions.MCPDeclared, extensions.MCPDisabled, extensions.HookRules)
+	} else {
+		fmt.Fprintln(command.Stdout, "extensions: not evaluated (invalid configuration)")
+	}
 	fmt.Fprintf(command.Stdout, "budget: turns %d, tool calls %d, input %d, output %d, wall %s\n", report.Capabilities.Budget.MaxTurns, report.Capabilities.Budget.MaxToolCalls, report.Capabilities.Budget.MaxInputTokens, report.Capabilities.Budget.MaxOutputTokens, report.Capabilities.Budget.MaxWallTime)
 	fmt.Fprintf(command.Stdout, "verification: %d command(s) %s\n", report.Capabilities.Verification.Commands, report.Capabilities.Verification.Fingerprint)
 	// 三个观测面分面呈现：记忆侧只读聚合、语义面（Journal 事件投影）与
