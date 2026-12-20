@@ -1,5 +1,5 @@
 // [INPUT]: 显式工作区和状态目录内已经确认的有限周期，以及持久时隙结果。
-// [OUTPUT]: 冷读的首个未验收位置、阻塞原因和只读检查入口，不回显确认摘要。
+// [OUTPUT]: 冷读的首个未验收位置、只读检查入口及可去重的前序验收唤醒键，不回显确认摘要。
 // [POS]: 只投影确认和领取证据，不发放启动权，不接管、续跑或判断进程存活。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -36,6 +36,7 @@ type RecurringNextReview struct {
 	MaxModelRequestsPerSlot uint64                  `json:"max_model_requests_per_slot"`
 	FutureSlotIndex         int                     `json:"future_slot_index,omitempty"`
 	Accepted                []RecurringAcceptedSlot `json:"accepted_predecessors"`
+	Wake                    *RecurringReviewWake    `json:"wake,omitempty"`
 }
 
 // RecurringAcceptedSlot 指向核验过的 Task 验收以及关联工作流和 Run，省略证据正文。
@@ -76,6 +77,10 @@ func (service Service) readRecurringNext(ctx context.Context, scope TaskScope, i
 	if scope.Workspace == "" || scope.StateDir == "" {
 		return RecurringNextView{}, fmt.Errorf("%w: explicit workspace and state directory are required", workflow.ErrConflict)
 	}
+	scope, hash, err := scope.resolve()
+	if err != nil {
+		return RecurringNextView{}, err
+	}
 	consent, err := service.ReadRecurringSchedule(ctx, scope, id)
 	if err != nil {
 		return RecurringNextView{}, err
@@ -96,7 +101,7 @@ func (service Service) readRecurringNext(ctx context.Context, scope TaskScope, i
 			accepted = append(accepted, item)
 		}
 	}
-	results, err := service.readRecurringScheduleResults(ctx, scope, id, observeAccepted)
+	results, err := service.readRecurringScheduleResults(ctx, scope, hash, consent, observeAccepted)
 	if err != nil {
 		return RecurringNextView{}, err
 	}
@@ -112,6 +117,11 @@ func (service Service) readRecurringNext(ctx context.Context, scope TaskScope, i
 	}
 	if includeReview {
 		review, err := projectRecurringNextReview(consent, view, accepted)
+		if err != nil {
+			return RecurringNextView{}, err
+		}
+		// 配方复核期间可能已到时。旧检查结果仍可显示，但不为已到时隙生成新唤醒。
+		review.Wake, err = projectRecurringReviewWake(scope.StateDir, hash, time.Now(), consent, results, view, review)
 		if err != nil {
 			return RecurringNextView{}, err
 		}
