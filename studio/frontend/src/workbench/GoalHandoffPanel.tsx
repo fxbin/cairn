@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
- * [OUTPUT]: 宿主核验的任务进度、标准覆盖及原生只读续批草案，不从文件直接渲染进度。
+ * [OUTPUT]: 宿主核验的任务进度、待对账运行定位、标准覆盖及原生只读续批草案，不从文件直接渲染进度。
  * [POS]: 只读任务中心面板，核验反馈不移动键盘焦点，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -33,8 +33,20 @@ const reviewHints = new Map<string, string>([
   ["locate_prepared_start", "首个步骤尚未派发。使用原交接文件定位已准备的工作流，不要另建。"],
 ]);
 
+/** 宿主已核验的当前待对账项，只用于定位任务详情。 */
+export interface GoalReconcileTarget {
+  taskId: string;
+  workflowId: string;
+  stepId: string;
+  runId: string;
+}
+
 /** 选取文件后仅在用户确认时读取。换文件或工作区后作废此前请求。 */
-export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
+export default function GoalHandoffPanel({ workspace, onInspectReconcile, onResetReconcile }: {
+  workspace: string;
+  onInspectReconcile?: (target: GoalReconcileTarget) => void;
+  onResetReconcile?: () => void;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [view, setView] = useState<GoalHandoffInspection | null>(null);
   const [error, setError] = useState("");
@@ -55,6 +67,7 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
 
   function select(next: File | null) {
     generation.current++;
+    onResetReconcile?.();
     setView(null);
     setBusy(false);
     setVerifiedHandoff("");
@@ -68,6 +81,7 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
   async function inspect() {
     if (!file || !workspace || busy) return;
     const id = ++generation.current;
+    onResetReconcile?.();
     setBusy(true);
     setView(null);
     setError("");
@@ -125,7 +139,7 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
         {busy ? "正在核验目标交接文件。" : preview ? `${statuses[preview.status] ?? preview.status}；连续已验收 ${preview.accepted_prefix}/${preview.total} 项。不代表目标已验收。` : ""}
       </p>
       {error && <p role="alert">{error}</p>}
-      {view && <GoalFacts view={view} />}
+      {view && <GoalFacts view={view} onInspectReconcile={onInspectReconcile} />}
       {canDraft && <section className="wb-wf-history-record" aria-label="下一批任务草案">
         <h3>下一批任务草案</h3>
         <p>最多列出 8 个未覆盖的必需标准。预算仅作建议，不会创建任务、批准或执行。</p>
@@ -154,8 +168,20 @@ export default function GoalHandoffPanel({ workspace }: { workspace: string }) {
 }
 
 /** 清单子任务验收不等于整个目标达成；不对后续未读取项推断状态。 */
-function GoalFacts({ view: { progress, coverage } }: { view: GoalHandoffInspection }) {
+function GoalFacts({ view: { progress, coverage }, onInspectReconcile }: {
+  view: GoalHandoffInspection;
+  onInspectReconcile?: (target: GoalReconcileTarget) => void;
+}) {
   const p = progress.preview;
+  const current = p.review_only === true && p.status === "blocked" && p.task_id
+    ? progress.items.find((item) => item.position === p.accepted_prefix + 1 && item.task_id === p.task_id && item.status === "blocked")
+    : undefined;
+  const blocker = current?.blocker;
+  const pending = blocker?.next_review;
+  const target = current && blocker?.reason === "workflow_requires_follow_up" && blocker.workflow_id &&
+    pending?.kind === "inspect_pending_reconcile" && pending.step_id && pending.run_id
+    ? { taskId: current.task_id, workflowId: blocker.workflow_id, stepId: pending.step_id, runId: pending.run_id }
+    : undefined;
   return (
     <section aria-label="目标核验结果">
       <h3>目标 <code>{p.goal_task_id}</code> · 修订 {p.goal_revision}</h3>
@@ -169,6 +195,9 @@ function GoalFacts({ view: { progress, coverage } }: { view: GoalHandoffInspecti
               {item.blocker.next_review.step_id && <> 步骤：<code>{item.blocker.next_review.step_id}</code>。</>}
               {item.blocker.next_review.run_id && <> 运行：<code>{item.blocker.next_review.run_id}</code>。</>}
             </p>}
+            {item === current && target && onInspectReconcile && (
+              <button type="button" className="wb-ghost" onClick={() => onInspectReconcile(target)}>查看关联运行当前记录</button>
+            )}
           </div>}
         </li>)}
       </ol>

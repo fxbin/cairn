@@ -1,5 +1,5 @@
 // [INPUT]: 一次已准备任务的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
-// [OUTPUT]: 单任务原选择、取消请求或原任务结果，控制回执不证明 Run 已经启动或叫停。
+// [OUTPUT]: 单任务原选择、取消请求或原任务结果；缺少自身关闭回执不伪装成宿主成功退出。
 // [POS]: 只作为操作者手动启动的进程运行，不安装、自启动、杀 PID、派发队列或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -85,9 +85,9 @@ func (command Command) runtimeHostControlledRun(ctx context.Context, label strin
 	})
 }
 
-// withRuntimeHostControl 保有单进程的私有取消通道；可选准备只登记本地审阅范围。
+// withRuntimeHostControl 保有单进程的私有取消通道；先回收观察器再记录关闭，记录失败不覆盖已有退出原因。
 func (command Command) withRuntimeHostControl(ctx context.Context, label string, scope app.TaskScope, prepare func(*os.Root, string) error,
-	run func(context.Context, app.TaskScope, *os.Root) int) int {
+	run func(context.Context, app.TaskScope, *os.Root) int) (code int) {
 	if ctx.Err() != nil {
 		return ExitCancelled
 	}
@@ -120,12 +120,22 @@ func (command Command) withRuntimeHostControl(ctx context.Context, label string,
 		return ExitFailed
 	}
 	defer root.Close()
-	defer app.WriteRuntimeHostMarker(root, app.RuntimeHostClosedMarker)
+	defer func() {
+		if err := app.WriteRuntimeHostMarker(root, app.RuntimeHostClosedMarker); err != nil {
+			fmt.Fprintln(command.Stderr, label+": could not record the local close receipt; inspect the original task and runs")
+			if code == ExitOK {
+				code = ExitFailed
+			}
+		}
+	}()
 	if prepare != nil {
 		if err := prepare(root, hostID); err != nil || !hostControlStillBound(control, hostID, info) {
 			fmt.Fprintln(command.Stderr, label+": control setup unavailable")
 			return ExitFailed
 		}
+	}
+	if ctx.Err() != nil {
+		return ExitCancelled
 	}
 	if _, err := fmt.Fprintln(command.Stdout, "host control:", hostID); err != nil {
 		return ExitFailed

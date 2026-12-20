@@ -1205,6 +1205,7 @@ export interface GoalHandoffInspection {
   progress: {
     preview: {
       goal_task_id: string; goal_revision: number; accepted_prefix: number; total: number; status: string;
+      task_id?: string; review_only: boolean;
     };
     items: {
       position: number; task_id: string; criterion_id: string; status: string;
