@@ -24,10 +24,11 @@ type DirectoryPicker func(title, defaultPath string) (string, error)
 // 前端通过统一 bindings 调用，不直接访问 Journal 或宿主 shell。
 // 注意：事件出口与目录对话框由桌面入口注入，不导出为前端可调用方法。
 type API struct {
-	service    app.Service
-	controller *RunController
-	prefs      *PrefsStore
-	picker     DirectoryPicker
+	recurringReview taskRecurringReviewSlot
+	service         app.Service
+	controller      *RunController
+	prefs           *PrefsStore
+	picker          DirectoryPicker
 }
 
 // NewAPI 组装桌面服务；prefs 为 nil 时偏好读写返回错误。

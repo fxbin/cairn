@@ -37,8 +37,9 @@ RecurringAutomationPanel.tsx: 同页展示已审阅配方与可选冻结草案�
 TaskPlanReview.tsx: 展开查看确定性计划；按用户确认保存确切草案，不启动任务。
 GoalHandoffBuilder.tsx: 仅原生选择、固定并排序已有任务与已保存计划修订；生成内存交接后由操作者另行只读核验；仅当前已核验的初始交接可显式查看原文，重开时须另行核验。
 GoalHandoffPanel.tsx: 显式选择本地目标交接并重新核验，显示当前阻塞、复查线索、标准覆盖；可指向当前已核验待对账任务，由任务详情重新核对；原生显式按同一交接核对尚未轮到的计划锚点；完成批次可显式复查只读续批草案，预算仅建议，不审批或执行。
-TaskCenter.tsx: 在前台同步工作区 Task 目录，支持按任务标题或有来源的标识检索；只用关联 Run 和 Workflow 持久事实展示进度、阻塞与下一步；待关注与详情采用同一失败口径，新增失败项须主动选择才读取详情；不把返工复核误标为终止，也不以旧手工运行覆盖已绑定工作流；人工验收队列仅显示当前明确的验收门，不把下一项自动选为决策对象；手动选中的任务不因筛选或目录刷新被其他详情替代；控制复用现有门面，周期与目标待对账跳转只打开精确目标；目标待对账跳转只显示该运行重新读取时的记录，不提供实例或任务控制。
+TaskCenter.tsx: 在前台同步工作区 Task 目录，支持按任务标题或有来源的标识检索；只用关联 Run 和 Workflow 持久事实展示进度、阻塞与下一步；待关注与详情采用同一失败口径，新增失败项须主动选择才读取详情；不把返工复核误标为终止，不以旧手工运行覆盖已绑定工作流，已结束任务的关联工作流仅提示复核历史；人工验收队列仅显示当前明确的验收门，不把下一项自动选为决策对象；手动选中的任务不因筛选或目录刷新被其他详情替代；控制复用现有门面，周期与目标待对账跳转只打开精确目标；目标待对账跳转只显示该运行重新读取时的记录，不提供实例或任务控制。
 taskWorkbench.css: 任务中心的局部状态、进度与证据折叠样式，复用双主题 Token。
+TaskRecurringReviewAcceptance.tsx: 默认关闭的原生前台手动验收提示，只在本次验收成功后单独冷查一次，按任务修订和系列失效，不提供运行控制。
 TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。
 TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳转。
 UsageView.tsx: 从宿主读取用量并展示。
@@ -53,7 +54,7 @@ WorkflowBuilderModelData.tsx: 单独展示模型实际接收内容，明确确�
 WorkflowBuilderDataSchedule.tsx: 单独预览和确认有限周期；启动请求不是逐槽结果。
 WorkflowBuilderRehearsal.tsx: 选择已预览时隙及逐步骤假结果，展示模拟状态。
 WorkflowBuilderReview.tsx: 复核候选并冻结版本，连接独立的 Agent 审阅入口及排期预览。
-WorkflowBuilderCaseAssignment.tsx: 单事项双角色只读表单，与现有草案保存状态分离。
+WorkflowBuilderCaseAssignment.tsx: 单事项双角色只读表单，显式带入仅复制普通图和目标，必须经原编辑器独立审阅。
 WorkflowBuilderAgentSeries.tsx: 预览、确认、取消有限前台周期和查看已核验槽结果。
 WorkflowBuilderAgent.tsx: 确认单次 Agent 出站范围，展示结果并导航至已记录的 Run。
 WorkflowsView.tsx: 浏览定义、权威历史与自主 Task。用跨视图提交状态屏蔽同一审批。

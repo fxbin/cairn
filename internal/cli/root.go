@@ -571,7 +571,7 @@ Usage:
   cairn mcp logout <server> [--workspace <path>] [--config <path>] [--json]
   cairn skills list [--workspace <path>] [--shared] [--json]
   cairn skills show <name> [--workspace <path>] [--shared] [--json]
-  cairn skills inspect-source <local-directory> [--json]
+  cairn skills inspect-source <local-directory> [--compare-content-package] [--json]
   cairn skills install <local-directory> [--workspace <path>] [--scope workspace|user] [--json]
   cairn skills remove|enable|disable <name> [--workspace <path>] [--scope workspace|user] [--json]
   cairn template list [--root <path>] [--json]
@@ -718,6 +718,8 @@ Usage:
   cairn workflow builder-agent-root-pair <draft-id> --fixtures <file> --revision <n> --draft-digest <sha256:...> --launch-id <id> [--confirm-digest <sha256:...>] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-root-pair <launch-id> --status [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-root-pair <launch-id> --join-preview --fixtures <file> [--show-output] [--workspace <path>] [--state-dir <path>] [--json]
+  cairn workflow builder-agent-join-target-preview <target-draft-id> <bindings.json> --launch-id <id> --fixtures <file> --revision <n> --draft-digest <sha256:...> --target-node <id> --workspace <path> --state-dir <path> [--json]
+    Inspect provenance for one empty normalize_text root. No import, execution or confirmation digest.
   cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-data-bindings <draft-id> <root-inputs.json> --revision <n> --draft-digest <sha256:...> --workspace <path> --state-dir <path> [--config <path>] --json
     root-inputs uses {"inputs":[{"node_id":"root","text":"..."}]}; outputs bindings only, not a review or run (8 KiB file limit).

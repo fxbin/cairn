@@ -25,48 +25,65 @@ type BuilderFixedPairJoinPreview struct {
 
 // PreviewBuilderFixedPairJoin 只在精确双根都完成且原审阅、响应摘要匹配时计算冻结汇合预览。
 func (service Service) PreviewBuilderFixedPairJoin(ctx context.Context, scope WorkflowScope, id string, fixtures []byte, showOutput bool) (BuilderFixedPairJoinPreview, error) {
+	joined, err := service.readBuilderFixedPairJoined(ctx, scope, id, fixtures)
+	if err != nil {
+		return BuilderFixedPairJoinPreview{}, err
+	}
+	view := joined.view
+	if showOutput {
+		view.Output = &joined.text
+	}
+	return view, nil
+}
+
+// builderFixedPairJoined 将验证过的原回执和仅本次重新拼接的文本留在 App 内。
+type builderFixedPairJoined struct {
+	view    BuilderFixedPairJoinPreview
+	receipt BuilderFixedPairReceipt
+	text    string
+}
+
+// readBuilderFixedPairJoined 共享同一次冷读、固定响应核验和有界汇合。
+func (service Service) readBuilderFixedPairJoined(ctx context.Context, scope WorkflowScope, id string, fixtures []byte) (builderFixedPairJoined, error) {
 	if !validBuilderFixedPairFixtures(fixtures) {
-		return BuilderFixedPairJoinPreview{}, workflow.ErrConflict
+		return builderFixedPairJoined{}, workflow.ErrConflict
 	}
 	observed, err := service.readBuilderFixedPair(ctx, scope, id)
 	if err != nil {
-		return BuilderFixedPairJoinPreview{}, err
+		return builderFixedPairJoined{}, err
 	}
 	r, graph := observed.receipt, observed.version.Review.Draft.Nodes
 	if r.State != builderFixedPairRecorded || len(r.Nodes) != builderAgentRootPairSize ||
 		r.Nodes[0].State != "completed" || r.Nodes[1].State != "completed" {
-		return BuilderFixedPairJoinPreview{}, fmt.Errorf("%w: join preview requires two recorded, completed fixed responses", workflow.ErrConflict)
+		return builderFixedPairJoined{}, fmt.Errorf("%w: join preview requires two recorded, completed fixed responses", workflow.ErrConflict)
 	}
 
 	// 仅支持两个独立分析根完整汇入一个确定性汇合节点，再接唯一人审门。
 	if len(graph) != builderAgentRootPairSize+2 || graph[0].Kind != "analyse" || graph[1].Kind != "analyse" ||
 		graph[2].Kind != "summarize" || !slices.Equal(graph[2].DependsOn, r.Roots[:]) ||
 		graph[3].Kind != "human" || len(graph[3].DependsOn) != 1 || graph[3].DependsOn[0] != graph[2].ID {
-		return BuilderFixedPairJoinPreview{}, fmt.Errorf("%w: join preview requires two analysis roots, one join and one terminal human gate", workflow.ErrConflict)
+		return builderFixedPairJoined{}, fmt.Errorf("%w: join preview requires two analysis roots, one join and one terminal human gate", workflow.ErrConflict)
 	}
 	review, err := buildFixedPairReview(id, fixtures, observed.version, r.WorkspaceHash, r.StateHash)
 	if err != nil || review.Digest != r.ReviewDigest {
-		return BuilderFixedPairJoinPreview{}, fmt.Errorf("%w: fixtures do not match the original fixed-response review", workflow.ErrConflict)
+		return builderFixedPairJoined{}, fmt.Errorf("%w: fixtures do not match the original fixed-response review", workflow.ErrConflict)
 	}
 	var texts [builderAgentRootPairSize]string
 	for i, root := range review.Roots {
 		text := *root.Response
 		if root.NodeID != r.Roots[i] || !validBuilderAgentRootText(text, builderAgentRootTextLimit) ||
 			builderFixedRootOutputDigest([]byte(text)) != r.Nodes[i].OutputDigest {
-			return BuilderFixedPairJoinPreview{}, ErrStateCorrupt
+			return builderFixedPairJoined{}, ErrStateCorrupt
 		}
 		texts[i] = text
 	}
 	output, ok := workflow.JoinBuilderDataText(texts[:])
 	if !ok {
-		return BuilderFixedPairJoinPreview{}, workflow.ErrConflict
+		return builderFixedPairJoined{}, workflow.ErrConflict
 	}
 	if err := ctx.Err(); err != nil {
-		return BuilderFixedPairJoinPreview{}, err
+		return builderFixedPairJoined{}, err
 	}
 	view := BuilderFixedPairJoinPreview{LaunchID: id, JoinNode: graph[2].ID, DependsOn: r.Roots, OutputDigest: builderFixedRootOutputDigest([]byte(output))}
-	if showOutput {
-		view.Output = &output
-	}
-	return view, nil
+	return builderFixedPairJoined{view: view, receipt: r, text: output}, nil
 }

@@ -62,6 +62,8 @@ import type {
   TaskControlRequest,
   PreparedTaskFirstStartRequest,
   TaskControlResult,
+  TaskRecurringReviewReadAck,
+  TaskRecurringReviewReadRequest,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -335,6 +337,9 @@ export const desktop = {
     call(() => DesktopAPI.GetTask(request)),
   startPreparedTask: (request: PreparedTaskFirstStartRequest): Promise<TaskControlResult> =>
     call(() => DesktopAPI.StartPreparedTask(request)),
+  nativeTaskRecurringReviewAvailable: () => bridgeMode() === "wails",
+  readTaskRecurringReviewHint: (request: TaskRecurringReviewReadRequest): Promise<TaskRecurringReviewReadAck> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadTaskRecurringReviewHint(request)) : Promise.resolve({}),
   controlTask: (request: TaskControlRequest): Promise<TaskControlResult> =>
     call(() => DesktopAPI.ControlTask(request)),
   taskTimeline: (request: TaskTimelineRequest): Promise<TaskTimelinePage> =>

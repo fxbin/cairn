@@ -60,6 +60,7 @@ command_workflow_builder_agent_draft.go: 受限 Agent 草案的命名预设、�
 command_workflow_builder_agent.go: 独立审阅并显式启动冻结草案的只读 Worker；也可冷取消未派发步骤或单独回填终态回执，不调度。 单步续跑须用独立确认摘要。 状态可选只读依赖就绪波次，并显示直接前序阻塞。
 command_workflow_builder_artifact.go: 显式保存已核对的本地模型产出，预览并确认后仅把选定字段交给冻结数据节点。 也支持已核验的固定脚本历史产出，不重新派发。
 command_workflow_builder_fixed_pair.go: 一次性本机固定响应双根审阅、确认与回执冷读；整波未确认时可显示逐根落盘摘要；两个完整根与原固定响应文件均核对后可显式预览文本汇合，不执行下游或验收。
+command_workflow_builder_fixed_join_target_preview.go: 直接核对原双根汇合与一个指定冻结根槽；仅输出身份及数据摘要，不创建绑定或执行入口。
 command_workflow_builder_data.go: 明确逐根文本与冻结身份可只构造绑定 JSON 到 stdout；另行预览、运行固定文本运算，可选保存与冷读回执，无定时和 Agent 启动。 显式有界纯文本波次也可选择只记录最小回执；不启动模型。 冷读时可按节点追溯回执实际记录的阻塞链，或反查受其阻塞的后继；运行与冷读均可按最终人工门是否已就绪设置退出码，不自动验收。 可一次汇总终端人工门的实际失败和传递阻塞。
 command_workflow_builder_data_series.go: 单独预览、明确启动与冷读查看有限前台数据周期，返回实测时隙的回执。
 command_workflow_schedule_registration.go: 新建、读取与只读复核停用的调度登记，不接入执行。
@@ -96,7 +97,7 @@ session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。
 session_side.go: 启动与恢复独立旁路。按来源事件预览、提交原文摘录并查询回执。
 session_test.go: 会话只读输出与用法回归。缺少分叉来源时拒绝。
 skills.go: 本地技能管理命令。JSON 每条记录独占一行。
-command_skill_source_inspection.go: 独立校验显式技能源目录，不读取已注册技能目录或安装。
+command_skill_source_inspection.go: 校验显式技能源目录，也可只读对照同目录内容包声明覆盖；不查看注册或安装。
 skills_test.go: 验证技能管理脱敏与无Provider配置入口。
 template.go: 用户文本模板命令。渲染不执行脚本或读取秘密。
 tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService。
