@@ -40,6 +40,9 @@ func main() {
 
 // credentialFreeCommand 保持精确只读命令与不需要凭据的入口绑定。
 func credentialFreeCommand(args []string) bool {
+	if len(args) >= 2 && (args[0] == "package" || args[0] == "packages") && args[1] == "inspect" {
+		return true
+	}
 	if len(args) >= 2 && args[0] == "workflow" && args[1] == "builder-agent-root-pair" {
 		return true
 	}

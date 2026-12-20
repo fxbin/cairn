@@ -76,7 +76,7 @@ display_test.go: 人类视图复用合同词表。JSON 输出保持 NDJSON。
 init.go: CLI 收集配置向导输入。SetupService 校验并保存配置。
 mcp.go: 显式 MCP 清单和 OAuth 入口。清单查询不连接服务器。
 mcp_test.go: 验证MCP清单只输出NDJSON且不连接服务器。
-package.go: 声明式内容包命令。安装不执行脚本或授予权限。
+package.go: 声明式内容包命令。inspect 仅核对显式来源，不加载凭据或解析安装目录；安装不执行脚本或授予权限。
 promotion_metrics.go: 从冻结评测记录提取晋升指标摘要。
 promotion_trust_test.go: 拒绝缺少可信验证证据的旧评测结果。
 provider.go: Provider 命令分派。应用层执行探测、配置与准入。

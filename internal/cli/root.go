@@ -576,7 +576,8 @@ Usage:
   cairn template list [--root <path>] [--json]
   cairn template show <name> [--root <path>] [--json]
   cairn template render <name> [--root <path>] [--param name=value]...
-  cairn package inspect|install <dir> [--root <path>] [--json]
+  cairn package inspect <dir> [--json]
+  cairn package install <dir> [--root <path>] [--json]
   cairn package list [--root <path>] [--json]
   cairn package enable|disable <name> [--root <path>]
   cairn session list|tree [--workspace <path>] [--state-dir <path>] [--config <path>] [--json]
