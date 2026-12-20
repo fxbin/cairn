@@ -17,6 +17,7 @@ import type {
 } from "../desktop/types";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
 import GoalHandoffPanel, { type GoalReconcileTarget } from "./GoalHandoffPanel";
+import GoalHandoffBuilder from "./GoalHandoffBuilder";
 import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import { TaskTimeline } from "./TaskTimeline";
@@ -259,6 +260,7 @@ export default function TaskCenter(props: TaskCenterProps) {
         />
         {query && <button type="button" className="wb-secondary" onClick={() => { changeQuery(""); searchInput.current?.focus(); }}>清除搜索</button>}
       </div>
+      {desktop.nativeInitialGoalHandoffAvailable?.() && <GoalHandoffBuilder key={"initial-goal:" + workspace} workspace={workspace} catalog={catalog} />}
       <GoalHandoffPanel key={workspace} workspace={workspace} onInspectReconcile={openGoalReconcile} onResetReconcile={resetGoalReconcile} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注及待人工验收计数暂不可用。{historyError}</p>}
       {catalogError && <p role="alert">无法读取任务目录。{catalogError}</p>}

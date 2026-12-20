@@ -132,6 +132,8 @@ import type {
   TaskPlannerCandidateView,
   TaskPlanPreviewRequest,
   TaskPlanPreviewView,
+  InitialGoalHandoffRequest,
+  InitialGoalHandoffView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
   GoalBatchDraftRequest,
@@ -303,6 +305,10 @@ export const desktop = {
     call(() => DesktopAPI.ListScheduleRegistrations(request)),
   prepareReviewedTaskPlan: (request: ReviewedTaskPlanPrepareRequest): Promise<ReviewedTaskPlanPrepareReceipt> =>
     call(() => DesktopAPI.PrepareReviewedTaskPlan(request)),
+  nativeInitialGoalHandoffAvailable: () => bridgeMode() === "wails",
+  buildInitialGoalHandoff: (request: InitialGoalHandoffRequest): Promise<InitialGoalHandoffView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.BuildInitialGoalHandoff(request))
+      : Promise.reject(new Error("生成目标交接仅在原生 Studio 可用。")),
   inspectGoalHandoff: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection> =>
     call(() => DesktopAPI.InspectGoalHandoff(request)),
   nativeGoalDraftAvailable: () => bridgeMode() === "wails",

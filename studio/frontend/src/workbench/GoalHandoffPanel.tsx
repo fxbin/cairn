@@ -168,7 +168,7 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
 }
 
 /** 清单子任务验收不等于整个目标达成；不对后续未读取项推断状态。 */
-function GoalFacts({ view: { progress, coverage }, onInspectReconcile }: {
+export function GoalFacts({ view: { progress, coverage }, onInspectReconcile }: {
   view: GoalHandoffInspection;
   onInspectReconcile?: (target: GoalReconcileTarget) => void;
 }) {

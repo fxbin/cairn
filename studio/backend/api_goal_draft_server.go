@@ -9,3 +9,6 @@
 package desktop
 
 const nativeGoalDraftEnabled = false
+
+// nativeInitialGoalHandoffEnabled 保证只有原生 Studio 可组建既有任务交接。
+const nativeInitialGoalHandoffEnabled = false
