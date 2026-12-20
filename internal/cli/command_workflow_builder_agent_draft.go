@@ -1,4 +1,4 @@
-// [INPUT]: 本地模板与目标，或明确预设、目标及已确认的模型来源摘要。
+// [INPUT]: 本地模板与目标、显式本案分工，或已确认的预设来源摘要。
 // [OUTPUT]: 可审核的发送范围或可交给既有保存入口的候选。
 // [POS]: 仅生成草案，不保存、排期和启动。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -8,16 +8,43 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"strings"
+
+	"github.com/fxbin/cairn/internal/app"
 )
 
-// workflowBuilderAgentTemplate 离线组装固定角色，仅输出能经独立确认保存的草案记录。
+// workflowBuilderAgentTemplate 离线组装预设或显式本案角色，仅输出能经独立确认保存的草案记录。
 func (command Command) workflowBuilderAgentTemplate(ctx context.Context, args []string) int {
 	const label = "workflow builder-agent-template"
-	flags := command.appFlags(label, "dual-review --intent <text> --json")
-	intent := flags.String("intent", "", "review objective for the fixed local Agent template")
+	flags := command.appFlags(label, "dual-review --intent <text> --json | case-assignment --roles <file> --intent <text> --workspace <path> --state-dir <path> --json")
+	intent := flags.String("intent", "", "single objective for a local Agent draft")
+	roles := flags.String("roles", "", "explicit two-role JSON file for one case")
 	if !flags.parse(args, 1) || !flags.jsonOutput || strings.TrimSpace(*intent) == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	template := flags.Arg(0)
+	rolesProvided := false
+	flags.Visit(func(option *flag.Flag) {
+		if option.Name == "roles" {
+			rolesProvided = true
+		}
+	})
+	var assignment []byte
+	if template == "case-assignment" {
+		if *roles == "" || strings.TrimSpace(flags.workspace) == "" || strings.TrimSpace(flags.stateDir) == "" {
+			flags.Usage()
+			return ExitUsage
+		}
+		var err error
+		assignment, err = readBoundedCandidate(*roles, app.BuilderAgentCaseAssignmentInputLimit)
+		if err != nil {
+			fmt.Fprintln(command.Stderr, label+":", err)
+			return ExitUsage
+		}
+	} else if rolesProvided {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -25,7 +52,12 @@ func (command Command) workflowBuilderAgentTemplate(ctx context.Context, args []
 	if err != nil {
 		return ExitUsage
 	}
-	candidate, err := command.Service.TemplateBuilderAgentDraftCandidate(ctx, scope, flags.Arg(0), *intent)
+	var candidate app.BuilderAgentDraftCandidate
+	if template == "case-assignment" {
+		candidate, err = command.Service.AssignBuilderAgentDraftCandidate(ctx, scope, *intent, assignment)
+	} else {
+		candidate, err = command.Service.TemplateBuilderAgentDraftCandidate(ctx, scope, template, *intent)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return exitFor(err)

@@ -709,6 +709,7 @@ Usage:
   cairn workflow memory-capture <workflow-id> --step <id> [--ttl <duration>] --confirm-digest <sha256:...> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-series-status <series-id> [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-template dual-review --intent <text> [scope flags] --json
+  cairn workflow builder-agent-template case-assignment --roles <file> --intent <text> --workspace <path> --state-dir <path> [--config <path>] --json
     Offline template: two independent reviews, then synthesis and a human gate. Does not save, schedule or run.
   cairn workflow builder-agent-draft-preview --preset <name> --intent <text> [scope flags] [--json]
   cairn workflow builder-agent-draft-generate --preset <name> --intent <text> --confirm-digest <sha256:...> [scope flags] --json

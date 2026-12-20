@@ -1,4 +1,4 @@
-// [INPUT]: 明确目标及本地固定模板，或已准入的当前预设与精确发送确认。
+// [INPUT]: 明确目标及本地模板，或已准入的当前预设与精确发送确认。
 // [OUTPUT]: 适用于现有受限 Agent 编排的待审阅候选及保存入口可复核的摘要。
 // [POS]: 只通过有界无工具候选端；不读取工作区正文、不保存、不排期、不启动 Worker。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -118,6 +118,11 @@ func (service Service) TemplateBuilderAgentDraftCandidate(ctx context.Context, s
 		{ID: "summary", Kind: "summarize", Goal: "对照两路输入，区分支持项、冲突项和待核实项，不把推测写成结论。", DependsOn: []string{"evidence", "gaps"}},
 		{ID: "review", Kind: "human", Goal: "人工核对汇总结论和未决问题，决定是否接受。", DependsOn: []string{"summary"}},
 	}}
+	return service.previewBuilderAgentDraft(ctx, scope, intent, draft)
+}
+
+// previewBuilderAgentDraft 复用现有工作区草案审阅，不创建执行或保存记录。
+func (service Service) previewBuilderAgentDraft(ctx context.Context, scope WorkflowScope, intent string, draft workflow.BuilderDraft) (BuilderAgentDraftCandidate, error) {
 	body, err := json.Marshal(draft)
 	if err != nil {
 		return BuilderAgentDraftCandidate{}, err
