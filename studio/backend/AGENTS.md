@@ -17,7 +17,7 @@ api_schedule_continuation.go: 显式预览、确认和撤销独立续跑授权�
 api_recurring_schedule_start.go: 经精确首启审阅复用已审核周期前台执行器，观察与取消仅限当前进程。
 api_recurring_schedule.go: 传递固定配方及可选冻结草案的有限周期授权，支持预览、确认、查询、撤销及只读首启范围，无启动。
 api_goal_draft*.go: 仅原生 Studio 复用已验收交接的 App 续批只读草案，预算为十进制字符串；HTTP 后端拒绝，不接触执行入口。
-api_goal_handoff.go: 在当前工作区重新核验有界交接正文，只读展示目标任务进度和标准覆盖。
+api_goal_handoff.go: 在当前工作区重新核验有界交接正文，只读展示目标任务进度和标准覆盖；后续计划锚点核对仅允许原生绑定。
 api_goal_handoff_builder.go: 仅原生组建并复核有序既有目标任务交接；请求只含当前工作区与固定修订，交接只返回内存正文。
 api_task_planner_candidate.go: 对比精确任务及当前模板基线，候选只读。
 api_builder_artifact_model_input.go: 显式另行确认制品数据进入原生准入模型，默认关闭。

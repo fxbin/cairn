@@ -136,6 +136,7 @@ import type {
   InitialGoalHandoffView,
   GoalHandoffInspectionRequest,
   GoalHandoffInspection,
+  GoalHandoffRemainingView,
   GoalBatchDraftRequest,
   GoalBatchDraftView,
   PreparedTaskBindingReviewRequest,
@@ -311,6 +312,10 @@ export const desktop = {
       : Promise.reject(new Error("生成目标交接仅在原生 Studio 可用。")),
   inspectGoalHandoff: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffInspection> =>
     call(() => DesktopAPI.InspectGoalHandoff(request)),
+  nativeGoalRemainingCheckAvailable: () => bridgeMode() === "wails",
+  checkGoalHandoffRemaining: (request: GoalHandoffInspectionRequest): Promise<GoalHandoffRemainingView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.CheckGoalHandoffRemaining(request))
+      : Promise.reject(new Error("后续计划锚点核对仅在原生 Studio 可用。")),
   nativeGoalDraftAvailable: () => bridgeMode() === "wails",
   previewGoalBatchDraft: (request: GoalBatchDraftRequest): Promise<GoalBatchDraftView> =>
     call(() => DesktopAPI.PreviewGoalBatchDraft(request)),

@@ -1218,11 +1218,21 @@ export interface GoalBatchDraftView {
   items: GoalBatchDraftRow[];
 }
 
+/** 后续冻结计划的只读检查，仅包含与原核验对齐的标识和观察。 */
+export interface GoalHandoffRemainingView {
+  sequence_digest: string;
+  accepted_prefix: number;
+  total: number;
+  current_task_id: string;
+  current_status: string;
+  remaining_plan_checks: { position: number; task_id: string; criterion_id: string; observation: string }[];
+}
+
 export interface GoalHandoffInspection {
   progress: {
     preview: {
       goal_task_id: string; goal_revision: number; accepted_prefix: number; total: number; status: string;
-      task_id?: string; review_only: boolean;
+      task_id?: string; review_only: boolean; sequence_digest?: string;
     };
     items: {
       position: number; task_id: string; criterion_id: string; status: string;
