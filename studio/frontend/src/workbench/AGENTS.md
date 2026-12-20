@@ -27,7 +27,7 @@ ContextRecallPanel.tsx: 按需查询可见历史，本页可按任务或答复�
 
 sideDiscussion.css: 旁路问答、选段、回执布局。
 ScheduleCatalog.tsx: 工作流页中的只读调度登记，按用户请求加载与分页，不推断执行状态。
-ScheduleDetail.tsx: 按需展示授权与执行证据；不把确认或领取当作运行。
+ScheduleDetail.tsx: 按需展示授权与执行证据；仅跳转本次核验返回的首步或当前 Run，不把确认或领取当作运行。
 ScheduleContinuation.tsx: 单条登记的独立授权，确认不启动；另行续跑动作复用工作流审批。
 PreparedTaskBindingPanel.tsx: 按明确修订查看已绑定的冻结定义及责任步骤，不启动或确认。
 SavedTaskPlanReview.tsx: 独立查看已保存计划及前置条件；可显式准备但不开始运行。
