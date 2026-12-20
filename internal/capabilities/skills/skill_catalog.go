@@ -326,6 +326,11 @@ func (catalog *SkillCatalog) ReadResource(content contract.SkillContent, relativ
 
 // skillResources 对包内每个普通文件计算摘要，禁止链接、敏感文件和超限包。
 func skillResources(view PackageView, canonicalRoot string) ([]contract.SkillResource, error) {
+	return scanSkillResources(view, canonicalRoot, nil)
+}
+
+// scanSkillResources 只在同次有界读取内观察已核验路径的原始字节，不追加文件访问。
+func scanSkillResources(view PackageView, canonicalRoot string, observe func(string, []byte)) ([]contract.SkillResource, error) {
 	root, err := os.OpenRoot(canonicalRoot)
 	if err != nil {
 		return nil, errors.New("open skill package failed")
@@ -355,6 +360,9 @@ func skillResources(view PackageView, canonicalRoot string) ([]contract.SkillRes
 			return errors.New("skill package exceeds size limit")
 		}
 		resources = append(resources, contract.SkillResource{Path: path, Bytes: int64(len(raw)), SHA256: skillDigest(raw)})
+		if observe != nil {
+			observe(path, raw)
+		}
 		return nil
 	})
 	return resources, err

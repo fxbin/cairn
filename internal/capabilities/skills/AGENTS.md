@@ -17,7 +17,7 @@ skill_audit.go: SkillAudit 显式调用已有审计命令。不执行技能内�
 skill_catalog.go: SkillCatalog 有界发现、加载与校验资源。来源摘要绑定规范物理目录。
 skill_edit.go: SkillDraft 校验正文和资源路径。版本摘要不替代历史来源摘要。
 skill_edit_test.go: 回归 SkillDraft 校验正文和资源路径。版本摘要不替代历史来源摘要。
-skill_source_inspection.go: 单独核验显式的原生技能源包，只返回声明存在性、标记和规模。
+skill_source_inspection.go: 独立核验显式原生技能源包及所需文本资源，只返回来源声明与规模或聚合分类。
 skill_store.go: SkillStore 只写原生目录。锁内同步临时树后原子发布。
 skill_test.go: 回归 Skill 读取技能并保存成功回执激活状态。模型视图与完整证据分别输出。
 
