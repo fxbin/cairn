@@ -571,7 +571,7 @@ Usage:
   cairn mcp logout <server> [--workspace <path>] [--config <path>] [--json]
   cairn skills list [--workspace <path>] [--shared] [--json]
   cairn skills show <name> [--workspace <path>] [--shared] [--json]
-  cairn skills inspect-source <local-directory> [--json]
+  cairn skills inspect-source <local-directory> [--compare-content-package] [--json]
   cairn skills install <local-directory> [--workspace <path>] [--scope workspace|user] [--json]
   cairn skills remove|enable|disable <name> [--workspace <path>] [--scope workspace|user] [--json]
   cairn template list [--root <path>] [--json]

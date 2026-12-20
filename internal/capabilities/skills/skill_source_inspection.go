@@ -9,6 +9,8 @@ package skills
 import (
 	"errors"
 	"path/filepath"
+
+	"github.com/fxbin/cairn/internal/contract"
 )
 
 // SkillSourceInspection 是逐文件非原子核对的作者视图；提示不是安装、激活或运行权限。
@@ -24,21 +26,27 @@ type SkillSourceInspection struct {
 
 // InspectSkillSource 用原生技能的正文、路径和资源限制校验显式来源，不创建目录或写入状态。
 func InspectSkillSource(source string, factory PackageViewFactory) (SkillSourceInspection, error) {
+	report, _, err := InspectSkillSourceSnapshot(source, factory)
+	return report, err
+}
+
+// InspectSkillSourceSnapshot 供本地比较层消费同次校验的清单，不扩展 CLI 的披露范围。
+func InspectSkillSourceSnapshot(source string, factory PackageViewFactory) (SkillSourceInspection, []contract.SkillResource, error) {
 	view, root, err := openPackageView(factory, source)
 	if err != nil {
-		return SkillSourceInspection{}, errors.New("open local skill source failed")
+		return SkillSourceInspection{}, nil, errors.New("open local skill source failed")
 	}
 	raw, err := view.ReadBoundedFile("SKILL.md", SkillMaxInstructionsBytes)
 	if err != nil {
-		return SkillSourceInspection{}, err
+		return SkillSourceInspection{}, nil, err
 	}
 	metadata, _, err := parseSkill(raw, filepath.Base(root))
 	if err != nil {
-		return SkillSourceInspection{}, err
+		return SkillSourceInspection{}, nil, err
 	}
 	resources, err := skillResources(view, root)
 	if err != nil {
-		return SkillSourceInspection{}, err
+		return SkillSourceInspection{}, nil, err
 	}
 	var bytes int64
 	var instructionsMatch bool
@@ -50,7 +58,7 @@ func InspectSkillSource(source string, factory PackageViewFactory) (SkillSourceI
 		}
 	}
 	if !instructionsMatch {
-		return SkillSourceInspection{}, errors.New("skill instructions changed during inspection")
+		return SkillSourceInspection{}, nil, errors.New("skill instructions changed during inspection")
 	}
 	return SkillSourceInspection{
 		Name:                  metadata.Name,
@@ -60,5 +68,5 @@ func InspectSkillSource(source string, factory PackageViewFactory) (SkillSourceI
 		UserInvocableHint:     metadata.UserInvocable == nil || *metadata.UserInvocable,
 		PackageFiles:          len(resources),
 		PackageBytes:          bytes,
-	}, nil
+	}, resources, nil
 }
