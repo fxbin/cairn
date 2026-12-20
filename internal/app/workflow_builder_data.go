@@ -1,5 +1,5 @@
 // [INPUT]: 明确冻结草案和操作员提供的确定性数据绑定。
-// [OUTPUT]: 精确审阅凭据或本地串行及有界并行运算结果，完全不改变持久工作流状态。
+// [OUTPUT]: 仅构造的绑定、精确审阅凭据或运算结果，不改变持久工作流状态。
 // [POS]: 只处理显式数据、不外发、不创建 Agent Run 或调度。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -50,6 +50,18 @@ type BuilderDataExecution struct {
 	ReceiptDigest string                       `json:"receipt_digest,omitempty"`
 	Review        BuilderDataReview            `json:"review"`
 	Results       []workflow.BuilderDataResult `json:"results"`
+}
+
+// ConstructBuilderDataBindings 只读取同工作区的明确草案修订，不审阅、确认或执行。
+func (service Service) ConstructBuilderDataBindings(ctx context.Context, scope WorkflowScope, id string, revision uint64, digest string, roots []byte) (json.RawMessage, error) {
+	if scope.Workspace == "" || scope.StateDir == "" || !validBuilderReceiptDigest(digest) {
+		return nil, workflow.ErrConflict
+	}
+	version, err := service.readBuilderDataVersion(ctx, scope, id, revision, digest)
+	if err != nil {
+		return nil, err
+	}
+	return workflow.ConstructBuilderDataBindings(version.Review.Draft, roots)
 }
 
 // PreviewBuilderData 展示真正可运行的有限计划，不运行节点，不生成结果。
@@ -117,15 +129,9 @@ func (service Service) compileBuilderData(ctx context.Context, scope WorkflowSco
 
 // compileBuilderDataMode 绑定冻结草案与显式选择的单一编译入口；普通数据审阅摘要保持不变。
 func (service Service) compileBuilderDataMode(ctx context.Context, scope WorkflowScope, options BuilderDataOptions, compile func(workflow.BuilderDraft, []byte) (workflow.BuilderDataPlan, error)) (BuilderDataReview, workflow.BuilderDataPlan, error) {
-	if options.Revision == 0 || options.DraftDigest == "" {
-		return BuilderDataReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
-	}
-	v, err := service.ReadWorkflowBuilderVersion(ctx, scope, options.DraftID, options.Revision)
+	v, err := service.readBuilderDataVersion(ctx, scope, options.DraftID, options.Revision, options.DraftDigest)
 	if err != nil {
 		return BuilderDataReview{}, workflow.BuilderDataPlan{}, err
-	}
-	if v.Review.Digest != options.DraftDigest || v.Revision != options.Revision {
-		return BuilderDataReview{}, workflow.BuilderDataPlan{}, workflow.ErrConflict
 	}
 	plan, err := compile(v.Review.Draft, options.Bindings)
 	if err != nil {
@@ -144,6 +150,21 @@ func (service Service) compileBuilderDataMode(ctx context.Context, scope Workflo
 	}
 	view.Digest, err = builderDataReviewDigest("cairn-builder-data-review-v1", view)
 	return view, plan, err
+}
+
+// readBuilderDataVersion 同一入口拒绝最新版本回退与摘要错配。
+func (service Service) readBuilderDataVersion(ctx context.Context, scope WorkflowScope, id string, revision uint64, digest string) (WorkflowBuilderVersion, error) {
+	if revision == 0 || digest == "" {
+		return WorkflowBuilderVersion{}, workflow.ErrConflict
+	}
+	version, err := service.ReadWorkflowBuilderVersion(ctx, scope, id, revision)
+	if err != nil {
+		return WorkflowBuilderVersion{}, err
+	}
+	if version.Review.Digest != digest || version.Revision != revision {
+		return WorkflowBuilderVersion{}, workflow.ErrConflict
+	}
+	return version, nil
 }
 
 // builderDataReviewDigest 按原口径编码摘要为空的审阅正文。

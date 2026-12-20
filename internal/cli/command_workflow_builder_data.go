@@ -1,5 +1,5 @@
 // [INPUT]: 指定冻结草案、显式绑定文本文件和运行所需的同一审阅摘要。
-// [OUTPUT]: 有限数据计划和真实节点结果，可显式审阅有界并行和回执阻塞链及影响范围，可用退出码判断是否已到待人审状态，不通过人工门。
+// [OUTPUT]: 仅构造的绑定，或有限计划、节点结果及回执；人审就绪不表示通过。
 // [POS]: 串行及有界并行均仅在明确要求时保存工作区内的最小回执，不接工具、模型或周期。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -16,6 +16,43 @@ import (
 )
 
 const builderDataReviewReadyHelp = "exit nonzero unless the terminal gate is waiting for human review; does not accept or dispatch"
+
+// workflowConstructBuilderDataBindings 只向 stdout 输出可另行预览的绑定 JSON。
+func (command Command) workflowConstructBuilderDataBindings(ctx context.Context, args []string) int {
+	const label = "workflow builder-data-bindings"
+	flags := command.appFlags(label, "<draft-id> <root-inputs.json> --revision <n> --draft-digest <sha256:...> --workspace <path> --state-dir <path> [--config <path>] --json")
+	var revision uint64
+	var digest string
+	flags.Uint64Var(&revision, "revision", 0, "exact frozen revision")
+	flags.StringVar(&digest, "draft-digest", "", "exact frozen draft digest")
+	if !flags.parse(args, 2) {
+		return ExitUsage
+	}
+	if flags.workspace == "" || flags.stateDir == "" || !flags.jsonOutput || revision == 0 || digest == "" {
+		flags.Usage()
+		return ExitUsage
+	}
+	scope, err := command.workflowScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	roots, err := readTaskPlannerCandidate(flags.Arg(1))
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+":", err)
+		return ExitUsage
+	}
+	body, err := command.Service.ConstructBuilderDataBindings(ctx, scope, flags.Arg(0), revision, digest, roots)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, label+":", err)
+		return exitFor(err)
+	}
+	// 生成的一整行必须重新通过原有预览/运行文件上限，含 stdout 的换行。
+	if len(body) >= app.TaskPlannerCandidateMaxBytes {
+		fmt.Fprintln(command.Stderr, label+": generated bindings must fit the existing 8 KiB CLI file limit")
+		return ExitUsage
+	}
+	return command.writeJSONOutput(label, body)
+}
 
 // workflowBuilderData 预览或执行同步固定文本运算；无需发送素材或启动 Agent。
 func (command Command) workflowBuilderData(ctx context.Context, action string, args []string) int {
