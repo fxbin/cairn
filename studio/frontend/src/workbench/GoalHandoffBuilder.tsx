@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 原生 Studio 当前工作区和已有任务目录；操作者固定选择并排列已保存的子计划。
- * [OUTPUT]: App 生成的内存交接及用户另行请求的只读核验；不用 JSON 重新编码原交接。
+ * [OUTPUT]: App 生成的内存交接及用户另行请求的只读核验；成功后可显式查看未重新编码的原文。
  * [POS]: 不修改任务、计划或文件，不批准、绑定或启动。切换工作区或编辑选择使旧响应失效。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -34,7 +34,7 @@ export default function GoalHandoffBuilder({ workspace, catalog }: {
   const [pinned, setPinned] = useState<PinnedChild | null>(null);
   const [children, setChildren] = useState<PinnedChild[]>([]);
   const [handoff, setHandoff] = useState("");
-  const [review, setReview] = useState<GoalHandoffInspection | null>(null);
+  const [review, setReview] = useState<{ workspace: string; handoff: string; view: GoalHandoffInspection } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [needsReselection, setNeedsReselection] = useState(false);
@@ -46,6 +46,12 @@ export default function GoalHandoffBuilder({ workspace, catalog }: {
     children.some((item) => !isCurrent(item.task_id, item.task_revision)),
   );
   const available = catalog !== null && !knownDrift && !needsReselection;
+  const currentReview = available && review?.workspace === workspace && review.handoff === handoff ? review.view : null;
+  const verifiedInitialDraft = currentReview && !pending && handoff !== "" &&
+    currentReview.progress.preview.status === "review_required" && currentReview.progress.preview.accepted_prefix === 0 &&
+    currentReview.progress.preview.total === children.length && currentReview.progress.preview.task_id === children[0]?.task_id &&
+    currentReview.progress.items.length === children.length &&
+    currentReview.progress.items.every((item, index) => item.position === index + 1 && item.task_id === children[index].task_id);
   // 只响应可用性或已选锚点的变化，正常目录刷新不丢弃结果。
   useLayoutEffect(() => {
     if (!available) {
@@ -138,7 +144,8 @@ export default function GoalHandoffBuilder({ workspace, catalog }: {
       });
       if (token !== request.current) return;
       const raw = result.handoff_json;
-      if (typeof raw !== "string" || !raw.length || new TextEncoder().encode(raw).length > maxHandoffBytes) {
+      // 原生 json.Marshal 不含原始 CR；拒绝 textarea 会自动规范化的非预期正文。
+      if (typeof raw !== "string" || !raw.length || raw.includes("\r") || new TextEncoder().encode(raw).length > maxHandoffBytes) {
         setError("宿主未返回有界交接，不能继续核验。");
         return;
       }
@@ -165,7 +172,7 @@ export default function GoalHandoffBuilder({ workspace, catalog }: {
         setError("新核验结果与所选目标不一致，请重新生成交接。");
         return;
       }
-      setReview(result);
+      setReview({ workspace, handoff, view: result });
     } catch {
       if (token === request.current) {
         setHandoff("");
@@ -212,7 +219,14 @@ export default function GoalHandoffBuilder({ workspace, catalog }: {
       {available && handoff && <p>交接已生成且仅留在本页。
         <button type="button" disabled={pending} onClick={() => void inspect()}>核验新交接</button>
       </p>}
-      {available && review && <GoalFacts view={review} />}
+      {currentReview && <GoalFacts view={currentReview} />}
+      {verifiedInitialDraft && <details className="wb-task-disclosure">
+        <summary>查看交接 JSON</summary>
+        <p>包含当前工作区的任务标识和审阅版本。可手动选取原文并保存为本机 JSON 文件；重新打开时，请在原工作区用「目标任务与验收标准」载入并重新核验。交接不是批准或运行授权。</p>
+        <label>交接 JSON 原文
+          <textarea className="wb-goal-handoff-json" value={handoff} readOnly rows={4} wrap="soft" spellCheck={false} />
+        </label>
+      </details>}
     </details>
   );
 }
