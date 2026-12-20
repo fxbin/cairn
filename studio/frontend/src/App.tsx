@@ -316,33 +316,6 @@ function readSavedFontSize(): number {
   return 14;
 }
 
-/**
- * 获取工作区变更文件的可审查差异文本。
- * Git 无法为未跟踪二进制文件生成文本差异；在真实文件预览权限内展示降级状态。
- */
-async function reviewFileText(workspace: string, relative: string, status: string): Promise<string> {
-  try {
-    return await desktop.diffFile(workspace, relative);
-  } catch (error) {
-    if (status !== "untracked") throw error;
-    const preview = await desktop.previewFile(workspace, relative);
-    if (preview.binary) {
-      return "未跟踪二进制文件（无法生成文本 Diff）\n请在「文件」页查看属性或使用外部编辑器打开。";
-    }
-    if (!preview.text) return "未跟踪文件无可预览的文本内容。";
-    const lines = preview.text.replace(/\n$/, "").split("\n");
-    return [
-      "diff --git a/" + relative + " b/" + relative,
-      "new file mode (preview only)",
-      "--- /dev/null",
-      "+++ b/" + relative,
-      "@@ -0,0 +1," + lines.length + " @@",
-      ...lines.map((line) => "+" + line),
-      ...(preview.truncated ? ["… 内容已截断，仅预览前 256KB"] : []),
-    ].join("\n");
-  }
-}
-
 /** 提取运行状态的展示名称，优先消费服务端词表投影，不在前端猜测终态。 */
 function statusName(run: RunHistoryView | undefined): string {
   if (!run) return "就绪";
@@ -1049,7 +1022,6 @@ export default function App() {
   const [expandedDiff, setExpandedDiff] = useState(false);
   const [changes, setChanges] = useState<ChangeSet | null>(null);
   const [selectedFile, setSelectedFile] = useState("");
-  const [diff, setDiff] = useState("");
   const [evidence, setEvidence] = useState<EvidenceView | null>(null);
   const [timelineKind, setTimelineKind] = useState<TimelineKind>("all");
   const [settingsTab, setSettingsTab] = useState<SettingsCategory>("general");
@@ -1114,7 +1086,7 @@ export default function App() {
   const sessionSearchRef = useRef<HTMLInputElement>(null);
   const heroSentenceRef = useRef<HTMLDivElement>(null);
   const editorActionRef = useRef<HTMLDivElement>(null);
-  const diffRequestRef = useRef(0);
+  const changesRequestRef = useRef(0);
   const themeBtnRefs = useRef<Record<ColorSchemeMode, HTMLButtonElement | null>>({
     system: null,
     light: null,
@@ -1410,7 +1382,6 @@ export default function App() {
       autoFollowRef.current = true;
       setChanges(null);
       setSelectedFile("");
-      setDiff("");
       setEvidence(null);
       setTimelineKind("all");
       setCapabilityCounts(null);
@@ -1420,7 +1391,7 @@ export default function App() {
       setSidecarTabs([buildBuiltinSidecarTab("workbench")]);
       setActiveSidecarTabId("workbench");
       setExpandedDiff(false);
-      diffRequestRef.current += 1;
+      changesRequestRef.current += 1;
       if (!options?.preservePage) {
         setPage("home");
       }
@@ -2105,20 +2076,14 @@ export default function App() {
 
   const loadSidecarDataForKind = async (kind: SidecarTabKind) => {
     if (!workspace) return;
-    const request = ++diffRequestRef.current;
+    const request = ++changesRequestRef.current;
     try {
       if ((kind === "changes" || kind === "workbench") && typeof desktop.listChanges === "function") {
         const result = await desktop.listChanges(workspace);
-        if (!result || projectRef.current !== workspace || request !== diffRequestRef.current) return;
+        if (!result || projectRef.current !== workspace || request !== changesRequestRef.current) return;
         setChanges(result);
         const first = result.entries[0]?.relative || "";
         setSelectedFile(first);
-        const resultDiff = first
-          ? await reviewFileText(workspace, first, result.entries[0]?.status || "")
-          : "";
-        if (projectRef.current === workspace && request === diffRequestRef.current) {
-          setDiff(resultDiff);
-        }
       }
       if (kind === "evidence" && runRef.current && typeof desktop.evidence === "function") {
         const activeRun = runRef.current;
@@ -2225,37 +2190,21 @@ export default function App() {
     );
     setActiveSidecarTabId(changesTab.id);
     setPanel("changes");
-    const request = ++diffRequestRef.current;
+    const request = ++changesRequestRef.current;
     try {
       const result = await desktop.listChanges(workspace);
-      if (!result || projectRef.current !== workspace || request !== diffRequestRef.current) return;
+      if (!result || projectRef.current !== workspace || request !== changesRequestRef.current) return;
       setChanges(result);
       const matched = matchChangedRelativePath(result.entries, targetPath);
       setSelectedFile(matched);
-      const entryStatus = result.entries.find((e) => e.relative === matched)?.status || "";
-      const resultDiff = matched ? await reviewFileText(workspace, matched, entryStatus) : "";
-      if (projectRef.current === workspace && request === diffRequestRef.current) {
-        setDiff(resultDiff);
-      }
     } catch (err) {
       setNotice(textError(err));
     }
   };
 
-  const chooseFile = async (relative: string) => {
-    const request = ++diffRequestRef.current;
+  const chooseFile = (relative: string) => {
+    changesRequestRef.current += 1;
     setSelectedFile(relative);
-    setDiff("");
-    try {
-      const result = await reviewFileText(
-        workspace,
-        relative,
-        changes?.entries.find((e) => e.relative === relative)?.status || "",
-      );
-      if (projectRef.current === workspace && request === diffRequestRef.current) setDiff(result);
-    } catch (err) {
-      setNotice(textError(err));
-    }
   };
 
   const saveDiffComment = async (line: string, body: string, relativeOverride?: string) => {
@@ -5047,7 +4996,6 @@ export default function App() {
           omniboxFocusRevision={omniboxFocusRev}
           changes={changes}
           selectedFile={selectedFile}
-          diff={diff}
           evidence={evidence}
           compactions={compactions}
           timelineKind={timelineKind}
@@ -5065,7 +5013,7 @@ export default function App() {
           onSelectBuiltinPanel={(kind) => void activateBuiltinTab(kind)}
           onOpenFileTab={openFileTab}
           onInspectChangedFile={(rel) => void inspectChangedFile(rel)}
-          onChooseDiffFile={(rel) => void chooseFile(rel)}
+          onChooseDiffFile={chooseFile}
           onSaveDiffComment={saveDiffComment}
           onRefreshChanges={() => loadSidecarDataForKind("changes")}
           onChangeTimelineKind={setTimelineKind}

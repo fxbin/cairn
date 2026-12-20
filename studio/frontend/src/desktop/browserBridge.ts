@@ -709,7 +709,10 @@ export function createBrowserBridge() {
     },
     MCPStatus: async () => {
       record("MCPStatus", []);
-      return [{ name: "example", state: "declared" }];
+      return [
+        { name: "example", disabled: false, connect_policy: "ask", call_policy: "ask" },
+        { name: "example-disabled", disabled: true, connect_policy: "deny", call_policy: "deny" },
+      ];
     },
     ListSkills: async () => {
       record("ListSkills", []);

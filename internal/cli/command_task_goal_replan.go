@@ -28,11 +28,11 @@ func (command Command) taskReplanGoalSequence(ctx context.Context, arguments []s
 		return nil
 	})
 	var plans []app.GoalSequenceItem
-	flags.Func("match-plan", "for --extend-accepted: derive one exact parent criterion per pinned child from the frozen contracts (repeatable, exclusive with --item)", collectGoalPlanRef(&plans))
+	flags.Func("match-plan", "match frozen criteria for unstarted suffix replacement or --extend-accepted (repeatable, exclusive with --item)", collectGoalPlanRef(&plans))
 	if !flags.parse(arguments, 1) {
 		return ExitUsage
 	}
-	if (len(items) == 0) == (len(plans) == 0) || (len(plans) > 0 && !*extend) || flags.workspace == "" || flags.stateDir == "" {
+	if (len(items) == 0) == (len(plans) == 0) || flags.workspace == "" || flags.stateDir == "" {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -48,7 +48,10 @@ func (command Command) taskReplanGoalSequence(ctx context.Context, arguments []s
 	}
 	revise := command.Service.ReplanGoalSequence
 	if len(plans) > 0 {
-		revise = command.Service.ExtendMatchingGoalPlans
+		revise = command.Service.ReplanMatchingGoalPlans
+		if *extend {
+			revise = command.Service.ExtendMatchingGoalPlans
+		}
 		items = plans
 	} else if *extend {
 		revise = command.Service.ExtendAcceptedGoalSequence

@@ -1,5 +1,5 @@
 // [INPUT]: 显式草案位置、本机固定响应或原尝试标识。
-// [OUTPUT]: 精确本机审阅或只含摘要的回执。
+// [OUTPUT]: 精确本机审阅、整波回执或未确认整波时已落盘的逐根摘要。
 // [POS]: 不调用真实模型、不启动普通 Agent Run、不过人工门。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -79,6 +79,12 @@ func (command Command) builderFixedPairReceipt(label string, value app.BuilderFi
 				fmt.Fprintln(command.Stdout, "Actual local calls and peak were not confirmed.")
 			}
 
+			if len(value.ObservedRootOutputs) != 0 {
+				fmt.Fprintln(command.Stdout, "Recorded root outputs only; whole rehearsal not confirmed:")
+				for _, output := range value.ObservedRootOutputs {
+					fmt.Fprintf(command.Stdout, "%s: %s\n", output.NodeID, output.OutputDigest)
+				}
+			}
 			for _, node := range value.Nodes {
 				fmt.Fprintf(command.Stdout, "%s: %s %s\n", node.NodeID, node.State, node.Reason)
 			}
