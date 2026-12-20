@@ -715,6 +715,8 @@ Usage:
   cairn workflow builder-agent-root-pair <draft-id> --fixtures <file> --revision <n> --draft-digest <sha256:...> --launch-id <id> [--confirm-digest <sha256:...>] [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-root-pair <launch-id> --status [--workspace <path>] [--state-dir <path>] [--json]
   cairn workflow builder-agent-status <launch-id> [--ready-wave] [--workspace <path>] [--state-dir <path>] [--json]
+  cairn workflow builder-data-bindings <draft-id> <root-inputs.json> --revision <n> --draft-digest <sha256:...> --workspace <path> --state-dir <path> [--config <path>] --json
+    root-inputs uses {"inputs":[{"node_id":"root","text":"..."}]}; outputs bindings only, not a review or run (8 KiB file limit).
   cairn workflow builder-data-preview <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> [--max-parallel <1–6>] [scope flags] [--json]
   cairn workflow builder-data-run <draft-id> <bindings.json> --revision <n> --draft-digest <sha256:...> --confirm-digest <sha256:...> [--max-parallel <1–6>] [--record-receipt] [--require-review-ready] [scope flags] [--json]
   cairn workflow builder-data-receipt <sha256:...> [--explain-node <id> | --blocked-by <id> | --require-review-ready] [scope flags] [--json]

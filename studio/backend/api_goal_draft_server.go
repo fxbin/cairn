@@ -12,3 +12,6 @@ const nativeGoalDraftEnabled = false
 
 // nativeInitialGoalHandoffEnabled 保证只有原生 Studio 可组建既有任务交接。
 const nativeInitialGoalHandoffEnabled = false
+
+// nativeRemainingGoalCheckEnabled 限制后续目标锚点检查仅用于原生绑定。
+const nativeRemainingGoalCheckEnabled = false

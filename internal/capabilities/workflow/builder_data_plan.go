@@ -37,22 +37,11 @@ type BuilderDataBinding struct {
 // DecodeBuilderDataBindings 在解释或补写输入前，拒绝重复或非约定字段；
 // text 缺省与 null 都保留为 nil，具体节点是否允许留空由原编译器决定。
 func DecodeBuilderDataBindings(raw []byte) ([]BuilderDataBinding, error) {
-	bad := fmt.Errorf("%w: expected bounded data bindings with exact member names", ErrConflict)
-	if len(raw) == 0 || len(raw) > builderDataLimit {
-		return nil, bad
-	}
-	normal, err := canonicaljson.NormalizeObjectMembers(raw)
+	entries, err := decodeBuilderDataEntries(raw, "bindings")
 	if err != nil {
-		return nil, bad
+		return nil, err
 	}
-	var envelope map[string]json.RawMessage
-	if json.Unmarshal(normal, &envelope) != nil || len(envelope) != 1 {
-		return nil, bad
-	}
-	var entries []json.RawMessage
-	if json.Unmarshal(envelope["bindings"], &entries) != nil || len(entries) == 0 || len(entries) >= builderNodeLimit {
-		return nil, bad
-	}
+	bad := fmt.Errorf("%w: expected bounded data bindings with exact member names", ErrConflict)
 	bindings := make([]BuilderDataBinding, len(entries))
 	for i, entry := range entries {
 		var members map[string]json.RawMessage
@@ -71,6 +60,27 @@ func DecodeBuilderDataBindings(raw []byte) ([]BuilderDataBinding, error) {
 		}
 	}
 	return bindings, nil
+}
+
+// decodeBuilderDataEntries 复用有界输入和不歧义的单成员包络。
+func decodeBuilderDataEntries(raw []byte, key string) ([]json.RawMessage, error) {
+	bad := fmt.Errorf("%w: expected one bounded %s array with exact member names", ErrConflict, key)
+	if len(raw) == 0 || len(raw) > builderDataLimit {
+		return nil, bad
+	}
+	normal, err := canonicaljson.NormalizeObjectMembers(raw)
+	if err != nil {
+		return nil, bad
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(normal, &envelope) != nil || len(envelope) != 1 {
+		return nil, bad
+	}
+	var entries []json.RawMessage
+	if json.Unmarshal(envelope[key], &entries) != nil || len(entries) == 0 || len(entries) >= builderNodeLimit {
+		return nil, bad
+	}
+	return entries, nil
 }
 
 // BuilderDataStep 固定用户绑定的操作和数据来源；不包含草案提示词。
@@ -164,15 +174,21 @@ func compileBuilderDataPlan(draft BuilderDraft, raw []byte, model bool) (Builder
 
 // validBuilderDataBinding 禁止自动采用草案目标或周期建议作为运算输入。
 func validBuilderDataBinding(node BuilderNode, binding BuilderDataBinding) bool {
-	switch node.Kind {
-	case "analyse":
-		return binding.Operation == builderNormalize && len(node.DependsOn) == 0 && binding.Text != nil
-	case "summarize":
-		return binding.Operation == builderJoin && len(node.DependsOn) > 0 && binding.Text == nil
-	case "verify":
-		return binding.Operation == builderRequire && len(node.DependsOn) > 0 && binding.Text == nil
+	op := builderDataLocalOperation(node)
+	return op != "" && op == binding.Operation && ((op == builderNormalize) == (binding.Text != nil))
+}
+
+// builderDataLocalOperation 为构造和编译提供同一不含模型的节点形状判定。
+func builderDataLocalOperation(node BuilderNode) string {
+	switch {
+	case node.Kind == "analyse" && len(node.DependsOn) == 0:
+		return builderNormalize
+	case node.Kind == "summarize" && len(node.DependsOn) > 0:
+		return builderJoin
+	case node.Kind == "verify" && len(node.DependsOn) > 0:
+		return builderRequire
 	default:
-		return false
+		return ""
 	}
 }
 

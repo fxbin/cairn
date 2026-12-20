@@ -11,7 +11,7 @@ DiffViewer.tsx: 展示已取得的文件差异。
 FilesPanel.tsx: 文件树与文件预览。
 OpenLocationIcon.tsx: 对接宿主打开位置的图标。
 ProviderSettings.tsx: Provider 配置、准入与模型选择。
-QueuePanel.tsx: 持久队列列表及显式动作。
+QueuePanel.tsx: 持久队列列表及显式动作；切换工作区丢弃旧列表，仅最新读取可更新列表及反馈。
 RecoveryPanel.tsx: 普通 Run 的另行对账及终止表单。
 SessionRecallRail.tsx: 会话召回导航；标题锚点按 Markdown 源行定位，键盘跳转使相应正文获得焦点。
 SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
@@ -35,7 +35,7 @@ PlannerCandidateReview.tsx: 原计划旁边审阅用户提供的有界候选，�
 RecurringAutomationPanel.tsx: 同页展示已审阅配方与可选冻结草案，管理精确时隙授权，分开审阅和明确确认前台运行，查询与取消不替代时隙事实；点击结果时重新核验后跳转到同工作区的任务。
 TaskPlanReview.tsx: 展开查看确定性计划；按用户确认保存确切草案，不启动任务。
 GoalHandoffBuilder.tsx: 仅原生选择、固定并排序已有任务与已保存计划修订；生成内存交接后由操作者另行只读核验；仅当前已核验的初始交接可显式查看原文，重开时须另行核验。
-GoalHandoffPanel.tsx: 显式选择本地目标交接并重新核验，显示当前阻塞、复查线索、标准覆盖；可指向当前已核验待对账任务，由任务详情重新核对；原生完成批次可显式复查只读续批草案，预算仅建议，不审批或执行。
+GoalHandoffPanel.tsx: 显式选择本地目标交接并重新核验，显示当前阻塞、复查线索、标准覆盖；可指向当前已核验待对账任务，由任务详情重新核对；原生显式按同一交接核对尚未轮到的计划锚点；完成批次可显式复查只读续批草案，预算仅建议，不审批或执行。
 TaskCenter.tsx: 在前台同步工作区 Task 目录，支持按任务标题或有来源的标识检索；只用关联 Run 和 Workflow 持久事实展示进度、阻塞与下一步；人工验收队列仅显示当前明确的验收门，不把下一项自动选为决策对象；手动选中的任务不因筛选或目录刷新被其他详情替代；控制复用现有门面，周期与目标待对账跳转只打开精确目标；目标待对账跳转只显示该运行重新读取时的记录，不提供实例或任务控制。
 taskWorkbench.css: 任务中心的局部状态、进度与证据折叠样式，复用双主题 Token。
 TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。
