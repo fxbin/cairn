@@ -28,6 +28,7 @@ type RuntimeHostRecoveryStatus struct {
 	RunTerminal               bool                   `json:"run_terminal"`
 	SettlementType            domain.EventType       `json:"settlement_type,omitempty"`
 	SettlementEventHash       string                 `json:"settlement_event_hash,omitempty"`
+	AbortTerminalPending      bool                   `json:"abort_terminal_pending,omitempty"`
 	OriginalUnsettled         bool                   `json:"original_unsettled"`
 	OriginalOperationLiveness OperationLivenessState `json:"original_operation_liveness,omitempty"`
 	FenceGeneration           uint64                 `json:"fence_generation"`
@@ -76,6 +77,7 @@ func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, wor
 		RunPhase: observed.RunPhase, RunTerminal: observed.RunTerminal, OriginalUnsettled: observed.OriginalUnsettled,
 		OriginalOperationLiveness: originalLiveness,
 		SettlementType:            observed.SettlementType, SettlementEventHash: observed.SettlementEventHash,
-		FenceGeneration: observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
+		AbortTerminalPending: observed.AbortTerminalPending,
+		FenceGeneration:      observed.FenceGeneration, ReconciledEventHash: observed.ReconciledEventHash,
 	}, nil
 }

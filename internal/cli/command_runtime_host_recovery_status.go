@@ -50,6 +50,9 @@ func (command Command) runtimeHostRecovery(ctx context.Context, args []string) i
 	if view.SettlementEventHash != "" {
 		fmt.Fprintf(command.Stdout, "journal settlement: %s; event: %s (record only; external effects not verified)\n", view.SettlementType, view.SettlementEventHash)
 	}
+	if view.AbortTerminalPending {
+		fmt.Fprintln(command.Stdout, "Abort decision recorded; Run terminal receipt is not recorded in this snapshot.")
+	}
 	if view.FenceGeneration == 0 {
 		fmt.Fprintln(command.Stdout, "recovery fence: not recorded")
 	} else {

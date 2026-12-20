@@ -19,6 +19,7 @@ type RecoveryFenceObservation struct {
 	StartedEventHash     string
 	SettlementType       domain.EventType
 	SettlementEventHash  string
+	AbortTerminalPending bool
 	JournalHeadHash      string
 	RunPhase             string
 	RunTerminal          bool
@@ -61,13 +62,22 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 	if view.OriginalUnsettled {
 		view.OriginalProcessOwner = pending.Owner
 	} else {
-		for _, e := range events[startIndex+1:] {
+		for index := startIndex + 1; index < len(events); index++ {
+			e := events[index]
 			if e.OperationID == nil || *e.OperationID != attempt.OperationID {
 				continue
 			}
 			switch e.Type {
 			case domain.EventOperationSucceeded, domain.EventOperationFailed, domain.EventOperationCancelled, domain.EventOperationReconciled:
 				view.SettlementType, view.SettlementEventHash = e.Type, e.EventHash
+				if e.Type == domain.EventOperationReconciled && !view.RunTerminal && view.RunPhase == "running" && pending == nil &&
+					len(projection.StartedOperations()) == 0 {
+					aborted, err := recoveryAbortTerminalCut(events[startIndex], e, events[index+1:])
+					if err != nil {
+						return RecoveryFenceObservation{}, err
+					}
+					view.AbortTerminalPending = aborted
+				}
 			}
 			if view.SettlementEventHash != "" {
 				break
@@ -113,6 +123,35 @@ func (snapshot *RunReadSnapshot) ObserveRecoveryFence(ctx context.Context, attem
 		return RecoveryFenceObservation{}, ErrPersistedContent
 	}
 	return view, nil
+}
+
+// recoveryAbortTerminalCut 只认同一原轮次的放弃回执及可选失败关闭，不推断后续状态或原命令效果。
+func recoveryAbortTerminalCut(start, receipt domain.Event, suffix []domain.Event) (bool, error) {
+	if start.TurnID == nil || *start.TurnID == "" || receipt.TurnID == nil || *receipt.TurnID != *start.TurnID || len(suffix) > 1 {
+		return false, nil
+	}
+	var settlement struct {
+		Verdict string `json:"verdict"`
+	}
+	if err := json.Unmarshal(receipt.Payload, &settlement); err != nil {
+		return false, fmt.Errorf("%w: decode original settlement", ErrPersistedContent)
+	}
+	if settlement.Verdict != "abort_run" {
+		return false, nil
+	}
+	if len(suffix) == 0 {
+		return true, nil
+	}
+	close := suffix[0]
+	if close.Type != domain.EventTurnClosed || close.TurnID == nil || *close.TurnID != *start.TurnID ||
+		(close.OperationID != nil && (start.OperationID == nil || *close.OperationID != *start.OperationID)) {
+		return false, nil
+	}
+	var terminal domain.TurnClosedPayload
+	if err := json.Unmarshal(close.Payload, &terminal); err != nil {
+		return false, fmt.Errorf("%w: decode original turn close", ErrPersistedContent)
+	}
+	return terminal.Outcome == "failed", nil
 }
 
 // recoveryProcessStart 校验指定启动摘要，未指定时要求原操作只有一个启动事件，且必须是进程命令。
