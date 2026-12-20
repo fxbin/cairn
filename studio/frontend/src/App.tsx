@@ -6,8 +6,10 @@
  * Author: fxbin
  */
 import {
+  createContext,
   isValidElement,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -15,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps, type Options as MarkdownOptions } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { desktop } from "./desktop/client";
 import { bridgeMode, demoBridgeActive } from "./desktop/wails-api";
@@ -674,6 +676,45 @@ function inspectMarkdownPreBlock(children: ReactNode): { lang: string; code: str
 
 type SourcedChatBlock = ChatBlock & { sourceRunId?: string };
 
+interface RecallHeadingIdentity {
+  blockId: string;
+  flashedAnchorId?: string | null;
+}
+
+const RecallHeadingContext = createContext<RecallHeadingIdentity | null>(null);
+
+// 标题组件身份固定，闪烁或流式更新不重挂已获得焦点的正文节点。
+function recallHeading(Tag: "h1" | "h2" | "h3") {
+  return function RecallHeading({ children, node }: { children?: ReactNode } & ExtraProps) {
+    const identity = useContext(RecallHeadingContext);
+    const sourceLine = node?.position?.start.line;
+    const anchor = !identity || sourceLine === undefined
+      ? undefined
+      : makeHeadingRecallId(identity.blockId, sourceLine);
+    return (
+      <Tag
+        data-recall-anchor={anchor}
+        tabIndex={anchor ? -1 : undefined}
+        className={anchor && identity?.flashedAnchorId === anchor ? "is-recall-flash" : undefined}
+      >
+        {children}
+      </Tag>
+    );
+  };
+}
+
+const recallHeadings = { h1: recallHeading("h1"), h2: recallHeading("h2"), h3: recallHeading("h3") };
+
+function RecallMarkdown({
+  blockId, flashedAnchorId, components, ...markdown
+}: MarkdownOptions & RecallHeadingIdentity) {
+  return (
+    <RecallHeadingContext.Provider value={{ blockId, flashedAnchorId }}>
+      <ReactMarkdown {...markdown} components={{ ...components, ...recallHeadings }} />
+    </RecallHeadingContext.Provider>
+  );
+}
+
 /** 渲染对话时间线，包含引用文件胶囊、代码块复制栏、工作流草案卡、探索聚合组、补丁卡、知情审批门禁与召回锚点。 */
 function Transcript({
   blocks,
@@ -698,20 +739,6 @@ function Transcript({
 }) {
   const grouped = useMemo(() => groupTranscriptBlocks(blocks), [blocks]);
   const sourceRuns = useMemo(() => new Map(blocks.map((block) => [block.id, block.sourceRunId])), [blocks]);
-  const renderRecallHeading =
-    (Tag: "h1" | "h2" | "h3", blockId: string) =>
-    ({ children }: { children?: ReactNode }) => {
-      const text = extractMarkdownCodeText(children).trim();
-      const anchor = text ? makeHeadingRecallId(blockId, text) : undefined;
-      return (
-        <Tag
-          data-recall-anchor={anchor}
-          className={anchor && flashedAnchorId === anchor ? "is-recall-flash" : undefined}
-        >
-          {children}
-        </Tag>
-      );
-    };
 
   return (
     <div className="wb-transcript" aria-live="polite">
@@ -746,6 +773,7 @@ function Transcript({
             <div
               className={"wb-message-user" + flashCls}
               data-recall-anchor={block.id}
+              tabIndex={-1}
               key={block.id}
             >
               {strippedWorkflow.hasWorkflowProtocol && (
@@ -776,15 +804,15 @@ function Transcript({
               className={"wb-message-agent" + flashCls}
               data-testid="assistant-body"
               data-recall-anchor={block.id}
+              tabIndex={-1}
               key={block.id}
             >
-              <ReactMarkdown
+              <RecallMarkdown
+                blockId={block.id}
+                flashedAnchorId={flashedAnchorId}
                 remarkPlugins={[remarkGfm]}
                 skipHtml
                 components={{
-                  h1: renderRecallHeading("h1", block.id),
-                  h2: renderRecallHeading("h2", block.id),
-                  h3: renderRecallHeading("h3", block.id),
                   pre({ children }) {
                     const { lang, code } = inspectMarkdownPreBlock(children);
                     const normalizedLang = lang.toLowerCase();
@@ -822,7 +850,7 @@ function Transcript({
                 }}
               >
                 {block.text}
-              </ReactMarkdown>
+              </RecallMarkdown>
             </article>
           );
         }
@@ -836,6 +864,7 @@ function Transcript({
               <div
                 className={"wb-patch-card" + flashCls}
                 data-recall-anchor={block.id}
+                tabIndex={-1}
                 key={block.id}
               >
                 <div>
@@ -891,6 +920,7 @@ function Transcript({
               className={"wb-approval" + flashCls}
               data-testid="approval-card"
               data-recall-anchor={block.id}
+              tabIndex={-1}
               key={block.id}
             >
               <div className="wb-approval-top">
@@ -1805,16 +1835,15 @@ export default function App() {
     syncActiveRecallFromScroll();
   };
 
-  const jumpToRecallStop = (anchorId: string) => {
+  const jumpToRecallStop = (anchorId: string, focusTarget: boolean) => {
     const container = sessionScrollRef.current;
     if (!container) return;
-    let target: HTMLElement | null = null;
-    const nodes = container.querySelectorAll<HTMLElement>("[data-recall-anchor]");
-    nodes.forEach((node) => {
-      if (!target && node.getAttribute("data-recall-anchor") === anchorId) {
-        target = node;
-      }
-    });
+    let target: HTMLElement | undefined;
+    for (const node of container.querySelectorAll<HTMLElement>("[data-recall-anchor]")) {
+      if (node.getAttribute("data-recall-anchor") !== anchorId) continue;
+      if (target) return;
+      target = node;
+    }
     if (!target) return;
 
     const isLastStop =
@@ -1831,8 +1860,10 @@ export default function App() {
       flashTimerRef.current = null;
     }, 1400);
 
-    if (typeof (target as HTMLElement).scrollIntoView === "function") {
-      (target as HTMLElement).scrollIntoView({ behavior: "smooth", block: "start" });
+    if (focusTarget) target.focus({ preventScroll: true });
+    if (typeof target.scrollIntoView === "function") {
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
     }
   };
 
