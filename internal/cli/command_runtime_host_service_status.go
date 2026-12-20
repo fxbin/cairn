@@ -1,5 +1,5 @@
 // [INPUT]: 精确宿主标识、显式工作区、状态目录及可选的预期监督槽。
-// [OUTPUT]: 单行 JSON、本地控制回执或历史槽的原任务复查参数，不替代进程与 Journal 的状态。
+// [OUTPUT]: 单行 JSON、原单任务选择、本地控制回执或历史槽复查参数，不替代进程与 Journal 的状态。
 // [POS]: CLI 只解析参数和展示，不读配置、模型或任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -55,6 +55,10 @@ func (command Command) runtimeHostServiceStatus(ctx context.Context, args []stri
 		return command.writeJSONOutput(label, view)
 	}
 	fmt.Fprintf(command.Stdout, "host: %s\nstop requested: %t; close recorded: %t\n", view.HostID, view.StopRequestRecorded, view.CloseRecorded)
+	if selected := view.SelectedTask; selected != nil {
+		fmt.Fprintf(command.Stdout, "selected task: %s (prepared revision %d); workflow: %s (definition revision %d); selection only, does not confirm start\n",
+			selected.Task, selected.Revision, selected.Workflow, selected.DefinitionRevision)
+	}
 	if view.ScopeRecorded {
 		fmt.Fprintf(command.Stdout, "conditional slot stop supported: %t\n", view.SlotStopSupported)
 	}

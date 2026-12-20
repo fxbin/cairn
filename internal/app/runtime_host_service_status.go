@@ -1,5 +1,5 @@
 // [INPUT]: 精确选择的本机控制身份、工作区和状态目录。
-// [OUTPUT]: 已记录的停止、关闭和监督槽回执，不含正文、配置、路径或进程号。
+// [OUTPUT]: 已记录的原单任务选择、停止、关闭和监督槽回执，不含正文、配置、路径或进程号。
 // [POS]: 仅只读核对私有文件，不检查存活、不授予执行权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -35,6 +35,7 @@ type RuntimeHostServiceStatus struct {
 	HostID              string                     `json:"host_id"`
 	StopRequestRecorded bool                       `json:"stop_request_recorded"`
 	CloseRecorded       bool                       `json:"close_recorded"`
+	SelectedTask        *RuntimeHostSelectedTask   `json:"selected_task,omitempty"`
 	ScopeRecorded       bool                       `json:"scope_recorded"`
 	SlotStopSupported   bool                       `json:"slot_stop_supported"`
 	SupervisorExitCode  *int                       `json:"supervisor_exit_code,omitempty"`
@@ -91,7 +92,7 @@ func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, 
 		return RuntimeHostServiceStatus{}, err
 	}
 	defer root.Close()
-	first, err := readHostServiceStatus(root, id)
+	first, err := readHostServiceObservation(root, id)
 	if err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
@@ -105,7 +106,7 @@ func (Service) InspectRuntimeHostService(ctx context.Context, workspace, state, 
 	if err := ctx.Err(); err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
-	second, err := readHostServiceStatus(root, id)
+	second, err := readHostServiceObservation(root, id)
 	if err != nil {
 		return RuntimeHostServiceStatus{}, err
 	}
@@ -165,6 +166,22 @@ func observeRuntimeHostStop(view RuntimeHostServiceStatus, gate bool, expected i
 		}
 	}
 	return observed
+}
+
+// readHostServiceObservation 仅在状态查询合入单任务选择，不改变停止请求使用的原控制回执。
+func readHostServiceObservation(root *os.Root, id string) (RuntimeHostServiceStatus, error) {
+	view, err := readHostServiceStatus(root, id)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	view.SelectedTask, err = readRuntimeHostSelection(root, id)
+	if err != nil {
+		return RuntimeHostServiceStatus{}, err
+	}
+	if view.SelectedTask != nil && view.ScopeRecorded {
+		return RuntimeHostServiceStatus{}, errors.New("mixed single-task and supervisor host receipts")
+	}
+	return view, nil
 }
 
 // readHostServiceStatus 核对回执的固定形状与前缀，不推断正在运行或已验收。
