@@ -27,24 +27,39 @@ type builderCaseRole struct {
 	Deliverable    string `json:"deliverable"`
 }
 
+// BuilderAgentCaseAssignment 是待复核分工的值；只能通过同一只读编译器构造。
+type BuilderAgentCaseAssignment struct {
+	intent string
+	draft  workflow.BuilderDraft
+}
+
 // AssignBuilderAgentDraftCandidate 仅把该事项的角色分工编成四节点待审阅草案。
 func (service Service) AssignBuilderAgentDraftCandidate(ctx context.Context, scope WorkflowScope, intent string, raw []byte) (BuilderAgentDraftCandidate, error) {
 	if err := ctx.Err(); err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
-	if strings.TrimSpace(scope.Workspace) == "" || strings.TrimSpace(scope.StateDir) == "" {
+	if !builderCaseExplicitScope(scope) {
 		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: explicit workspace and state directory are required for case assignment", workflow.ErrConflict)
 	}
+	assignment, err := CompileBuilderAgentCaseAssignment(intent, raw)
+	if err != nil {
+		return BuilderAgentDraftCandidate{}, err
+	}
+	return service.PreviewBuilderAgentCaseAssignment(ctx, scope, assignment)
+}
+
+// CompileBuilderAgentCaseAssignment 在宿主解析工作区或加载配置前完成输入校验，不访问环境。
+func CompileBuilderAgentCaseAssignment(intent string, raw []byte) (BuilderAgentCaseAssignment, error) {
 	if !builderCaseSingleLine(intent) {
-		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: case objective must be a single line", workflow.ErrConflict)
+		return BuilderAgentCaseAssignment{}, fmt.Errorf("%w: case objective must be a single line", workflow.ErrConflict)
 	}
 	intent, err := workflow.ValidateBuilderIntent(intent)
 	if err != nil {
-		return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: case objective must be a bounded non-sensitive single line", workflow.ErrConflict)
+		return BuilderAgentCaseAssignment{}, fmt.Errorf("%w: case objective must be a bounded non-sensitive single line", workflow.ErrConflict)
 	}
 	roles, err := decodeBuilderCaseRoles(raw)
 	if err != nil {
-		return BuilderAgentDraftCandidate{}, err
+		return BuilderAgentCaseAssignment{}, err
 	}
 	draft := workflow.BuilderDraft{Name: "单事项双角色分工"}
 	ids := [2]string{"role-a", "role-b"}
@@ -52,7 +67,7 @@ func (service Service) AssignBuilderAgentDraftCandidate(ctx context.Context, sco
 		// 引号保留字段边界，不把文本中的分隔符误当作另一字段。
 		goal := fmt.Sprintf("事项：%q；角色：%q；职责：%q；交付：%q", intent, role.Name, role.Responsibility, role.Deliverable)
 		if len(goal) > workflow.BuilderNodeTextLimit {
-			return BuilderAgentDraftCandidate{}, fmt.Errorf("%w: case objective and role %d together must fit %d UTF-8 bytes; shorten and preview again", workflow.ErrConflict, i+1, workflow.BuilderNodeTextLimit)
+			return BuilderAgentCaseAssignment{}, fmt.Errorf("%w: case objective and role %d together must fit %d UTF-8 bytes; shorten and preview again", workflow.ErrConflict, i+1, workflow.BuilderNodeTextLimit)
 		}
 		draft.Nodes = append(draft.Nodes, workflow.BuilderNode{ID: ids[i], Kind: "analyse", Goal: goal})
 	}
@@ -60,7 +75,19 @@ func (service Service) AssignBuilderAgentDraftCandidate(ctx context.Context, sco
 		workflow.BuilderNode{ID: "summary", Kind: "summarize", Goal: "分别列出两个角色的交付，指出相符、冲突和缺失项，不替角色补造结论。", DependsOn: ids[:]},
 		workflow.BuilderNode{ID: "review", Kind: "human", Goal: "按本事项核对两份交付及未决项，由人工决定是否接受。", DependsOn: []string{"summary"}},
 	)
-	return service.previewBuilderAgentDraft(ctx, scope, intent, draft)
+	return BuilderAgentCaseAssignment{intent: intent, draft: draft}, nil
+}
+
+// PreviewBuilderAgentCaseAssignment 复用同一工作区审阅，不保存角色或返回执行权。
+func (service Service) PreviewBuilderAgentCaseAssignment(ctx context.Context, scope WorkflowScope, assignment BuilderAgentCaseAssignment) (BuilderAgentDraftCandidate, error) {
+	if !builderCaseExplicitScope(scope) || assignment.intent == "" {
+		return BuilderAgentDraftCandidate{}, workflow.ErrConflict
+	}
+	return service.previewBuilderAgentDraft(ctx, scope, assignment.intent, assignment.draft)
+}
+
+func builderCaseExplicitScope(scope WorkflowScope) bool {
+	return strings.TrimSpace(scope.Workspace) != "" && strings.TrimSpace(scope.StateDir) != ""
 }
 
 // decodeBuilderCaseRoles 不推断人员、补写空职责或接收工具、配置及调度字段。

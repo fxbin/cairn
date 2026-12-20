@@ -69,7 +69,7 @@ import type {
   BuilderSourceReviewView,
   BuilderSourceGenerateRequest,
   BuilderSourceGenerateView,
-  BuilderCandidateRequest,
+  BuilderCandidatePreviewRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
   BuilderRehearsalRequest,
@@ -222,7 +222,7 @@ export const desktop = {
     call(() => DesktopAPI.PreviewWorkflowBuilderSource(request)),
   generateWorkflowBuilderSource: (request: BuilderSourceGenerateRequest): Promise<BuilderSourceGenerateView> =>
     call(() => DesktopAPI.GenerateWorkflowBuilderSource(request)),
-  previewWorkflowBuilderCandidate: (request: BuilderCandidateRequest): Promise<BuilderCandidateView> =>
+  previewWorkflowBuilderCandidate: (request: BuilderCandidatePreviewRequest): Promise<BuilderCandidateView> =>
     call(() => DesktopAPI.PreviewWorkflowBuilderCandidate(request)),
   saveWorkflowBuilderCandidate: (request: BuilderCandidateSaveRequest): Promise<BuilderReviewView> =>
     call(() => DesktopAPI.SaveWorkflowBuilderCandidate(request)),
