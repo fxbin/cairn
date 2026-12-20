@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 App 工作流历史及显式执行入口。
-// [OUTPUT]: 分派工作流命令，状态文本标出已核验的当前 Run。
+// [OUTPUT]: 分派工作流命令（含只读冻结角色），状态文本标出已核验的当前 Run。
 // [POS]: CLI 展示 App 投影。JSON 标准输出为 NDJSON。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -20,7 +20,7 @@ import (
 // workflowCommand 分派固定计划与已声明定义的工作流命令。
 func (command Command) workflowCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-candidate-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-template, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-root-pair, builder-agent-join-target-preview, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-bindings, builder-data-preview, builder-data-run, builder-data-receipt, builder-artifact-save, builder-artifact-input-preview, builder-artifact-input-run, builder-data-series-preview, builder-data-series-run, builder-data-series-status, evidence, artifact-ref, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, recurring-continue, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
+		fmt.Fprintln(command.Stderr, "workflow requires a subcommand: isolated-rehearse, isolated-status, isolated-candidate-status, isolated-accept, isolated-settle, isolated-series, isolated-series-status, builder-preview, builder-save, builder-get, builder-agent-template, builder-agent-role-inspect, builder-agent-draft-preview, builder-agent-draft-generate, builder-agent-preview, builder-agent-start, builder-agent-status, builder-agent-cancel-pending, builder-agent-settle, builder-agent-step-preview, builder-agent-step-run, builder-agent-root-pair, builder-agent-join-target-preview, builder-agent-series-preview, builder-agent-series-run, builder-agent-series-status, builder-schedule-preview, builder-schedule-simulate, builder-schedule-dry-run, builder-data-bindings, builder-data-preview, builder-data-run, builder-data-receipt, builder-artifact-save, builder-artifact-input-preview, builder-artifact-input-run, builder-data-series-preview, builder-data-series-run, builder-data-series-status, evidence, artifact-ref, memory-preview, memory-capture, status, run, resume, accept, definitions, save-definition, start, schedule-preview, schedule-register, schedule-registration, schedule-check, schedule-authorization-preview, schedule-authorize, schedule-authorization, schedule-revoke, schedule-continuation-preview, schedule-continuation-confirm, schedule-continuation-status, schedule-continuation-revoke, schedule-continuation-run, schedule-tail-opt-in-preview, schedule-tail-opt-in-confirm, schedule-tail-opt-in-status, schedule-tail-opt-in-revoke, schedule-await, schedule-await-with-tail, schedule-host-preview, schedule-host-run, recurring-preview, recurring-confirm, recurring-status, recurring-revoke, recurring-slot-prepare, recurring-slot-status, recurring-run, recurring-continue, schedule-wake-status, schedule-watch, schedule-dispatch-status, history, pause, continue, cancel, approve, reject, retry, reconcile")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -54,6 +54,8 @@ func (command Command) workflowCommand(ctx context.Context, arguments []string) 
 		return command.workflowBuilderAgentSeries(ctx, arguments[0], arguments[1:])
 	case "builder-agent-template":
 		return command.workflowBuilderAgentTemplate(ctx, arguments[1:])
+	case "builder-agent-role-inspect":
+		return command.workflowBuilderAgentRoleInspect(ctx, arguments[1:])
 	case "builder-agent-draft-preview", "builder-agent-draft-generate":
 		return command.workflowBuilderAgentDraft(ctx, arguments[0], arguments[1:])
 	case "builder-agent-preview", "builder-agent-start":

@@ -15,7 +15,7 @@ QueuePanel.tsx: 持久队列列表及显式动作；切换工作区丢弃旧列�
 RecoveryPanel.tsx: 普通 Run 的另行对账及终止表单。
 SessionRecallRail.tsx: 会话召回导航；标题锚点按 Markdown 源行定位，键盘跳转使相应正文获得焦点。
 SessionRow.tsx: 会话列表操作。为可见运行状态和当前项提供语义；窄窗口打开会话后由主工作台接续键盘焦点。
-SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板。
+SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板，为任务证据跳转提供具名焦点目标。
 SideDiscussionPanel.tsx: 旁路历史、独立取消和原文片段确认。
 sideQuestionDrafts.ts: 当前窗口的有界旁路问题草稿，按精确动作回执清对应快照。
 RuntimeHostObservationPanel.tsx: 针对已选 Run 手动读取持久阶段和待结算操作证据；不推断独立 Host 状态。
@@ -40,7 +40,7 @@ GoalHandoffPanel.tsx: 显式选择本地目标交接并重新核验，显示当�
 TaskCenter.tsx: 在前台同步工作区 Task 目录，支持按任务标题或有来源的标识检索；只用关联 Run 和 Workflow 持久事实展示进度、阻塞与下一步；待关注与详情采用同一失败口径，新增失败项须主动选择才读取详情；不把返工复核误标为终止，不以旧手工运行覆盖已绑定工作流，已结束任务的关联工作流仅提示复核历史；人工验收队列仅显示当前明确的验收门，不把下一项自动选为决策对象；手动选中的任务不因筛选或目录刷新被其他详情替代；控制复用现有门面，周期与目标待对账跳转只打开精确目标；目标待对账跳转只显示该运行重新读取时的记录，不提供实例或任务控制。
 taskWorkbench.css: 任务中心的局部状态、进度与证据折叠样式，复用双主题 Token。
 TaskRecurringReviewAcceptance.tsx: 默认关闭的原生前台手动验收提示，只在本次验收成功后单独冷查一次，按任务修订和系列失效，不提供运行控制。
-TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口。
+TaskTimeline.tsx: Task Center 按需读取任务历史。分页显示来源缺口和原 Run 证据入口，显式区分键盘与指针导航。
 TaskContextPanel.tsx: 展示指定 Task 的只读摘要。已核验 Run 可跳转。
 UsageView.tsx: 从宿主读取用量并展示。
 WorkflowChatCards.tsx: 展示模型草案及权威实例步骤；保存需要用户动作。

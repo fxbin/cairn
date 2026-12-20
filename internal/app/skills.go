@@ -36,6 +36,27 @@ func (Service) InspectSkillSource(ctx context.Context, source string) (skills.Sk
 	return report, nil
 }
 
+// SkillMaxRequiredTextResources 保持 CLI 输入数与应用校验的能力上限相同。
+const SkillMaxRequiredTextResources = skills.SkillMaxRequiredTextResources
+
+// ErrSkillTextRequirementsInvalid 让命令区分用法错误与通过读取后发现的内容问题。
+var ErrSkillTextRequirementsInvalid = skills.ErrSkillTextRequirementsInvalid
+
+// CheckSkillSourceTextResources 只在显式技能源验证作者给出的精确资源，不读取注册或安装目录。
+func (Service) CheckSkillSourceTextResources(ctx context.Context, source string, required []string) (skills.SkillSourceTextCheck, error) {
+	if err := ctx.Err(); err != nil {
+		return skills.SkillSourceTextCheck{}, err
+	}
+	report, err := skills.CheckSkillSourceTextResources(source, required, openSkillPackageView)
+	if err != nil {
+		return skills.SkillSourceTextCheck{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return skills.SkillSourceTextCheck{}, err
+	}
+	return report, nil
+}
+
 // SkillStoreFor 解析原生安装目录；工作区目标先经过 Workspace.Resolve 防止逃逸。
 func (service Service) SkillStoreFor(workspace, scope string) (skills.SkillStore, error) {
 	if scope == "user" {

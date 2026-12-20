@@ -21,6 +21,14 @@ import (
 // BuilderAgentCaseAssignmentInputLimit 同时约束命令读取与应用解码的角色文件。
 const BuilderAgentCaseAssignmentInputLimit = 4 * 1024
 
+// builderCaseGoalFormat 是生成与冻结回读共用的有引号职责字段边界。
+const builderCaseGoalFormat = "事项：%q；角色：%q；职责：%q；交付：%q"
+const (
+	builderCaseRoleNameLimit       = 64
+	builderCaseResponsibilityLimit = 160
+	builderCaseDeliverableLimit    = 120
+)
+
 type builderCaseRole struct {
 	Name           string `json:"name"`
 	Responsibility string `json:"responsibility"`
@@ -61,21 +69,25 @@ func CompileBuilderAgentCaseAssignment(intent string, raw []byte) (BuilderAgentC
 	if err != nil {
 		return BuilderAgentCaseAssignment{}, err
 	}
-	draft := workflow.BuilderDraft{Name: "单事项双角色分工"}
-	ids := [2]string{"role-a", "role-b"}
+	var goals [2]string
 	for i, role := range roles {
 		// 引号保留字段边界，不把文本中的分隔符误当作另一字段。
-		goal := fmt.Sprintf("事项：%q；角色：%q；职责：%q；交付：%q", intent, role.Name, role.Responsibility, role.Deliverable)
-		if len(goal) > workflow.BuilderNodeTextLimit {
+		goals[i] = fmt.Sprintf(builderCaseGoalFormat, intent, role.Name, role.Responsibility, role.Deliverable)
+		if len(goals[i]) > workflow.BuilderNodeTextLimit {
 			return BuilderAgentCaseAssignment{}, fmt.Errorf("%w: case objective and role %d together must fit %d UTF-8 bytes; shorten and preview again", workflow.ErrConflict, i+1, workflow.BuilderNodeTextLimit)
 		}
-		draft.Nodes = append(draft.Nodes, workflow.BuilderNode{ID: ids[i], Kind: "analyse", Goal: goal})
 	}
-	draft.Nodes = append(draft.Nodes,
-		workflow.BuilderNode{ID: "summary", Kind: "summarize", Goal: "分别列出两个角色的交付，指出相符、冲突和缺失项，不替角色补造结论。", DependsOn: ids[:]},
-		workflow.BuilderNode{ID: "review", Kind: "human", Goal: "按本事项核对两份交付及未决项，由人工决定是否接受。", DependsOn: []string{"summary"}},
-	)
-	return BuilderAgentCaseAssignment{intent: intent, draft: draft}, nil
+	return BuilderAgentCaseAssignment{intent: intent, draft: builderCaseAssignmentDraft(goals)}, nil
+}
+
+// builderCaseAssignmentDraft 固定双角色、汇总与人工门；草案形状不能证明来源。
+func builderCaseAssignmentDraft(goals [2]string) workflow.BuilderDraft {
+	return workflow.BuilderDraft{Name: "单事项双角色分工", Nodes: []workflow.BuilderNode{
+		{ID: "role-a", Kind: "analyse", Goal: goals[0]},
+		{ID: "role-b", Kind: "analyse", Goal: goals[1]},
+		{ID: "summary", Kind: "summarize", Goal: "分别列出两个角色的交付，指出相符、冲突和缺失项，不替角色补造结论。", DependsOn: []string{"role-a", "role-b"}},
+		{ID: "review", Kind: "human", Goal: "按本事项核对两份交付及未决项，由人工决定是否接受。", DependsOn: []string{"summary"}},
+	}}
 }
 
 // PreviewBuilderAgentCaseAssignment 复用同一工作区审阅，不保存角色或返回执行权。
@@ -116,9 +128,9 @@ func decodeBuilderCaseRoles(raw []byte) ([2]builderCaseRole, error) {
 			dest  *string
 			limit int
 		}{
-			{"name", &roles[i].Name, 64},
-			{"responsibility", &roles[i].Responsibility, 160},
-			{"deliverable", &roles[i].Deliverable, 120},
+			{"name", &roles[i].Name, builderCaseRoleNameLimit},
+			{"responsibility", &roles[i].Responsibility, builderCaseResponsibilityLimit},
+			{"deliverable", &roles[i].Deliverable, builderCaseDeliverableLimit},
 		} {
 			if json.Unmarshal(entry[field.name], field.dest) != nil {
 				return roles, bad
@@ -130,12 +142,17 @@ func decodeBuilderCaseRoles(raw []byte) ([2]builderCaseRole, error) {
 			*field.dest = value
 		}
 	}
-	normalize := func(value string) string { return strings.Join(strings.Fields(value), " ") }
-	if strings.EqualFold(normalize(roles[0].Name), normalize(roles[1].Name)) ||
-		strings.EqualFold(normalize(roles[0].Responsibility), normalize(roles[1].Responsibility)) {
+	if !distinctBuilderCaseRoles(roles) {
 		return roles, bad
 	}
 	return roles, nil
+}
+
+// distinctBuilderCaseRoles 在生成和回读中按同一口径拒绝重名和职责重复。
+func distinctBuilderCaseRoles(roles [2]builderCaseRole) bool {
+	normalize := func(value string) string { return strings.Join(strings.Fields(value), " ") }
+	return !strings.EqualFold(normalize(roles[0].Name), normalize(roles[1].Name)) &&
+		!strings.EqualFold(normalize(roles[0].Responsibility), normalize(roles[1].Responsibility))
 }
 
 // builderCaseSingleLine 让普通换行、段落分隔符与控制符遵守同一声明。
