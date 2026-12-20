@@ -70,7 +70,8 @@ type AdmissionHealth struct {
 // 配置有效、能力卡可解析、Provider 前提（基地址、模型、密钥环境变量）在位、
 // Docker 后端镜像存在、journal 完整或尚不存在（支持首次运行前 preflight）。
 // MemoryState/MemoryOK 单独报告二级记忆控制面的状态；它不参与新工作区 ready
-// 判定，诊断永远只读。
+// 判定，诊断永远只读。ConfigValid 为 false 时未装配能力清单；JSON
+// 保留旧零值结构，调用方不得把它解释为已核对的空扩展清单。
 type DoctorReport struct {
 	ConfigValid       bool                             `json:"config_valid"`
 	Ready             bool                             `json:"ready"`

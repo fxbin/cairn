@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工作区与用户选择的登记。
- * [OUTPUT]: 分别展示一次性确认、领取和对账事实。
+ * [OUTPUT]: 分别展示一次性确认、领取和对账事实，提供已核验 Run 的只读入口。
  * [POS]: 只读明细，不提供启用、重试或授权动作。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -61,6 +61,7 @@ function DetailFacts({ workspace, scheduleId, onOpenRun }: DetailProps) {
 
   const { confirmation, dispatch } = detail;
   const scheduledRunID = dispatch?.first_run_id;
+  const currentRunID = dispatch?.run_id;
   return (
     <>
       <dl>
@@ -79,9 +80,17 @@ function DetailFacts({ workspace, scheduleId, onOpenRun }: DetailProps) {
             <dt>对账</dt><dd>{dispatchLabels[dispatch.state] ?? "状态未知"}</dd>
             <dt>定时首步</dt>
             <dd>{scheduledRunID
-              ? <button type="button" className="wb-ghost" onClick={() => onOpenRun(scheduledRunID)}>查看原始运行</button>
+              ? scheduledRunID === currentRunID
+                ? "与当前步骤是同一次运行"
+                : <button type="button" className="wb-ghost" onClick={() => onOpenRun(scheduledRunID)}>查看原始运行</button>
               : "未核验到首步 Run"}</dd>
-            <dt>当前步骤 Run</dt><dd>{dispatch.run_id ? <>{dispatch.run_id}（{dispatch.run_phase ?? "阶段未知"}）</> : "未核验到当前 Run"}</dd>
+            <dt>当前步骤 Run</dt>
+            <dd>{currentRunID ? (
+              <>
+                <button type="button" className="wb-ghost" onClick={() => onOpenRun(currentRunID)}>查看当前步骤运行</button>
+                {" · "}<code>{currentRunID}</code>（{dispatch.run_phase ?? "阶段未知"}）
+              </>
+            ) : "未核验到当前 Run"}</dd>
           </>
         )}
       </dl>
