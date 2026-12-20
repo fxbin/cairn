@@ -60,6 +60,8 @@ import type {
   TaskControlRequest,
   PreparedTaskFirstStartRequest,
   TaskControlResult,
+  TaskRecurringReviewReadAck,
+  TaskRecurringReviewReadRequest,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -278,6 +280,7 @@ interface DesktopBindings {
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;
   StartPreparedTask(request: PreparedTaskFirstStartRequest): Promise<TaskControlResult>;
   ControlTask(request: TaskControlRequest): Promise<TaskControlResult>;
+  ReadTaskRecurringReviewHint(request: TaskRecurringReviewReadRequest): Promise<TaskRecurringReviewReadAck>;
   TaskTimeline(request: TaskTimelineRequest): Promise<TaskTimelinePage>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
   ControlWorkflow(request: WorkflowControlRequest): Promise<WorkflowControlResult>;

@@ -1,5 +1,5 @@
 // [INPUT]: 当前工作区、单一事项和两个角色的显式分工。
-// [OUTPUT]: 仅在当前表单内查看已核对的临时依赖草案。
+// [OUTPUT]: 已核对的临时草案；明确带入时只转交普通候选文字。
 // [POS]: 复用只读候选预览，不连接保存、排期或运行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 // Author: fxbin
@@ -17,26 +17,67 @@ type Role = Record<(typeof fields)[number]["key"], string>;
 const emptyRole = (): Role => ({ name: "", responsibility: "", deliverable: "" });
 const phases: Record<string, string> = { analyse: "独立分工", summarize: "汇总", human: "人工核对" };
 
-// 切换工作区时替换整个表单，旧请求不能重新显示旧证据。
-export default function WorkflowBuilderCaseAssignment({ workspace }: { workspace: string }) {
-  return <CaseAssignmentForm key={workspace} workspace={workspace} />;
+export interface CaseAssignmentEditorInput {
+  workspace: string;
+  intent: string;
+  proposal: string;
 }
 
-function CaseAssignmentForm({ workspace }: { workspace: string }) {
+interface Props {
+  workspace: string;
+  editorUnavailable: boolean;
+  onLoadEditor: (input: CaseAssignmentEditorInput) => void;
+}
+
+// 只复制已核对的普通四节点草案字段，不转交预览摘要、模式、排期或回执。
+function ordinaryCaseProposal(view: BuilderCandidateView): string | undefined {
+  const draft = view.draft;
+  const expected = [
+    { id: "role-a", kind: "analyse", depends_on: [] },
+    { id: "role-b", kind: "analyse", depends_on: [] },
+    { id: "summary", kind: "summarize", depends_on: ["role-a", "role-b"] },
+    { id: "review", kind: "human", depends_on: ["summary"] },
+  ];
+  if (!draft || typeof draft.name !== "string" || !draft.name.trim() || !Array.isArray(draft.nodes) ||
+    draft.nodes.length !== expected.length) return;
+  const nodes: BuilderCandidateView["draft"]["nodes"] = [];
+  for (const [i, spec] of expected.entries()) {
+    const node = draft.nodes[i];
+    const deps = node?.depends_on ?? [];
+    if (!node || node.id !== spec.id || node.kind !== spec.kind || typeof node.goal !== "string" || !node.goal.trim() ||
+      !Array.isArray(deps) || deps.length !== spec.depends_on.length || deps.some((dep, index) => dep !== spec.depends_on[index])) return;
+    nodes.push({
+      id: spec.id, kind: spec.kind, goal: node.goal,
+      ...(spec.depends_on.length ? { depends_on: spec.depends_on } : {}),
+    });
+  }
+  const raw = JSON.stringify({ name: draft.name, nodes }, null, 2);
+  if (new TextEncoder().encode(raw).length <= 8192) return raw;
+}
+
+// 切换工作区时替换整个表单，旧请求不能重新显示旧证据。
+export default function WorkflowBuilderCaseAssignment(props: Props) {
+  return <CaseAssignmentForm key={props.workspace} {...props} />;
+}
+
+function CaseAssignmentForm({ workspace, editorUnavailable, onLoadEditor }: Props) {
   const [intent, setIntent] = useState("");
   const [roles, setRoles] = useState(() => [emptyRole(), emptyRole()]);
-  const [view, setView] = useState<BuilderCandidateView | null>(null);
+  const [review, setReview] = useState<{ view: BuilderCandidateView; intent: string; generation: number; proposal: string } | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const request = useRef({ generation: 0, pending: false });
   useEffect(() => () => { request.current.generation++; }, []);
   const ready = Boolean(intent.trim()) && roles.every((role) => fields.every(({ key }) => role[key].trim()));
+  const successfulReview = status === "idle" ? review : null;
+  const view = successfulReview?.view;
   const nodes = new Map(view?.draft.nodes.map((node) => [node.id, node]));
+  const proposal = successfulReview?.proposal;
 
   function invalidate() {
     request.current.generation++;
     request.current.pending = false;
     setStatus("idle");
-    setView(null);
+    setReview(null);
   }
 
   async function preview() {
@@ -50,14 +91,24 @@ function CaseAssignmentForm({ workspace }: { workspace: string }) {
         workspace, intent, proposal: JSON.stringify({ roles }), preview_mode: "case-assignment",
       });
       if (request.current.generation !== generation) return;
-      if (!result.review_only || !result.digest) throw new Error("invalid preview");
-      setView(result);
+      const ordinary = result.review_only && result.digest ? ordinaryCaseProposal(result) : undefined;
+      if (!ordinary || !Array.isArray(result.dependency_waves)) throw new Error("invalid preview");
+      setReview({ view: result, intent, generation, proposal: ordinary });
       setStatus("idle");
     } catch {
-      if (request.current.generation === generation) setStatus("failed");
+      if (request.current.generation === generation) {
+        setReview(null);
+        setStatus("failed");
+      }
     } finally {
       if (request.current.generation === generation) request.current.pending = false;
     }
+  }
+
+  function loadEditor() {
+    if (editorUnavailable || request.current.pending || !successfulReview ||
+      successfulReview.generation !== request.current.generation || !proposal) return;
+    onLoadEditor({ workspace, intent: successfulReview.intent, proposal });
   }
 
   return <details>
@@ -91,6 +142,10 @@ function CaseAssignmentForm({ workspace }: { workspace: string }) {
           })}</ul>
         </li>)}
       </ol>
+      {proposal && <>
+        <button type="button" className="wb-secondary" disabled={editorUnavailable} onClick={loadEditor}>带入候选编辑器</button>
+        {editorUnavailable && <p>候选编辑器正在使用或已有输入。带入不会覆盖已有内容。</p>}
+      </>}
     </section>}
   </details>;
 }
