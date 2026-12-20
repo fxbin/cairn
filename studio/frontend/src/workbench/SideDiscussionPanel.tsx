@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { desktop } from "../desktop/client";
 import type {
   RunHistoryView,
@@ -15,12 +15,22 @@ import type {
   SideDiscussionRequest,
   SideDiscussionRun,
 } from "../desktop/types";
+import {
+  completedSideQuestionRun,
+  locateSideQuestionRun,
+  settledSideQuestion,
+  sideQuestionDraftLimit,
+  type SideQuestionDelivery,
+  type SideQuestionDrafts,
+  type SideQuestionRun,
+} from "./sideQuestionDrafts";
 import "./sideDiscussion.css";
 
 interface SideDiscussionPanelProps {
   workspace: string;
   targetRunId: string | null;
   targetState?: string;
+  questionDrafts: SideQuestionDrafts;
 }
 
 interface MergeDraft {
@@ -92,14 +102,19 @@ function receiptKey(workspace: string) {
 }
 
 /** 操作旁路会话。关闭标签后可从宿主重新查询当前动作和已保存历史。 */
-export default function SideDiscussionPanel({ workspace, targetRunId, targetState }: SideDiscussionPanelProps) {
+export default function SideDiscussionPanel({ workspace, targetRunId, targetState, questionDrafts }: SideDiscussionPanelProps) {
   const [sessions, setSessions] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [runs, setRuns] = useState<RunHistoryView[]>([]);
   const [sideRunId, setSideRunId] = useState("");
   const [detail, setDetail] = useState<SideDiscussionRun | null>(null);
   const [job, setJob] = useState<SideDiscussionJob | null>(null);
-  const [question, setQuestion] = useState("");
+  const [localQuestion, setLocalQuestion] = useState<{ key: string; text: string } | null>(null);
+  const localDelivery = useRef<{
+    snapshot: NonNullable<typeof localQuestion>;
+    delivery: SideQuestionDelivery;
+    candidate?: SideQuestionRun;
+  } | null>(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -110,20 +125,57 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
   const launchInFlight = useRef(false);
   const mergeInFlight = useRef(false);
   const busy = starting || inProgress(job);
+  const currentParent = useRef({ workspace, targetRunId });
+  const interaction = useRef(0);
+  const initiatedHere = useRef<{
+    workspace: string; targetRunId: string | null; interaction: number;
+    jobId: string; action: SideDiscussionRequest["action"];
+    sideSessionId: string; sideRunId: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    currentParent.current = { workspace, targetRunId };
+    interaction.current += 1;
+  }, [workspace, targetRunId]);
+
+  const mayFollowJob = useCallback((value: SideDiscussionJob) => {
+    const origin = initiatedHere.current;
+    const parent = currentParent.current;
+    return origin && origin.jobId === value.id && origin.action === value.action &&
+      origin.workspace === parent.workspace && origin.targetRunId === parent.targetRunId &&
+      origin.interaction === interaction.current &&
+      (origin.targetRunId !== null || (origin.sideSessionId && origin.sideRunId &&
+        value.side_session_id === origin.sideSessionId &&
+        (origin.action === "continue" || value.side_run_id === origin.sideRunId)));
+  }, []);
+
+  const observeQuestion = useCallback((scope: string, value: SideDiscussionJob) => {
+    questionDrafts.observe(scope, value);
+    const pending = localDelivery.current;
+    if (!pending || !settledSideQuestion(pending.delivery, scope, value)) return;
+    const candidate = locateSideQuestionRun(pending.delivery, value);
+    localDelivery.current = candidate ? { ...pending, candidate } : null;
+  }, [questionDrafts]);
+
+  const observeQuestionHistory = useCallback((scope: string, session: string, history: RunHistoryView[]) => {
+    questionDrafts.observeHistory(scope, session, history);
+    const pending = localDelivery.current;
+    if (pending?.delivery.workspace !== scope || !pending.candidate ||
+      !completedSideQuestionRun(pending.candidate, session, history)) return;
+    localDelivery.current = null;
+    setLocalQuestion((current) => current === pending.snapshot ? null : current);
+  }, [questionDrafts]);
 
   useEffect(() => {
     let current = true;
     void desktop.sideDiscussionJobStatus({ workspace }).then((value) => {
       if (!current || !value.id || launchInFlight.current) return;
+      observeQuestion(workspace, value);
       setJob(value);
-      if (!inProgress(value)) {
-        if (value.side_session_id) setSessionId(value.side_session_id);
-        if (value.side_run_id) setSideRunId(value.side_run_id);
-        if (value.error) setError(value.error);
-      }
+      // 工作区的最近动作无主 Run 锚点；只同步忙碌和错误，不替用户选择会话。
+      if (!inProgress(value) && value.error) setError(value.error);
     }).catch((reason) => { if (current) setError(errorText(reason)); });
     return () => { current = false; };
-  }, [workspace]);
+  }, [workspace, observeQuestion]);
 
   useEffect(() => {
     let current = true;
@@ -142,15 +194,16 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
       try {
         const value = await desktop.sideDiscussionJobStatus({ workspace });
         if (!current || value.id !== activeJobId) return;
+        observeQuestion(workspace, value);
         setJob(value);
-        if (inProgress(value)) {
+        if (mayFollowJob(value)) {
           if (value.side_session_id) setSessionId(value.side_session_id);
           if (value.side_run_id) setSideRunId(value.side_run_id);
+        }
+        if (inProgress(value)) {
           timeout = window.setTimeout(poll, 400);
           return;
         }
-        if (value.side_session_id) setSessionId(value.side_session_id);
-        if (value.side_run_id) setSideRunId(value.side_run_id);
         if (value.error) setError(value.error);
         setRevision((last) => last + 1);
       } catch (reason) {
@@ -163,18 +216,19 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
       current = false;
       window.clearTimeout(timeout);
     };
-  }, [workspace, activeJobId]);
+  }, [workspace, activeJobId, observeQuestion, mayFollowJob]);
 
   useEffect(() => {
     if (!sessionId) return;
     let current = true;
     void desktop.sideDiscussionHistory({ workspace, side_session_id: sessionId }).then((value) => {
       if (!current) return;
+      observeQuestionHistory(workspace, sessionId, value);
       setRuns(value);
       setSideRunId((previous) => value.some((run) => run.run_id === previous) ? previous : (value[0]?.run_id || ""));
     }).catch((reason) => { if (current) setError(errorText(reason)); });
     return () => { current = false; };
-  }, [workspace, sessionId, revision]);
+  }, [workspace, sessionId, revision, observeQuestionHistory]);
 
   useEffect(() => {
     if (!sessionId || !sideRunId) return;
@@ -236,6 +290,26 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
   const tail = runs[0]?.session_id === sessionId ? runs[0] : undefined;
   const viewingTail = sideRunId === tail?.run_id;
   const canContinue = Boolean(viewingTail && tail && terminalStates.has(tail.state));
+  const questionKey = JSON.stringify([workspace, targetRunId, sessionId ? "continue" : "new", sessionId, sideRunId]);
+  const scopedQuestion = Boolean(workspace && targetRunId &&
+    ((!sessionId && !sideRunId) || (sessionId && sideRunId && canContinue)));
+  const storedQuestion = useSyncExternalStore(
+    questionDrafts.subscribe, () => scopedQuestion ? questionDrafts.get(questionKey) : null,
+  );
+  const canRetainQuestion = useSyncExternalStore(
+    questionDrafts.subscribe, () => scopedQuestion && questionDrafts.canEdit(questionKey),
+  );
+  const localSnapshot = localQuestion?.key === questionKey ? localQuestion : null;
+  const question = storedQuestion?.text ?? localSnapshot?.text ?? "";
+
+  const changeQuestion = (text: string) => {
+    interaction.current += 1;
+    if (scopedQuestion && questionDrafts.edit(questionKey, text)) {
+      setLocalQuestion(null);
+    } else {
+      setLocalQuestion(text ? { key: questionKey, text } : null);
+    }
+  };
   const canResume = viewingTail && tail?.state === "running";
   const canAbort = Boolean(viewingTail && tail && !terminalStates.has(tail.state));
   const canPreview = Boolean(
@@ -248,12 +322,13 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
   const excerptIssue = currentDraft ? selectionIssue(currentDraft, selectedText) : "";
 
   const chooseSession = (next: string) => {
+    interaction.current += 1;
     setError("");
     setSessionId(next);
     setSideRunId("");
     setRuns([]);
     setDetail(null);
-    setQuestion("");
+    setLocalQuestion(null);
     setDraft(null);
     setSelectedText("");
   };
@@ -264,12 +339,22 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
       workspace, target_run_id: targetRunId || undefined, side_session_id: sessionId || undefined,
       side_run_id: sideRunId || undefined, question: question.trim(), action,
     };
+    const origin = { workspace, targetRunId, interaction: interaction.current, sideSessionId: sessionId, sideRunId };
     launchInFlight.current = true;
     setStarting(true);
     setError("");
     try {
-      setJob(await desktop.startSideDiscussion(request));
-      if (action === "start" || action === "continue") setQuestion("");
+      const accepted = await desktop.startSideDiscussion(request);
+      if (accepted.id && accepted.action === action) {
+        initiatedHere.current = { ...origin, jobId: accepted.id, action };
+      }
+      setJob(accepted);
+      if ((action === "start" || action === "continue") && accepted.id && accepted.action === action) {
+        const delivery = { workspace, jobId: accepted.id, action, sideSessionId: sessionId, sideRunId };
+        if (storedQuestion) questionDrafts.track(questionKey, storedQuestion, delivery);
+        else if (localSnapshot) localDelivery.current = { snapshot: localSnapshot, delivery };
+        observeQuestion(workspace, accepted);
+      }
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -376,6 +461,7 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
           <label>
             旁路问答
             <select value={sideRunId} disabled={busy || !runs.length} onChange={(event) => {
+              interaction.current += 1;
               setSideRunId(event.target.value);
               setDraft(null);
               setSelectedText("");
@@ -418,8 +504,11 @@ export default function SideDiscussionPanel({ workspace, targetRunId, targetStat
           )}
           <label>
             {sessionId ? "续问" : "旁路问题"}
-            <textarea rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={busy} />
+            <textarea rows={3} value={question} onChange={(event) => changeQuestion(event.target.value)} disabled={busy} />
           </label>
+          {scopedQuestion && (!canRetainQuestion || localSnapshot) && (
+            <p role="status">本窗口最多暂留 {sideQuestionDraftLimit} 项草稿，不会覆盖其他草稿。当前文字仅留在此面板，切换前可先复制。</p>
+          )}
           <button type="submit" className="wb-primary" disabled={busy || !question.trim() || (!sessionId && !targetRunId)}>
             {sessionId ? "发送续问" : "启动旁路"}
           </button>

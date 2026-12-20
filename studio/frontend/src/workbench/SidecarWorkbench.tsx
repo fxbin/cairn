@@ -29,6 +29,7 @@ import ContextInspectorPanel from "./ContextInspectorPanel";
 import ChangesReviewPanel from "./ChangesReviewPanel";
 import FilesPanel from "./FilesPanel";
 import SideDiscussionPanel from "./SideDiscussionPanel";
+import type { SideQuestionDrafts } from "./sideQuestionDrafts";
 import OpenLocationIcon from "./OpenLocationIcon";
 import { QueuePanel } from "./QueuePanel";
 
@@ -500,6 +501,7 @@ export interface SidecarWorkbenchProps {
   onRunFromQueue: (newRunId: string) => void;
   onToggleExpanded: () => void;
   onCloseSidecar: () => void;
+  sideQuestionDrafts: SideQuestionDrafts;
   notify: (message: string) => void;
 }
 
@@ -545,6 +547,7 @@ export default function SidecarWorkbench({
   onRunFromQueue,
   onToggleExpanded,
   onCloseSidecar,
+  sideQuestionDrafts,
   notify,
 }: SidecarWorkbenchProps) {
   const [customWidth, setCustomWidth] = useState<number | null>(readSavedSidecarWidth);
@@ -1172,7 +1175,7 @@ export default function SidecarWorkbench({
 
       {/* 标签页四：候选队列 */}
       {activeTab.kind === "discussion" && (
-        <SideDiscussionPanel key={workspace} workspace={workspace} targetRunId={runId} targetState={mainRunState} />
+        <SideDiscussionPanel key={workspace} workspace={workspace} targetRunId={runId} targetState={mainRunState} questionDrafts={sideQuestionDrafts} />
       )}
 
       {activeTab.kind === "queue" && (
