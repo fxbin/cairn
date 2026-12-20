@@ -1,11 +1,11 @@
 /**
  * INPUT: 单条运行视图 RunHistoryView、选中状态、树形缩进/子运行数量与管理回调。
- * OUTPUT: 紧凑克制的侧栏会话树节点组件（弱化终态徽标，悬浮切换操作菜单，最大化标题可读宽度）。
+ * OUTPUT: 侧栏会话树节点、可读的选中及运行状态，以及打开会话的激活来源。
  * POS: studio/frontend/src/workbench 左侧项目与会话树叶子行组件。
  *
  * Author: fxbin
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RunHistoryView } from "../desktop/types";
 
 const TERMINAL_RUN_STATES = new Set(["completed", "failed", "cancelled"]);
@@ -81,7 +81,7 @@ export default function SessionRow({
   selected: boolean;
   indent?: number;
   childCount?: number;
-  onSelect: () => void;
+  onSelect: (keyboard: boolean) => void;
   onRename: (title: string) => Promise<void>;
   onFlags: (pinned: boolean, archived: boolean) => Promise<void>;
   onFork: () => void;
@@ -91,6 +91,7 @@ export default function SessionRow({
   const [title, setTitle] = useState(run.title || run.task);
   const [busy, setBusy] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
+  const statusId = useId();
   const badge = resolveSessionBadge(run);
   const compactDate = formatCompactRunDate(run.updated_at || run.created_at);
   const displayTitle = run.title || run.task || run.run_id;
@@ -181,8 +182,10 @@ export default function SessionRow({
           <button
             type="button"
             className="wb-session-open"
-            onClick={onSelect}
+            onClick={(event) => onSelect(event.detail === 0)}
             aria-label={"打开会话 " + displayTitle}
+            aria-current={selected || undefined}
+            aria-describedby={statusId}
             title={displayTitle}
           >
             {indent > 0 && (
@@ -208,16 +211,17 @@ export default function SessionRow({
                 </span>
               )}
               {badge.isActionable ? (
-                <span className={"wb-session-pill " + badge.tone}>{badge.label}</span>
+                <span id={statusId} className={"wb-session-pill " + badge.tone}>{badge.label}</span>
               ) : run.state === "failed" ? (
-                <span className="wb-session-micro is-failed">失败</span>
+                <span id={statusId} className="wb-session-micro is-failed">{badge.label}</span>
               ) : run.archived ? (
-                <span className="wb-session-micro is-muted">归档</span>
-              ) : compactDate ? (
-                <span className="wb-session-date" aria-hidden="true">
-                  {compactDate}
-                </span>
-              ) : null}
+                <span id={statusId} className="wb-session-micro is-muted">{badge.label}</span>
+              ) : (
+                <>
+                  {compactDate && <span className="wb-session-date" aria-hidden="true">{compactDate}</span>}
+                  <span id={statusId} className="wb-sr-only">{badge.label}</span>
+                </>
+              )}
             </span>
           </button>
           <button

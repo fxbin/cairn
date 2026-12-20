@@ -40,7 +40,7 @@ func (command Command) packageCommand(ctx context.Context, arguments []string) i
 		return ExitCancelled
 	}
 	storeRoot := strings.TrimSpace(*root)
-	if storeRoot == "" {
+	if action != "inspect" && storeRoot == "" {
 		path, err := app.UserDirPath("packages")
 		if err != nil {
 			fmt.Fprintln(command.Stderr, "resolve package root failed")

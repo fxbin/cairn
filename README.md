@@ -45,6 +45,7 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 少手填 JSON
 
+- **为单事项明确分工**：`cairn workflow builder-agent-template case-assignment --roles <roles.json> --intent <一行事项目标> --workspace <目录> --state-dir <目录> --json`。文件最多 4 KiB，格式为 `{"roles":[{"name":"接口复核","responsibility":"查接口字段和错误码","deliverable":"接口兼容清单"},{"name":"上线复核","responsibility":"查回滚前提和配置变动","deliverable":"发布注意事项"}]}`。恰好两个不同角色及职责，只预览这次分工；不保存角色表，不派发或调用模型。核对候选以后，才可通过现有 `builder-save --from-agent-candidate`，以同一目标和明确确认的 `review.digest` 冻结草案。
 - `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。若要跨进程续查，可在组批时加 `--handoff`，直接把输出保存为交接 JSON，再交给 `task resume-goal-handoff`，不用保存中间清单或再次输入目标修订。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
 - 已验收任务用 `cairn task get <任务ID> --memory-status` 查当前修订、已通过标准和本地候选。能区分未捕获、有效、已撤销、已替代、已过期，以及尚无可用验收来源。不需要先查候选 ID；不会创建、恢复或续期候选。普通 `task get` 不读取记忆。
 - 需要把某项已通过标准对应的审查 Run 留作本地记忆时，先执行 `cairn memory capture-task <任务ID> --task-revision <已验收修订> --criterion-id <标准ID> --workspace <工作区> --state-dir <状态目录> --json`，核对审查证据、候选 ID 和到期时间。原命令加 `--confirm-digest <预览摘要>` 才会写入。可按同一工作区用 `memory inspect <候选ID>` 查证或 `memory revoke` 撤回。库中仅存该次 Run 的结构化结果；同 Run 的不同标准不会生成多条记忆，标准正文不会进入记忆，也不会自动推荐或注入。

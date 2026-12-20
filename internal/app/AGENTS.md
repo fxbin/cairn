@@ -195,9 +195,11 @@ workflow_builder_agent_wave.go: 用同一事件链序号的已核状态和冻结
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；新实例记录手动启动或周期领取来源，旧来源保留但不追认归属；可冷取消尚未派发的 Worker 步骤或显式回填既有终态回执，不推进下游。
 workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发的手动只读 Worker，不自动派发下游或处理周期实例。
 workflow_builder_agent_draft.go: 离线固定角色模板与命名准入模型共用候选图审核，两者均不派工；离线路径不联系模型。
+workflow_builder_agent_case_assignment.go: 只按操作者为单事项指定的两份职责及交付编成普通待审阅草案，不保存角色或扩大执行范围。
 workflow_builder_model_data.go: 明确预览准入命名模型与实际出站文本，精确确认后单次请求，不保存原文或调度。
 workflow_builder_data.go: 只构造入口要求显式工作区、状态目录与精确冻结版本；其他入口使用独立输入的可审阅数据计划，精确确认后同步计算，无外发或持久运行。 显式本地并发使用独立确认摘要，不连接 Provider。
 workflow_builder_data_receipt.go: 串行或显式有界并行的可选本地冷读回执，只记录已确认计划摘要、实际节点状态与结果摘要，始终不存正文或表示批准。 冷读时可按节点追溯回执实际记录的阻塞链，或反查受其阻塞的后继。
+workflow_builder_data_review_blockers.go: 汇总终端人工门的实际失败及传递阻塞，不估算后续就绪。
 workflow_builder_data_series.go: 明确确认时隙的有限同步前台触发，独立领取与关联回执，不补跑或安装。
 workflow_builder_data_series_status.go: 冷读已保存周期范围和领取/回执证据，不补猜历史窗口，不派发。
 workflow_builder_schedule_dry_run.go: 虚拟时隙中传播显式假结果，仅演练依赖。

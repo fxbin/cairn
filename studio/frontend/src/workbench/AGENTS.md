@@ -14,7 +14,7 @@ ProviderSettings.tsx: Provider 配置、准入与模型选择。
 QueuePanel.tsx: 持久队列列表及显式动作；切换工作区丢弃旧列表，仅最新读取可更新列表及反馈。
 RecoveryPanel.tsx: 普通 Run 的另行对账及终止表单。
 SessionRecallRail.tsx: 会话召回导航；标题锚点按 Markdown 源行定位，键盘跳转使相应正文获得焦点。
-SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
+SessionRow.tsx: 会话列表操作。为可见运行状态和当前项提供语义；窄窗口打开会话后由主工作台接续键盘焦点。
 SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板。
 SideDiscussionPanel.tsx: 旁路历史、独立取消和原文片段确认。
 sideQuestionDrafts.ts: 当前窗口的有界旁路问题草稿，按精确动作回执清对应快照。

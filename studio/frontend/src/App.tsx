@@ -1113,6 +1113,8 @@ export default function App() {
   const flashTimerRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const sessionScrollRef = useRef<HTMLDivElement>(null);
+  const sessionStageRef = useRef<HTMLElement>(null);
+  const drawerRunFocus = useRef<{ workspace: string; generation: number; runId: string } | null>(null);
   const autoFollowRef = useRef(true);
   const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
@@ -1537,6 +1539,16 @@ export default function App() {
     setPage("home");
     if (typeof window !== "undefined" && window.innerWidth <= 760) setSidebarOpen(false);
   }, []);
+
+  useLayoutEffect(() => {
+    const requested = drawerRunFocus.current;
+    if (!requested || sidebarOpen) return;
+    drawerRunFocus.current = null;
+    if (window.innerWidth <= 760 && page === "home" && requested.workspace === workspace &&
+      requested.generation === generationRef.current && requested.runId === runId && requested.runId === runRef.current) {
+      sessionStageRef.current?.focus({ preventScroll: true });
+    }
+  }, [page, sidebarOpen, workspace, runId]);
 
   // HTTP bridge 也需要可用：按照现有 Journal 事实定期同步，不把 ACK 当成完成。
   useEffect(() => {
@@ -4067,7 +4079,13 @@ export default function App() {
                   selected={runId === run.run_id}
                   indent={treeMeta.depthMap.get(run.run_id) ?? 0}
                   childCount={treeMeta.childCountMap.get(run.run_id) ?? 0}
-                  onSelect={() => selectRun(run.run_id)}
+                  onSelect={(keyboard) => {
+                    // 窄窗口会移除抽屉中的焦点；只接续本次键盘或辅具打开的会话。
+                    drawerRunFocus.current = keyboard && sidebarOpen && window.innerWidth <= 760
+                      ? { workspace, generation: generationRef.current, runId: run.run_id }
+                      : null;
+                    selectRun(run.run_id);
+                  }}
                   onRename={(title) => updateSession(run, title)}
                   onFlags={(pinned, archived) =>
                     updateSession(run, undefined, { pinned, archived })
@@ -4364,7 +4382,9 @@ export default function App() {
         </div>
       </aside>
       <div className="wb-workspace-frame">
-        <main className="wb-stage">
+        <main className="wb-stage" ref={sessionStageRef}
+          tabIndex={page === "home" && runId ? -1 : undefined}
+          aria-labelledby={page === "home" && runId ? "wb-current-run-title" : undefined}>
           <header className="wb-toolbar">
             <div>
               <button
@@ -4387,7 +4407,7 @@ export default function App() {
                 )}
               </span>
               {(runId || page === "workflow" || page === "tasks") && <span className="wb-divider">/</span>}
-              <strong>
+              <strong id="wb-current-run-title">
                 {page === "tasks" ? "任务中心" : page === "workflow"
                   ? "工作流"
                   : runId
