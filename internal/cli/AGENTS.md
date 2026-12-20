@@ -96,6 +96,7 @@ session_pins.go: 文字固定、活动清单与撤销；输出不回显正文。
 session_side.go: 启动与恢复独立旁路。按来源事件预览、提交原文摘录并查询回执。
 session_test.go: 会话只读输出与用法回归。缺少分叉来源时拒绝。
 skills.go: 本地技能管理命令。JSON 每条记录独占一行。
+command_skill_source_inspection.go: 独立校验显式技能源目录，不读取已注册技能目录或安装。
 skills_test.go: 验证技能管理脱敏与无Provider配置入口。
 template.go: 用户文本模板命令。渲染不执行脚本或读取秘密。
 tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService。

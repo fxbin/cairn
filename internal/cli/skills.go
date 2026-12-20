@@ -16,10 +16,13 @@ import (
 // skillsCommand 管理显式本地技能包；安装不执行脚本，也不隐式改写运行配置。
 func (command Command) skillsCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "skills requires list, show, install, remove, enable or disable")
+		fmt.Fprintln(command.Stderr, "skills requires list, show, inspect-source, install, remove, enable or disable")
 		return ExitUsage
 	}
 	action := arguments[0]
+	if action == "inspect-source" {
+		return command.inspectSkillSource(ctx, arguments[1:])
+	}
 	switch action {
 	case "list", "show", "install", "remove", "enable", "disable":
 	default:

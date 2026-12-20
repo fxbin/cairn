@@ -45,6 +45,8 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 少手填 JSON
 
+- **检查还没安装的技能包**：`cairn skills inspect-source <目录> --json` 逐文件核对 `SKILL.md`、声明与有界资源，不是原子快照。`declared_user_invocable` 只在作者明确填写布尔值时返回；`user_invocable_hint` 缺省为 `true`，只是原生解析提示。该检查不读取注册目录、不授权安装或激活，也不检验运行时兼容性。
+
 - **为单事项明确分工**：`cairn workflow builder-agent-template case-assignment --roles <roles.json> --intent <一行事项目标> --workspace <目录> --state-dir <目录> --json`。文件最多 4 KiB，格式为 `{"roles":[{"name":"接口复核","responsibility":"查接口字段和错误码","deliverable":"接口兼容清单"},{"name":"上线复核","responsibility":"查回滚前提和配置变动","deliverable":"发布注意事项"}]}`。恰好两个不同角色及职责，只预览这次分工；不保存角色表，不派发或调用模型。核对候选以后，才可通过现有 `builder-save --from-agent-candidate`，以同一目标和明确确认的 `review.digest` 冻结草案。
 - `task build-goal-sequence` 依据指定任务和定义修订生成有序清单。若要跨进程续查，可在组批时加 `--handoff`，直接把输出保存为交接 JSON，再交给 `task resume-goal-handoff`，不用保存中间清单或再次输入目标修订。把输出重定向到文件后，`task goal-progress` 可查看已验收、当前待复核或阻塞、后续尚未检查的各项。当前阻塞项会给出原因，以及可供只读检查的工作流 ID（若已保存）。
 - 已验收任务用 `cairn task get <任务ID> --memory-status` 查当前修订、已通过标准和本地候选。能区分未捕获、有效、已撤销、已替代、已过期，以及尚无可用验收来源。不需要先查候选 ID；不会创建、恢复或续期候选。普通 `task get` 不读取记忆。

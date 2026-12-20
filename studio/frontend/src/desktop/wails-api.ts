@@ -67,7 +67,7 @@ import type {
   BuilderSourceReviewView,
   BuilderSourceGenerateRequest,
   BuilderSourceGenerateView,
-  BuilderCandidateRequest,
+  BuilderCandidatePreviewRequest,
   BuilderCandidateSaveRequest,
   BuilderCandidateView,
   BuilderRehearsalRequest,
@@ -223,7 +223,7 @@ interface DesktopBindings {
   RunScheduleContinuation(request: ScheduleContinuationRequest): Promise<WorkflowControlResult>;
   PreviewWorkflowBuilderSource(request: BuilderSourceReviewRequest): Promise<BuilderSourceReviewView>;
   GenerateWorkflowBuilderSource(request: BuilderSourceGenerateRequest): Promise<BuilderSourceGenerateView>;
-  PreviewWorkflowBuilderCandidate(request: BuilderCandidateRequest): Promise<BuilderCandidateView>;
+  PreviewWorkflowBuilderCandidate(request: BuilderCandidatePreviewRequest): Promise<BuilderCandidateView>;
   SaveWorkflowBuilderCandidate(request: BuilderCandidateSaveRequest): Promise<BuilderReviewView>;
   ReadWorkflowBuilderReview(request: BuilderReviewLookup): Promise<BuilderReviewView>;
   RehearseWorkflowBuilderTiming(request: BuilderRehearsalRequest): Promise<BuilderRehearsalView>;
