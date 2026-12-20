@@ -1,5 +1,5 @@
 // [INPUT]: 受限文件读取、清单与本域同步原语。
-// [OUTPUT]: 校验并发布声明式内容包，保存启停标记。
+// [OUTPUT]: 校验并发布大小受限的声明式内容包，保存启停标记。
 // [POS]: Runtime 内容发布，不依赖技能实现。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -151,8 +151,30 @@ func validatePackageResourcePath(path string) error {
 	return nil
 }
 
-// InspectPackage 只读校验本地内容包：清单、摘要与资源存在性；不安装。
+// InspectPackage 只读校验本地内容包的清单、资源摘要与待发布清单大小；不安装。
 func InspectPackage(source string) (PackageManifest, error) {
+	manifest, _, err := inspectPackageForPublication(source)
+	return manifest, err
+}
+
+// inspectPackageForPublication 复用源文件核验并返回不超出已安装清单读取上限的实际发布字节。
+func inspectPackageForPublication(source string) (PackageManifest, []byte, error) {
+	manifest, err := inspectPackageSource(source)
+	if err != nil {
+		return PackageManifest{}, nil, err
+	}
+	encoded, err := yaml.Marshal(manifest)
+	if err != nil {
+		return PackageManifest{}, nil, errors.New("encode package manifest failed")
+	}
+	if len(encoded) > PackageMaxManifestBytes {
+		return PackageManifest{}, nil, errors.New("encoded package manifest exceeds size limit")
+	}
+	return manifest, encoded, nil
+}
+
+// inspectPackageSource 校验来源清单和声明的资源，不触及安装目录。
+func inspectPackageSource(source string) (PackageManifest, error) {
 	view, err := NewWorkspace(source, nil, PackageMaxFileBytes, PackageMaxEntries, PackageMaxTotalBytes)
 	if err != nil {
 		return PackageManifest{}, errors.New("open package source failed")
@@ -184,7 +206,7 @@ func InspectPackage(source string) (PackageManifest, error) {
 
 // InstallPackage 复制经校验的普通文件到临时包并原子发布；失败不留半包。
 func (store PackageStore) InstallPackage(source string) (entry PackageEntry, err error) {
-	manifest, err := InspectPackage(source)
+	manifest, manifestRaw, err := inspectPackageForPublication(source)
 	if err != nil {
 		return PackageEntry{}, err
 	}
@@ -227,10 +249,6 @@ func (store PackageStore) InstallPackage(source string) (entry PackageEntry, err
 		if err := writePackageResource(target, resource.Path, content); err != nil {
 			return PackageEntry{}, err
 		}
-	}
-	manifestRaw, err := yaml.Marshal(manifest)
-	if err != nil {
-		return PackageEntry{}, errors.New("encode package manifest failed")
 	}
 	if err := writePackageResource(target, PackageManifestFile, manifestRaw); err != nil {
 		return PackageEntry{}, err

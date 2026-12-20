@@ -17,6 +17,7 @@ SessionRecallRail.tsx: 会话召回导航；标题锚点按 Markdown 源行定�
 SessionRow.tsx: 会话列表操作。显示运行、未知与需要对账的视图状态。
 SidecarWorkbench.tsx: 标签容器。以主 Run 身份装配旁路面板。
 SideDiscussionPanel.tsx: 旁路历史、独立取消和原文片段确认。
+sideQuestionDrafts.ts: 当前窗口的有界旁路问题草稿，按精确动作回执清对应快照。
 RuntimeHostObservationPanel.tsx: 针对已选 Run 手动读取持久阶段和待结算操作证据；不推断独立 Host 状态。
 ContextInspectorPanel.tsx: 按需展示不含正文的上下文用量和覆盖证据。
 ContextPinPanel.tsx: 显式操作主运行的 Pin，按事件标记活动项。
