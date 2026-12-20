@@ -188,6 +188,7 @@ workflow_builder_agent_series_status.go: 冷读周期确认、已记录退出、
 workflow_builder_agent_root_pair.go: 仅针对冻结双根显式绑定文本，复用有界无工具流并按图序收集，不提供授权。
 workflow_builder_fixed_pair_state_*.go: 固定响应排练的规范目录和底层身份核对，未支持的平台拒绝。
 workflow_builder_fixed_pair.go / workflow_builder_fixed_pair_provider.go: 前台本机固定响应排练，唯一申请与两次额度先原子记录；冷读只返回观察，不调用真实模型或通过人审。
+workflow_builder_fixed_pair_root_receipt.go: 仅逐根保存绑定原预约的产出摘要；无整波回执不推断整波终态、调用量或并发峰值。
 workflow_builder_agent_wave.go: 用同一事件链序号的已核状态和冻结定义投影下一波，不另开执行入口。
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；新实例记录手动启动或周期领取来源，旧来源保留但不追认归属；可冷取消尚未派发的 Worker 步骤或显式回填既有终态回执，不推进下游。
 workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发的手动只读 Worker，不自动派发下游或处理周期实例。

@@ -1,5 +1,5 @@
 // [INPUT]: 独立续推确认范围的规范字节、摘要以及实例身份。
-// [OUTPUT]: 保存、冷读或撤销独立回执；不会覆盖历史确认。
+// [OUTPUT]: 保存、冷读或撤销独立回执；支持同一快照读取少量精确键，不覆盖历史确认。
 // [POS]: 独立库，不迁移一次性首启库，不参与执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -113,6 +114,46 @@ func (s *ScheduleContinuationStore) Read(ctx context.Context, id string) (Schedu
 	if err != nil {
 		return r, err
 	}
+	return decodeScheduleContinuationRecord(r, confirmed, revoked)
+}
+
+// ReadBatch 从同一 SQLite 查询快照读取至多四条精确回执，不扫描或创建记录。
+func (s *ScheduleContinuationStore) ReadBatch(ctx context.Context, ids ...string) (map[string]ScheduleContinuationRecord, error) {
+	if len(ids) == 0 || len(ids) > 4 {
+		return nil, workflow.ErrConflict
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+	rows, err := s.db.QueryContext(ctx, "SELECT workflow_id,body,digest,confirmed_at,revoked_at FROM schedule_continuations WHERE workflow_id IN ("+marks+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := make(map[string]ScheduleContinuationRecord, len(ids))
+	for rows.Next() {
+		var r ScheduleContinuationRecord
+		var id, confirmed string
+		var revoked sql.NullString
+		if err := rows.Scan(&id, &r.Body, &r.Digest, &confirmed, &revoked); err != nil {
+			return nil, err
+		}
+		r, err := decodeScheduleContinuationRecord(r, confirmed, revoked)
+		if err != nil {
+			return nil, err
+		}
+		found[id] = r
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
+func decodeScheduleContinuationRecord(r ScheduleContinuationRecord, confirmed string, revoked sql.NullString) (ScheduleContinuationRecord, error) {
+	var err error
 	if len(r.Body) == 0 || len(r.Body) > scheduleContinuationPayloadLimit {
 		return r, ErrPersistedContent
 	}

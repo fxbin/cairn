@@ -1,5 +1,5 @@
 // [INPUT]: 仅有两个根 Worker 的冻结图、明确提供的文本及独立注入的窄模型端口。
-// [OUTPUT]: 固定拓扑顺序的本轮文本或未产出原因；不是 Workflow 或 Agent Run 状态。
+// [OUTPUT]: 固定拓扑顺序的本轮文本或未产出原因，单根文本可立即交还调用方保留证据。
 // [POS]: 供本机固定响应前台排练；不构造 Provider、读工作区、授权、登记尝试或继续下游。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -79,17 +80,18 @@ func validBuilderAgentRootText(text string, limit int) bool {
 }
 
 // runBuilderAgentRootPair 只消费已经审阅并由调用方独立预留的两次额度。
-// 不重试，不出借剩余额度；端口须尊重 context 取消并且不自行重试。
-func runBuilderAgentRootPair(ctx context.Context, pair builderAgentRootPair, reservedRequests int, providers [builderAgentRootPairSize]ports.Provider) ([builderAgentRootPairSize]builderAgentRootResult, error) {
+// 不重试、不出借余额。单根取得完整正文后才观察；调用方须支持同时观察两个根。
+func runBuilderAgentRootPair(ctx context.Context, pair builderAgentRootPair, reservedRequests int, providers [builderAgentRootPairSize]ports.Provider, observe func(int, builderAgentRootResult) error) ([builderAgentRootPairSize]builderAgentRootResult, error) {
 	var results [builderAgentRootPairSize]builderAgentRootResult
 	if reservedRequests != builderAgentRootPairSize || pair.nodes[0] == "" || pair.nodes[1] == "" ||
-		providers[0] == nil || providers[1] == nil {
+		providers[0] == nil || providers[1] == nil || observe == nil {
 		return results, workflow.ErrConflict
 	}
 	if err := ctx.Err(); err != nil {
 		return results, err
 	}
 	var workers sync.WaitGroup
+	var observationErrors [builderAgentRootPairSize]error
 	for i, id := range pair.nodes {
 		workers.Add(1)
 		go func(i int, id string) {
@@ -109,9 +111,10 @@ func runBuilderAgentRootPair(ctx context.Context, pair builderAgentRootPair, res
 				results[i] = builderAgentRootResult{NodeID: id, Reason: "text_unavailable"}
 			default:
 				results[i] = builderAgentRootResult{NodeID: id, Text: text}
+				observationErrors[i] = observe(i, results[i])
 			}
 		}(i, id)
 	}
 	workers.Wait()
-	return results, nil
+	return results, errors.Join(observationErrors[:]...)
 }
