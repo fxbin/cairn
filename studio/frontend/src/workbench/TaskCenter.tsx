@@ -51,7 +51,7 @@ interface TaskCenterProps {
   approvalsInFlight: readonly WorkflowControlRequest[];
   onControlWorkflow: WorkflowControl;
   onOpenRun: (id: string) => void;
-  onOpenEvidence: (id: string) => void;
+  onOpenEvidence: (id: string, keyboard: boolean) => void;
 }
 
 function stopLabel(view: RunHistoryView | WorkflowInstanceView | undefined): string {
@@ -832,7 +832,7 @@ function TaskCenterDetail({
                   {assignment.run_id === liveRun?.run_id && stopLabel(liveRun) ? ` · ${stopLabel(liveRun)}` : ""}
                 </button>
                 {Boolean(assignment.verification.verification_seq) && (
-                  <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(assignment.run_id)}>
+                  <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(assignment.run_id, event.detail === 0)}>
                     查看验证证据 #{assignment.verification.verification_seq}
                   </button>
                 )}
@@ -841,7 +841,7 @@ function TaskCenterDetail({
           </div>
         </details>
       )}
-      {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(detail.completion!.run_id)}>查看原运行证据</button></p>}
+      {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(detail.completion!.run_id, event.detail === 0)}>查看原运行证据</button></p>}
       <TaskTimeline
         key={workspace + ":" + detail.id}
         workspace={workspace}

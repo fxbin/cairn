@@ -1115,6 +1115,8 @@ export default function App() {
   const sessionScrollRef = useRef<HTMLDivElement>(null);
   const sessionStageRef = useRef<HTMLElement>(null);
   const drawerRunFocus = useRef<{ workspace: string; generation: number; runId: string } | null>(null);
+  const taskEvidenceFocus = useRef<{ workspace: string; generation: number; runId: string } | null>(null);
+  const evidencePanelRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
@@ -1371,6 +1373,7 @@ export default function App() {
     async (path: string, options?: { preservePage?: boolean }) => {
       if (!path) return;
       const generation = ++generationRef.current;
+      taskEvidenceFocus.current = null;
       setEpoch(generation);
       projectRef.current = path;
       runRef.current = null;
@@ -1505,6 +1508,7 @@ export default function App() {
   }, [workspace, queueRevision, refreshQueueCount]);
 
   const selectRun = useCallback((id: string | null, preserveWorkflowFollow = false) => {
+    taskEvidenceFocus.current = null;
     if (!preserveWorkflowFollow) followWorkflowId.current = null;
     setForkSource(null);
     setParentRun(null);
@@ -1549,6 +1553,20 @@ export default function App() {
       sessionStageRef.current?.focus({ preventScroll: true });
     }
   }, [page, sidebarOpen, workspace, runId]);
+
+  // 从任务证据入口切页时原按钮会卸载；只在本次提交中把键盘焦点交给精确目的地。
+  useLayoutEffect(() => {
+    const requested = taskEvidenceFocus.current;
+    if (!requested) return;
+    taskEvidenceFocus.current = null;
+    if (page !== "home" || panel !== "evidence" || activeSidecarTabId !== "evidence" || commandPaletteOpen ||
+      requested.workspace !== workspace || requested.workspace !== projectRef.current ||
+      requested.generation !== generationRef.current || requested.runId !== runId || requested.runId !== runRef.current) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused === document.documentElement) {
+      evidencePanelRef.current?.focus({ preventScroll: true });
+    }
+  }, [page, panel, activeSidecarTabId, commandPaletteOpen, workspace, epoch, runId]);
 
   // HTTP bridge 也需要可用：按照现有 Journal 事实定期同步，不把 ACK 当成完成。
   useEffect(() => {
@@ -5000,9 +5018,11 @@ export default function App() {
                     followWorkflowId.current = null;
                     selectRun(targetRunId);
                   }}
-                  onOpenEvidence={(targetRunId) => {
-                    followWorkflowId.current = null;
+                  onOpenEvidence={(targetRunId, keyboard) => {
                     selectRun(targetRunId);
+                    if (keyboard && workspace === projectRef.current) {
+                      taskEvidenceFocus.current = { workspace, generation: generationRef.current, runId: targetRunId };
+                    }
                     void activateBuiltinTab("evidence");
                   }}
                 />
@@ -5072,6 +5092,7 @@ export default function App() {
           changes={changes}
           selectedFile={selectedFile}
           evidence={evidence}
+          evidencePanelRef={evidencePanelRef}
           compactions={compactions}
           timelineKind={timelineKind}
           filteredTimeline={filteredTimeline}

@@ -53,7 +53,7 @@ interface TaskTimelineProps {
   workspace: string;
   taskId: string;
   onOpenRun: (runId: string) => void;
-  onOpenEvidence: (runId: string) => void;
+  onOpenEvidence: (runId: string, keyboard: boolean) => void;
 }
 
 /** 按工作区与任务身份隔离时间线及其只读请求。 */
@@ -154,7 +154,7 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
                 {/* 运行证据仍可独立查阅；过时的任务验收锚点不能借原运行证明。 */}
                 {entry.run_id && (entry.kind === "verification_finished" ||
                   (entry.kind === "task_accepted" && readError !== "older")) && (
-                  <button type="button" className="wb-ghost" onClick={() => onOpenEvidence(entry.run_id!)}>
+                  <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(entry.run_id!, event.detail === 0)}>
                     {entry.kind === "task_accepted" ? "查看原验收运行的证据" : "查看运行验证证据"}
                   </button>
                 )}
