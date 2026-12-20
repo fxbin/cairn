@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 当前计划基线和用户粘贴的有限 JSON 建议。
+ * [INPUT]: 当前计划基线和由同一审阅面板暂存的有限 JSON 输入。
  * [OUTPUT]: 独立对照只读候选，不改变原计划。
  * [POS]: 没有调用模型、保存候选或开始任务的动作。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,6 +14,8 @@ interface Props {
   taskId: string;
   revision: number;
   baseline: string;
+  raw: string;
+  onRawChange: (raw: string) => void;
 }
 
 const phases: Record<string, string> = {
@@ -24,8 +26,7 @@ const phases: Record<string, string> = {
 };
 
 /** 只读复核，响应必须匹配当前 Task 和已展示的基线。 */
-export default function PlannerCandidateReview({ workspace, taskId, revision, baseline }: Props) {
-  const [raw, setRaw] = useState("");
+export default function PlannerCandidateReview({ workspace, taskId, revision, baseline, raw, onRawChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<TaskPlannerCandidateView | null>(null);
@@ -60,7 +61,7 @@ export default function PlannerCandidateReview({ workspace, taskId, revision, ba
         规划建议（JSON）
         <textarea rows={5} maxLength={8192} value={raw} disabled={busy}
           placeholder={'{"suggestions":[{"phase":"analysis","goal":"核对需求","checkpoint":"确认验收标准"}]}'}
-          onChange={(event) => { setRaw(event.target.value); setView(null); setFailed(false); }} />
+          onChange={(event) => { onRawChange(event.target.value); setView(null); setFailed(false); }} />
       </label>
       <button type="button" disabled={busy || !raw.trim()} onClick={() => void preview()}>核对建议</button>
       {failed && <p role="alert">无法核验候选。请检查格式，或重新打开计划预览查看最新版本。</p>}

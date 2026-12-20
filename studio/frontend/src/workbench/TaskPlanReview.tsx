@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 任务中心已确认的工作区、Task ID 和修订。
- * [OUTPUT]: 展示确定性计划与验收项，允许用户显式保存已审阅草案。
+ * [OUTPUT]: 展示确定性计划与验收项，保留同一计划的离线建议输入，允许显式保存已审阅草案。
  * [POS]: 保存仅写草案，不调用 Provider、不启动运行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import PlannerCandidateReview from "./PlannerCandidateReview";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
 import SavedTaskPlanReview from "./SavedTaskPlanReview";
@@ -26,19 +26,36 @@ interface TaskPlanReviewProps {
   onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
-/** 只有用户展开时才读取计划，任务切换后丢弃旧读取。 */
+interface CandidateDraft {
+  digest: string;
+  raw: string;
+}
+
+interface PreviewProps extends TaskPlanReviewProps {
+  candidateDraft: CandidateDraft | null;
+  setCandidateDraft: Dispatch<SetStateAction<CandidateDraft | null>>;
+}
+
+/** 工作区、任务或修订变更时，丢弃原审阅面板的内存输入。 */
 export default function TaskPlanReview(props: TaskPlanReviewProps) {
+  return <ReviewDisclosure key={JSON.stringify([props.workspace, props.taskId, props.revision])} {...props} />;
+}
+
+/** 只有用户展开时才读取计划；折叠只保留手写输入，不保留预览或保存状态。 */
+function ReviewDisclosure(props: TaskPlanReviewProps) {
   const [open, setOpen] = useState(false);
+  // 读取只决定草稿是否可见；关闭事件到达前的迟回执也不能删除手写输入。
+  const [candidateDraft, setCandidateDraft] = useState<CandidateDraft | null>(null);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>审阅任务计划预览</summary>
-      {open && <Preview {...props} />}
+      {open && <Preview {...props} candidateDraft={candidateDraft} setCandidateDraft={setCandidateDraft} />}
     </details>
   );
 }
 
 /** 读取已观察修订的预览，明确区分提议步骤和验收结果。 */
-function Preview({ workspace, taskId, revision, onOpenRecurringTask }: TaskPlanReviewProps) {
+function Preview({ workspace, taskId, revision, onOpenRecurringTask, candidateDraft, setCandidateDraft }: PreviewProps) {
   const [plan, setPlan] = useState<TaskPlanPreviewView | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "pending" | "saved" | "unknown">("idle");
@@ -99,7 +116,9 @@ function Preview({ workspace, taskId, revision, onOpenRecurringTask }: TaskPlanR
           ))}</ul>
         : <p>此任务没有结构化程序检查，仍需人工验收。</p>}
       {saveStatus === "idle" && (
-        <PlannerCandidateReview key={plan.digest} workspace={workspace} taskId={taskId} revision={revision} baseline={plan.digest} />
+        <PlannerCandidateReview key={plan.digest} workspace={workspace} taskId={taskId} revision={revision}
+          baseline={plan.digest} raw={candidateDraft?.digest === plan.digest ? candidateDraft.raw : ""}
+          onRawChange={(raw) => setCandidateDraft(raw ? { digest: plan.digest, raw } : null)} />
       )}
       {saveStatus === "saved" ? <p role="status">已保存草案修订 {plan.definition.revision}，未启动任务。</p>
         : saveStatus === "unknown" ? <p role="alert">保存未获确认。请合上并重新打开审阅，核对最新已保存修订后再决定是否保存。</p>
