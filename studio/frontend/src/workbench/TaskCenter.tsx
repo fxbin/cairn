@@ -66,16 +66,42 @@ function stopLabel(view: RunHistoryView | WorkflowInstanceView | undefined): str
   return "";
 }
 
+/** 手工运行只取已核对的最新目录记录，不借用未知的运行或有待对账的结果。 */
+function manualTaskRunState(item: TaskListItem, run?: RunHistoryView): string | undefined {
+  if (item.workflow_id || !item.latest_run?.state) return;
+  if (run && (run.run_id !== item.latest_run.run_id || run.operation_liveness === "in_flight" ||
+    run.operation_liveness === "unknown" || run.waiting_approval || run.waiting_reconcile)) return;
+  return run ? run.state : item.latest_run.state;
+}
+
+/** 目录和当前摘要复用持久失败口径；返工待核对不等同工作流已失败终止。 */
+function recordedTaskFailure(workflow: WorkflowInstanceView | undefined, manualState?: string): TaskStatusCue | undefined {
+  if (workflow) {
+    if (workflow.task_state !== "active" || !workflow.sequence || workflow.paused ||
+      workflow.operation_liveness === "unknown" || workflow.operation_liveness === "in_flight") return;
+    if (workflow.finished && workflow.finish_state === "failed") {
+      return { value: "工作流已失败", next: "在「关联工作流」展开「阶段尝试」，先核对失败记录。", tone: "attention" };
+    }
+    if (!workflow.finished && workflow.phase === "retry_required") {
+      return { value: "工作流返工待核对", next: "在「关联工作流」展开「阶段尝试」核对原因，再决定是否返工。", tone: "attention" };
+    }
+    return;
+  }
+  if (manualState === "failed") {
+    return { value: "最近手工运行失败", next: "展开「手工运行记录」，先查看最近失败的运行和日志。", tone: "attention" };
+  }
+}
+
 function taskAttention(item: TaskListItem, instance?: WorkflowInstanceView, run?: RunHistoryView): string {
   if (item.source_state !== "known") return "任务来源待核验";
   if (item.state === "completed" || item.state === "cancelled") return "";
-  const stop = stopLabel(instance ?? run);
+  const stop = stopLabel(instance ?? (item.workflow_id ? undefined : run));
   if (stop === "正在执行") return "";
   if (stop) return stop;
-  if ((item.workflow_id && !instance) || (item.latest_run && !item.latest_run.state)) {
+  if ((item.workflow_id && !instance) || (!item.workflow_id && item.latest_run && !item.latest_run.state)) {
     return "运行来源待核验";
   }
-  if (instance?.verification?.evaluation.verdict === "failed" || item.latest_run?.verification_failed) {
+  if (instance?.verification?.evaluation.verdict === "failed" || (!item.workflow_id && item.latest_run?.verification_failed)) {
     return "验收验证失败";
   }
   return "";
@@ -151,7 +177,13 @@ export default function TaskCenter(props: TaskCenterProps) {
       Boolean(instance.sequence) && !instance.finished && !instance.paused &&
       !instance.pending_approval && !instance.pending_reconcile &&
       instance.steps[instance.resume_index]?.kind === "accept";
-    return { item, instance, run, review, attention: taskAttention(item, instance, run) };
+    const attention = taskAttention(item, instance, run);
+    const failure = !attention && item.source_state === "known" && item.state === "active"
+      ? recordedTaskFailure(instance, manualTaskRunState(item, run)) : undefined;
+    // 有绑定但尚无当前工作流时，旧手工运行曾掩盖来源缺口；补显不等于授权自动读取。
+    const newlyVisibleGap = item.source_state === "known" && Boolean(item.workflow_id) && !instance && stopLabel(run) === "正在执行";
+    return { item, instance, run, review, attention: attention || failure?.value || "",
+      attentionNeedsSelection: Boolean(failure) || newlyVisibleGap };
   });
   const counts = {
     all: rows.length,
@@ -172,9 +204,11 @@ export default function TaskCenter(props: TaskCenterProps) {
   const target = goalTarget ?? recurringTarget;
   const requested = target ? rows.find(({ item }) => item.id === target.taskId &&
     item.source_state === "known" && (!target.workflowId || item.workflow_id === target.workflowId)) : undefined;
-  const visibleSelection = visible.find(({ item }) => item.id === selectedId);
+  // 新增提示只扩展「待关注」的发现范围，不自动读取新条目的详情。
+  const canDefaultTo = (row: typeof rows[number]) => filter !== "attention" || !row.attentionNeedsSelection;
+  const visibleSelection = visible.find((row) => row.item.id === selectedId && (selection?.explicit || canDefaultTo(row)));
   const allowDefault = !selection?.explicit && filter !== "review" && query === null;
-  const selected = target ? requested : visibleSelection ?? (allowDefault ? visible[0] : undefined);
+  const selected = target ? requested : visibleSelection ?? (allowDefault ? visible.find(canDefaultTo) : undefined);
 
   function chooseTask(id: string) {
     setGoalRoute(null);
@@ -307,7 +341,7 @@ export default function TaskCenter(props: TaskCenterProps) {
                 >
                   <strong>{item.goal || item.id}</strong>
                   <span className={attention ? "wb-task-directory-status is-attention" : "wb-task-directory-status"}>
-                    {attention || stopLabel(instance ?? run) || (item.state && taskLabels[item.state])}
+                    {attention || stopLabel(instance ?? (item.workflow_id ? undefined : run)) || (item.state && taskLabels[item.state])}
                   </span>
                 </button>
               ))}
@@ -375,20 +409,30 @@ const stepStates: Record<string, string> = {
 };
 
 /** 下一步只解释当前持久事实，不推导权限或允许的控制。 */
-function taskStatusCue(task: TaskDetail, workflow: WorkflowInstanceView | undefined, run: RunHistoryView | undefined, current: boolean, missingHistory: boolean, verificationFailed: boolean): TaskStatusCue {
+function taskStatusCue(task: TaskDetail, item: TaskListItem, workflow: WorkflowInstanceView | undefined,
+  liveWorkflow: WorkflowInstanceView | undefined, run: RunHistoryView | undefined, current: boolean, missingHistory: boolean, verificationFailed: boolean): TaskStatusCue {
   if (!current) return { value: "状态待刷新", next: "等待任务与目录的修订一致，再根据最新状态操作。", tone: "attention" };
   if (task.state === "completed") return { value: "任务已验收", next: "需要复核时，查看原运行证据。", tone: "success" };
   if (task.state === "cancelled") return { value: "任务已取消", next: "可展开运行记录，查看停止前已发生的步骤。" };
   if ((task.workflow_binding || task.assignments.length) && missingHistory) {
     return { value: "运行来源待核验", next: "刷新任务与运行列表。不要根据旧记录重复启动。", tone: "attention" };
   }
-  if (workflow?.pending_reconcile || run?.waiting_reconcile || workflow?.phase === "waiting_reconcile" || workflow?.phase === "operation_unknown") {
+  const currentWorkflow = liveWorkflow && task.workflow_binding?.attached && liveWorkflow.task_id === task.id &&
+    liveWorkflow.workflow_id === task.workflow_binding.workflow_id && liveWorkflow.workflow_id === item.workflow_id
+    ? liveWorkflow : undefined;
+  if (task.state === "active" && currentWorkflow && currentWorkflow.task_state !== "active") {
+    return { value: "状态待刷新", next: "核对原记录。任务和工作流状态一致前，不要重复运行。", tone: "attention" };
+  }
+  const bound = Boolean(task.workflow_binding || item.workflow_id);
+  const manualRun = bound ? undefined : run;
+  if (workflow?.pending_reconcile || manualRun?.waiting_reconcile || workflow?.phase === "waiting_reconcile" ||
+    workflow?.phase === "operation_unknown" || workflow?.operation_liveness === "unknown" || manualRun?.operation_liveness === "unknown") {
     return { value: "执行结果待核验", next: "先查看关联运行和副作用记录。未核实结果前不要重试。", tone: "attention" };
   }
   if (task.state === "paused" || workflow?.paused) {
     return { value: "已暂停", next: "复核当前记录，再决定是否恢复。" };
   }
-  if (workflow?.pending_approval || run?.waiting_approval) {
+  if (workflow?.pending_approval || manualRun?.waiting_approval) {
     return { value: "等待工具审批", next: "先查看请求的操作与影响范围，再决定允许还是拒绝。", tone: "attention" };
   }
   if (workflow?.phase === "waiting_human") {
@@ -397,19 +441,21 @@ function taskStatusCue(task: TaskDetail, workflow: WorkflowInstanceView | undefi
   if (task.workflow_binding?.attached && (!workflow || workflow.phase === "binding_unconfirmed")) {
     return { value: "工作流绑定待核验", next: "核对已记录的工作流实例。不要根据绑定直接重试。", tone: "attention" };
   }
-  if (workflow?.verification?.evaluation.verdict === "failed" || verificationFailed) {
+  if (workflow?.verification?.evaluation.verdict === "failed" || (!bound && verificationFailed)) {
     return { value: "验收验证未通过", next: "先看逐项证据，确认实测失败或证据缺失，再决定是否返工。", tone: "attention" };
   }
-  if (workflow?.finish_state === "failed" || workflow?.phase === "retry_required" || run?.state === "failed") {
-    return { value: "运行未成功", next: "查看失败步骤的记录，确认原因再决定是否返工。", tone: "attention" };
-  }
+  const latest = task.assignments[task.assignments.length - 1];
+  const manualFailureState = !bound && latest && latest.run_id === item.latest_run?.run_id
+    ? manualTaskRunState(item, manualRun) : undefined;
+  const failure = recordedTaskFailure(currentWorkflow, manualFailureState);
+  if (failure) return failure;
   if (workflow?.finished) {
     return { value: "工作流已结束", next: "核对最终记录。工作流结束不等于任务已验收。" };
   }
-  if (workflow?.operation_liveness === "in_flight" || run?.operation_liveness === "in_flight") {
+  if (workflow?.operation_liveness === "in_flight" || manualRun?.operation_liveness === "in_flight") {
     return { value: "观察到执行中", next: "留在此页观察，或进入原运行查看进度。", tone: "success" };
   }
-  if (workflow?.phase === "running" || run?.state === "running") {
+  if (workflow?.phase === "running" || manualRun?.state === "running") {
     return { value: "记录为运行中", next: "可查看运行记录。运行状态本身不证明进程仍存活。" };
   }
   if (task.workflow_binding && !task.workflow_binding.attached) {
@@ -492,8 +538,9 @@ function useObservedProgressFeedback(task: TaskDetail, workflow: WorkflowInstanc
 }
 
 /** 摘要只计同一工作流的已记录步骤，以人工决定、核验缺口优先。 */
-function TaskProgressSummary({ task, workflow, liveWorkflow, run, current, missingHistory, verificationFailed }: {
+function TaskProgressSummary({ task, item, workflow, liveWorkflow, run, current, missingHistory, verificationFailed }: {
   task: TaskDetail;
+  item: TaskListItem;
   liveWorkflow?: WorkflowInstanceView;
   workflow?: WorkflowInstanceView;
   run?: RunHistoryView;
@@ -501,7 +548,7 @@ function TaskProgressSummary({ task, workflow, liveWorkflow, run, current, missi
   missingHistory: boolean;
   verificationFailed: boolean;
 }) {
-  const cue = taskStatusCue(task, workflow, run, current, missingHistory, verificationFailed);
+  const cue = taskStatusCue(task, item, workflow, liveWorkflow, run, current, missingHistory, verificationFailed);
   const observable = current && !missingHistory;
   const { stepList, reviewNotice } = useObservedProgressFeedback(task, liveWorkflow, observable);
   const steps = observable ? workflow?.steps ?? [] : [];
@@ -693,7 +740,7 @@ function TaskCenterDetail({
         <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
         <span className="wb-badge">{taskLabels[detail.state]}</span>
       </div>
-      <TaskProgressSummary task={detail} workflow={workflow} liveWorkflow={instance} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
+      <TaskProgressSummary task={detail} item={item} workflow={workflow} liveWorkflow={instance} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
         verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />
       <details className="wb-task-disclosure">
         <summary>验收条件与任务标识</summary>
