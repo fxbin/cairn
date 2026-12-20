@@ -5,7 +5,7 @@
  *
  * Author: fxbin
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { ProviderPresetView, RunHistoryView } from "../desktop/types";
 import type { SidecarTabKind } from "./SidecarWorkbench";
@@ -16,6 +16,11 @@ import {
 } from "./composerContext";
 
 type PaletteGroupKey = "actions" | "sessions" | "presets" | "files";
+
+type WorkspaceFileIndex = { workspace: string } & (
+  | { status: "loading" | "failed" }
+  | { status: "ready"; files: AttachedFileChip[] }
+);
 
 interface PaletteItem {
   id: string;
@@ -129,19 +134,20 @@ export default function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [cachedWorkspace, setCachedWorkspace] = useState("");
-  const [flatFiles, setFlatFiles] = useState<AttachedFileChip[] | null>(null);
-  const [loadingFiles, setLoadingFiles] = useState(false);
-
+  const [fileIndex, setFileIndex] = useState<WorkspaceFileIndex | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileRequestRef = useRef<symbol | null>(null);
+  const currentIndex = fileIndex?.workspace === workspace ? fileIndex : null;
+  const flatFiles = currentIndex?.status === "ready" ? currentIndex.files : null;
+  const shouldSearchFiles = open && Boolean(workspace && query.trim()) &&
+    typeof desktop.listFileTree === "function";
+  const fileIndexStatus = shouldSearchFiles ? currentIndex?.status ?? "loading" : null;
 
-  useEffect(() => {
-    if (cachedWorkspace !== workspace) {
-      setCachedWorkspace(workspace);
-      setFlatFiles(null);
-      setLoadingFiles(false);
-    }
-  }, [workspace, cachedWorkspace]);
+  // 切换工作区时立即清除旧索引；即使切回原路径，也不接受前次请求的结果。
+  useLayoutEffect(() => {
+    setFileIndex(null);
+    return () => { fileRequestRef.current = null; };
+  }, [workspace]);
 
   useEffect(() => {
     if (!open) {
@@ -156,41 +162,29 @@ export default function CommandPalette({
     return () => window.clearTimeout(timer);
   }, [open]);
 
-  // 仅在面板打开且用户输入检索关键字时按需读取文件树索引，避免无谓消耗。
+  const loadWorkspaceFiles = useCallback(() => {
+    const token = Symbol();
+    fileRequestRef.current = token;
+    setFileIndex({ workspace, status: "loading" });
+    void Promise.resolve().then(async () => {
+      if (fileRequestRef.current !== token) return;
+      try {
+        const tree = await desktop.listFileTree(workspace);
+        if (fileRequestRef.current === token) {
+          setFileIndex({ workspace, status: "ready", files: flattenWorkspaceFiles(tree) });
+        }
+      } catch {
+        if (fileRequestRef.current === token) {
+          setFileIndex({ workspace, status: "failed" });
+        }
+      }
+    });
+  }, [workspace]);
+
+  // 首次有查询时加载整棵只读索引；换关键词或收起面板不取消同工作区的读取。
   useEffect(() => {
-    if (
-      !open ||
-      !workspace ||
-      !query.trim() ||
-      flatFiles !== null ||
-      loadingFiles ||
-      typeof desktop.listFileTree !== "function"
-    ) {
-      return;
-    }
-    let alive = true;
-    const targetWorkspace = workspace;
-    setLoadingFiles(true);
-    void Promise.resolve(desktop.listFileTree(targetWorkspace))
-      .then((tree) => {
-        if (alive && targetWorkspace === workspace) {
-          setFlatFiles(flattenWorkspaceFiles(tree));
-        }
-      })
-      .catch(() => {
-        if (alive && targetWorkspace === workspace) {
-          setFlatFiles([]);
-        }
-      })
-      .finally(() => {
-        if (alive && targetWorkspace === workspace) {
-          setLoadingFiles(false);
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, [open, workspace, query, flatFiles, loadingFiles]);
+    if (shouldSearchFiles && fileRequestRef.current === null) loadWorkspaceFiles();
+  }, [shouldSearchFiles, loadWorkspaceFiles]);
 
   const flatItems = useMemo<PaletteItem[]>(() => {
     if (!open) return [];
@@ -493,11 +487,11 @@ export default function CommandPalette({
 
         <div className="wb-cmdk-list" role="listbox" aria-label="命令面板结果">
           {flatItems.length === 0 ? (
-            <div className="wb-cmdk-empty">
-              {loadingFiles
-                ? "正在检索工作区文件索引…"
-                : `未找到与「${query.trim()}」匹配的命令、会话或文件`}
-            </div>
+            fileIndexStatus !== "loading" && fileIndexStatus !== "failed" && (
+              <div className="wb-cmdk-empty">
+                未找到与「{query.trim()}」匹配的命令、会话或文件
+              </div>
+            )
           ) : (
             GROUP_LABELS.map((group) => {
               const itemsInGroup = flatItems.filter((item) => item.group === group.key);
@@ -543,6 +537,24 @@ export default function CommandPalette({
             })
           )}
         </div>
+
+        {fileIndexStatus === "loading" && (
+          <div className="wb-cmdk-empty" role="status">正在检索工作区文件索引…</div>
+        )}
+        {fileIndexStatus === "failed" && (
+          <div className="wb-cmdk-empty">
+            <span role="status">无法读取工作区文件索引。</span>{" "}
+            <button
+              type="button"
+              onClick={() => {
+                loadWorkspaceFiles();
+                inputRef.current?.focus();
+              }}
+            >
+              重试文件搜索
+            </button>
+          </div>
+        )}
 
         <div className="wb-cmdk-foot">
           <span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>
