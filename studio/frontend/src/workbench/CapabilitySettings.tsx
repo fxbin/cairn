@@ -92,29 +92,47 @@ function extractAuditNotes(rawJson: string): string[] {
   return [];
 }
 
-/**
- * 安全提取 MCP 状态数组中的可读服务条目摘要，不假设未知后端字段存在。
- */
-function extractMcpEntries(raw: unknown): Array<{ key: string; name: string; status?: string }> {
+/** 逐项配置投影；不携带凭据或任何连接事实。 */
+type McpEntry = {
+  key: string;
+  name: string;
+  configurationLabel: string;
+  connectPolicyLabel: string;
+  callPolicyLabel: string;
+};
+
+/** 显示现有配置枚举，不把策略声明当作操作已获授权。 */
+function mcpPolicyLabel(policy: unknown): string {
+  switch (policy) {
+    case "ask": return "需审批";
+    case "allow": return "配置允许";
+    case "deny": return "配置拒绝";
+    default: return "未知";
+  }
+}
+
+/** 只投影 Go MCPServerStatus 的白名单字段，缺失标记一律显示未知。 */
+function extractMcpEntries(raw: unknown): McpEntry[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((item, idx) => {
-    if (item && typeof item === "object") {
-      const record = item as Record<string, unknown>;
-      const name =
-        typeof record.name === "string" && record.name.trim()
-          ? record.name
-          : typeof record.id === "string" && record.id.trim()
-            ? record.id
-            : `MCP 服务 #${idx + 1}`;
-      const status =
-        typeof record.status === "string" && record.status.trim()
-          ? record.status
-          : typeof record.state === "string" && record.state.trim()
-            ? record.state
-            : undefined;
-      return { key: `${name}-${idx}`, name, status };
-    }
-    return { key: `mcp-${idx}`, name: String(item) };
+    const record = item !== null && typeof item === "object" && !Array.isArray(item)
+      ? item as Record<string, unknown>
+      : {};
+    const name = typeof record.name === "string" && record.name.trim()
+      ? record.name
+      : `未识别的服务条目 #${idx + 1}`;
+    const configurationLabel = record.disabled === true
+      ? "配置已禁用"
+      : record.disabled === false
+        ? "配置已启用"
+        : "配置状态未知";
+    return {
+      key: `${name}-${idx}`,
+      name,
+      configurationLabel,
+      connectPolicyLabel: mcpPolicyLabel(record.connect_policy),
+      callPolicyLabel: mcpPolicyLabel(record.call_policy),
+    };
   });
 }
 
@@ -355,14 +373,12 @@ export default function CapabilitySettings({
               <div className="wb-setting-row">
                 <div className="wb-setting-meta">
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong>可见服务器</strong>
+                    <strong>服务器配置条目</strong>
                     <span className="wb-setting-key">mcp.status</span>
                   </div>
                   <p>这里只显示服务声明与配置状态，不验证连接或工具授权。</p>
                 </div>
-                <span className={"wb-badge " + (Array.isArray(mcp) ? "is-ok" : "is-muted")}>
-                  {Array.isArray(mcp) ? `${mcp.length} 个` : "详细状态需诊断"}
-                </span>
+                <span className="wb-badge is-muted">{mcpEntries.length} 个</span>
               </div>
 
               {mcpEntries.map((entry) => (
@@ -370,11 +386,10 @@ export default function CapabilitySettings({
                   <div className="wb-setting-meta">
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <strong>{entry.name}</strong>
-                      {entry.status && <span className="wb-badge is-muted">{entry.status}</span>}
+                      <span className="wb-badge is-muted">{entry.configurationLabel}</span>
                     </div>
-                    <p>外部工具调用受 Policy 门禁与 schema 漂移失败关闭策略约束。</p>
+                    <p>连接策略：{entry.connectPolicyLabel}；调用策略：{entry.callPolicyLabel}</p>
                   </div>
-                  <span className="wb-badge is-muted">受控接入</span>
                 </div>
               ))}
 
