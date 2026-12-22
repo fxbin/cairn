@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前已审阅配方、可选冻结草案与用户填写的有限周期。
- * [OUTPUT]: 可核对时隙和精确的确认、查询、撤销状态。
+ * [OUTPUT]: 手动查询的等待提示、已核验时隙和精确的确认、撤销状态。
  * [POS]: 独立确认实际前台启动，不启后台服务，不替代运行事实。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -86,6 +86,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
   const [startReview, setStartReview] = useState<RecurringStartReview | null>(null);
   const [slotResult, setSlotResult] = useState<RecurringSlotResultView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [readingReceipt, setReadingReceipt] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const mounted = useRef(false);
@@ -152,6 +153,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
       } else if (action === "revoke" && view?.state === "confirmed") {
         next = await desktop.revokeRecurringAutomation({ ...lookup, digest: view.digest });
       } else if (action === "read") {
+        setReadingReceipt(true);
         next = await desktop.readRecurringAutomation(lookup);
         setForeground(null);
         setMatchedDraft(null);
@@ -167,6 +169,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
       invalidate();
       setError("未能核验本次操作。请读取最新状态，或复查源草案和时隙范围。");
     } finally {
+      if (action === "read") setReadingReceipt(false);
       inFlight.current = false;
       setBusy(false);
     }
@@ -257,6 +260,7 @@ export default function RecurringAutomationPanel(props: RecurringProps) {
     <details>
       <summary>有限周期自动化</summary>
       <p>最多 8 次，全部时隙须在 24 小时内。确认只保存范围，不会启动任务；每次结果仍需人工验收。</p>
+      <div role="status">{readingReceipt && (view ? "正在读取周期状态；下方显示上次核验结果。" : "正在读取周期状态…")}</div>
       <fieldset disabled={busy}>
         <label>周期 ID <input value={seriesId} onChange={(event) => { setSeriesId(event.target.value); invalidate(); }} /></label>
         <button type="button" disabled={!series} onClick={() => void perform("read")}>读取周期状态</button>
