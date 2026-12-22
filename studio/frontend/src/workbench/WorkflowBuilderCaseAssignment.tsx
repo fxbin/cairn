@@ -1,9 +1,9 @@
 // [INPUT]: 当前工作区、单一事项和两个角色的显式分工。
-// [OUTPUT]: 已核对的临时草案；明确带入时只转交普通候选文字。
+// [OUTPUT]: UTF-8 字段长度反馈与已核对的临时草案；明确带入时只转交普通候选文字。
 // [POS]: 复用只读候选预览，不连接保存、排期或运行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 // Author: fxbin
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { BuilderCandidateView } from "../desktop/types";
 
@@ -61,13 +61,20 @@ export default function WorkflowBuilderCaseAssignment(props: Props) {
 }
 
 function CaseAssignmentForm({ workspace, editorUnavailable, onLoadEditor }: Props) {
+  const fieldIdPrefix = useId();
   const [intent, setIntent] = useState("");
   const [roles, setRoles] = useState(() => [emptyRole(), emptyRole()]);
   const [review, setReview] = useState<{ view: BuilderCandidateView; intent: string; generation: number; proposal: string } | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const request = useRef({ generation: 0, pending: false });
   useEffect(() => () => { request.current.generation++; }, []);
-  const ready = Boolean(intent.trim()) && roles.every((role) => fields.every(({ key }) => role[key].trim()));
+  // 后端限制原始字段的 UTF-8 字节数，不能只依赖输入框的 UTF-16 maxLength。
+  const roleLengths = roles.map((role) => fields.map(({ key, limit }) => {
+    const bytes = new TextEncoder().encode(role[key]).length;
+    return { bytes, tooLong: bytes > limit };
+  }));
+  const ready = Boolean(intent.trim()) && roles.every((role, index) => fields.every(({ key }, fieldIndex) =>
+    role[key].trim() && !roleLengths[index][fieldIndex].tooLong));
   const successfulReview = status === "idle" ? review : null;
   const view = successfulReview?.view;
   const nodes = new Map(view?.draft.nodes.map((node) => [node.id, node]));
@@ -122,11 +129,18 @@ function CaseAssignmentForm({ workspace, editorUnavailable, onLoadEditor }: Prop
       }} /></label>
       {roles.map((role, index) => <fieldset key={roleNames[index]}>
         <legend>{roleNames[index]}</legend>
-        {fields.map(({ key, label, limit }) => <label key={key}>{label} <input value={role[key]} maxLength={limit} onChange={(event) => {
-          const value = event.target.value;
-          invalidate();
-          setRoles((prior) => prior.map((item, roleIndex) => roleIndex === index ? { ...item, [key]: value } : item));
-        }} /></label>)}
+        {fields.map(({ key, label, limit }, fieldIndex) => {
+          const { bytes, tooLong } = roleLengths[index][fieldIndex];
+          const errorId = `${fieldIdPrefix}-${index}-${key}-length`;
+          return <Fragment key={key}><label>{label} <input value={role[key]} maxLength={limit}
+            aria-invalid={tooLong || undefined} aria-describedby={tooLong ? errorId : undefined} onChange={(event) => {
+              const value = event.target.value;
+              invalidate();
+              setRoles((prior) => prior.map((item, roleIndex) => roleIndex === index ? { ...item, [key]: value } : item));
+            }} /></label>
+            {tooLong && <span id={errorId} role="alert">当前 {bytes} 字节，最多 {limit} 个 UTF-8 字节，请缩短。</span>}
+          </Fragment>;
+        })}
       </fieldset>)}
       <button type="submit" className="wb-secondary" disabled={!ready || status === "loading"}>预览分工</button>
     </form>
