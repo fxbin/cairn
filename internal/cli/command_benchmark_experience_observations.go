@@ -1,4 +1,4 @@
-// [INPUT]: 显式冻结计划及摘要与两份本地臂声明或一张完整回填表，不接受任务或模型执行参数；声明旗标与直接比较入口共用。
+// [INPUT]: 显式冻结计划及摘要与两份本地臂声明或一张完整回填表；拒绝显式空来源，声明旗标与直接比较入口共用。
 // [OUTPUT]: stdout 为比较器观测文件，stderr 为 stdout 原字节摘要；不是运行证据。
 // [POS]: benchmark 的离线装配入口，不读取工作区状态、不执行任务、不启用记忆。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -29,7 +29,7 @@ func (command Command) benchmarkPrepareExperienceObservations(ctx context.Contex
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
-	if flags.NArg() != 0 || input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || !validExperienceDecisionFlags("", input) {
+	if flags.NArg() != 0 || input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || !validExperienceDecisionFlags(flags, "", input) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -72,7 +72,19 @@ func bindExperienceDecisionFlags(flags *flag.FlagSet) *benchmark.ProjectExperien
 }
 
 // validExperienceDecisionFlags 限定一种完整来源：既有观测、普通或匿名回填表、或成对的臂声明。
-func validExperienceDecisionFlags(observations string, input *benchmark.ProjectExperienceObservationsPreparation) bool {
+func validExperienceDecisionFlags(flags *flag.FlagSet, observations string, input *benchmark.ProjectExperienceObservationsPreparation) bool {
+	emptySource := false
+	flags.Visit(func(option *flag.Flag) {
+		switch option.Name {
+		case "observations", "review-sheet", "baseline", "variant", "filled-masked-sheet", "mask-key", "expect-mask-key-sha256":
+			if option.Value.String() == "" {
+				emptySource = true
+			}
+		}
+	})
+	if emptySource {
+		return false
+	}
 	if input.MaskedSheetPath != "" || input.MaskKeyPath != "" || input.ExpectedMaskKeySHA256 != "" {
 		return input.MaskedSheetPath != "" && input.MaskKeyPath != "" && input.ExpectedMaskKeySHA256 != "" &&
 			observations == "" && input.ReviewSheetPath == "" && input.BaselinePath == "" && input.VariantPath == ""
