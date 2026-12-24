@@ -4,12 +4,13 @@ package config
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 )
 
 // SkillsConfig 控制技能目录装配；Shared 额外读取跨客户端 .agents/skills 目录。
 // Skillshare 显式挂载 skillshare 源目录（只读发现，不同步）；ExtraDirs 为
-// 额外只读技能根（绝对路径），同样不授予执行权限。
+// 额外只读技能根（绝对路径或明确的 ~/ 路径），同样不授予执行权限。
 type SkillsConfig struct {
 	Enabled bool `yaml:"enabled" json:"enabled"`
 	Shared  bool `yaml:"shared" json:"shared"`
@@ -36,6 +37,10 @@ func validateSkills(skills *SkillsConfig, preset string) error {
 		}
 		if strings.Contains(dir, "\x00") {
 			return errors.New("skills.extra_dirs contains invalid characters")
+		}
+		path := strings.TrimSpace(dir)
+		if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~/") {
+			return errors.New("skills.extra_dirs requires an absolute path or ~/...")
 		}
 	}
 	return nil
