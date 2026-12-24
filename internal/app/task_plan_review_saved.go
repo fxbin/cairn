@@ -1,4 +1,4 @@
-// [INPUT]: 已观察任务修订、可选 Issue 来源和已保存的精确计划修订。
+// [INPUT]: 已观察任务修订、可选 Issue 来源和已保存的精确计划修订与冻结预算。
 // [OUTPUT]: 原草案和当前只读准备状态，不代表允许或已经开始执行。
 // [POS]: App 复用计划完整性和执行前检查，不创建绑定、不启动 Provider。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -32,20 +32,17 @@ func (service Service) ReadSavedTaskPlanReview(ctx context.Context, scope TaskSc
 	if view.Revision != taskRevision {
 		return SavedTaskPlanReview{}, ErrTaskConflict
 	}
-	var limit uint64
+	saved, err := service.ReadWorkflowDefinition(ctx, WorkflowScope(scope), taskPlanDefinitionID(id), definitionRevision)
+	if err != nil {
+		return SavedTaskPlanReview{}, err
+	}
+	if err := validateTaskPlanIssueSource(view.Task, saved); err != nil {
+		return SavedTaskPlanReview{}, err
+	}
+	limit := saved.MaxModelRequests
 	var projected *WorkflowDefinition
-	if view.Definition.IssueSource != nil {
-		saved, err := service.ReadWorkflowDefinition(ctx, WorkflowScope(scope), taskPlanDefinitionID(id), definitionRevision)
-		if err != nil {
-			return SavedTaskPlanReview{}, err
-		}
-		if err := validateTaskPlanIssueSource(view.Task, saved); err != nil {
-			return SavedTaskPlanReview{}, err
-		}
-		limit = saved.MaxModelRequests
-		if saved.ProjectedBaseline != nil {
-			projected = &saved
-		}
+	if view.Definition.IssueSource != nil && saved.ProjectedBaseline != nil {
+		projected = &saved
 	}
 	var plan TaskPlan
 	if projected == nil {
