@@ -257,65 +257,8 @@ func (command Command) memoryRecall(ctx context.Context, arguments []string) int
 	return ExitOK
 }
 
-// memoryInspect 只读显示当前工作区一个候选及其无自由文本的审计历史。
+// memoryInspectDispatch 解析唯一位置参数后选择普通或派生候选，只读显示审计历史。
 func (command Command) memoryInspectDispatch(ctx context.Context, arguments []string) int {
-	for _, argument := range normalizeMemoryPositionals(arguments) {
-		if app.MemoryIsDerivedID(argument) {
-			return command.memoryInspectDerived(ctx, arguments)
-		}
-	}
-	return command.memoryInspect(ctx, arguments)
-}
-
-// memoryInspectDerived 输出派生候选最新版本的候选事实与审计历史；人类与
-// NDJSON 视图共享同一只读投影。
-func (command Command) memoryInspectDerived(ctx context.Context, arguments []string) int {
-	flags := flag.NewFlagSet("memory inspect derived", flag.ContinueOnError)
-	flags.SetOutput(command.Stderr)
-	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
-	stateDir := flags.String("state-dir", "", "state directory")
-	configPath := flags.String("config", "", "configuration path")
-	jsonOutput := flags.Bool("json", false, "write NDJSON to stdout")
-	if err := flags.Parse(normalizeMemoryPositionals(arguments)); err != nil {
-		return ExitUsage
-	}
-	if flags.NArg() != 1 {
-		fmt.Fprintln(command.Stderr, "memory inspect requires a derived candidate ID")
-		return ExitUsage
-	}
-	configuration, err := command.loadConfig(*workspace, *configPath, config.Overrides{})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "configuration error:", err)
-		return ExitUsage
-	}
-	inspected, err := command.Service.InspectDerivedMemory(ctx, app.MemoryInspectDerivedOptions{DerivedID: flags.Arg(0), Workspace: *workspace, StateDir: *stateDir, Config: configuration})
-	if err != nil {
-		fmt.Fprintln(command.Stderr, "memory inspect failed:", err)
-		return exitFor(err)
-	}
-	if *jsonOutput {
-		return command.writeJSONOutput("memory inspect", inspected)
-	}
-	candidate := inspected.Candidate
-	fmt.Fprintf(command.Stdout, "derived: %s kind=%s status=%s current=%t eligible=%t\n", candidate.ID, candidate.Kind, candidate.Status, inspected.Current, inspected.Eligible)
-	fmt.Fprintf(command.Stdout, "consolidation: %s\n", candidate.ConsolidationID)
-	fmt.Fprintf(command.Stdout, "scope: %s\n", candidate.ScopeDigest)
-	fmt.Fprintf(command.Stdout, "payload: %s\n", string(candidate.Payload))
-	fmt.Fprintf(command.Stdout, "retention: %s -> %s\n", candidate.CreatedAt.Format(time.RFC3339), candidate.ExpiresAt.Format(time.RFC3339))
-	for _, evidence := range candidate.Evidence {
-		fmt.Fprintf(command.Stdout, "evidence: %s\n", evidence.CandidateID)
-	}
-	for _, entry := range inspected.Audit {
-		reason := ""
-		if entry.Reason != "" {
-			reason = " reason=" + entry.Reason
-		}
-		fmt.Fprintf(command.Stdout, "audit: %s%s at %s\n", entry.Action, reason, entry.OccurredAt.Format(time.RFC3339))
-	}
-	return ExitOK
-}
-
-func (command Command) memoryInspect(ctx context.Context, arguments []string) int {
 	flags := flag.NewFlagSet("memory inspect", flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	workspace := flags.String("workspace", "", "workspace path (default: current directory)")
@@ -334,6 +277,9 @@ func (command Command) memoryInspect(ctx context.Context, arguments []string) in
 		fmt.Fprintln(command.Stderr, "configuration error:", err)
 		return ExitUsage
 	}
+	if app.MemoryIsDerivedID(flags.Arg(0)) {
+		return command.memoryInspectDerived(ctx, app.MemoryInspectDerivedOptions{DerivedID: flags.Arg(0), Workspace: *workspace, StateDir: *stateDir, Config: configuration}, *jsonOutput)
+	}
 	result, err := command.Service.InspectMemory(ctx, app.MemoryInspectOptions{CandidateID: flags.Arg(0), Workspace: *workspace, StateDir: *stateDir, Config: configuration})
 	if err != nil {
 		fmt.Fprintln(command.Stderr, "memory inspect failed:", err)
@@ -349,6 +295,35 @@ func (command Command) memoryInspect(ctx context.Context, arguments []string) in
 	fmt.Fprintf(command.Stdout, "memory candidate: %s kind=%s outcome=%s failure=%s trusted_verification=%t status=%s\n", candidate.ID, candidate.Kind, candidate.Outcome, candidate.FailureClass, candidate.TrustedVerification, candidate.Status)
 	for _, entry := range result.Audit {
 		fmt.Fprintf(command.Stdout, "audit: %s reason=%s at=%s\n", entry.Action, entry.Reason, entry.OccurredAt.UTC().Format(time.RFC3339Nano))
+	}
+	return ExitOK
+}
+
+// memoryInspectDerived 输出已解析的派生候选最新版本事实与审计历史；人类与 NDJSON 共享只读投影。
+func (command Command) memoryInspectDerived(ctx context.Context, options app.MemoryInspectDerivedOptions, jsonOutput bool) int {
+	inspected, err := command.Service.InspectDerivedMemory(ctx, options)
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "memory inspect failed:", err)
+		return exitFor(err)
+	}
+	if jsonOutput {
+		return command.writeJSONOutput("memory inspect", inspected)
+	}
+	candidate := inspected.Candidate
+	fmt.Fprintf(command.Stdout, "derived: %s kind=%s status=%s current=%t eligible=%t\n", candidate.ID, candidate.Kind, candidate.Status, inspected.Current, inspected.Eligible)
+	fmt.Fprintf(command.Stdout, "consolidation: %s\n", candidate.ConsolidationID)
+	fmt.Fprintf(command.Stdout, "scope: %s\n", candidate.ScopeDigest)
+	fmt.Fprintf(command.Stdout, "payload: %s\n", string(candidate.Payload))
+	fmt.Fprintf(command.Stdout, "retention: %s -> %s\n", candidate.CreatedAt.Format(time.RFC3339), candidate.ExpiresAt.Format(time.RFC3339))
+	for _, evidence := range candidate.Evidence {
+		fmt.Fprintf(command.Stdout, "evidence: %s\n", evidence.CandidateID)
+	}
+	for _, entry := range inspected.Audit {
+		reason := ""
+		if entry.Reason != "" {
+			reason = " reason=" + entry.Reason
+		}
+		fmt.Fprintf(command.Stdout, "audit: %s%s at %s\n", entry.Action, reason, entry.OccurredAt.Format(time.RFC3339))
 	}
 	return ExitOK
 }
