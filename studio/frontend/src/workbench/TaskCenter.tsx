@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 持久 Task 目录、Run 历史、Workflow 实例和已有控制门面。
- * [OUTPUT]: 持续读取当前工作区任务目录，按已确认的搜索词和状态筛选目录，手动选择不自动换成其他任务，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点。
+ * [OUTPUT]: 持续读取当前工作区任务目录，按已确认的搜索词和状态筛选目录，手动选择不自动换成其他任务，展示进度、阻塞和下一步；已观察的步骤变化只提示一次，进入人工验收时不抢焦点；显式创建后从目录核验身份。
  * [POS]: 固定目标待对账导航只读核对原挂接及 Run 的当前记录。运行与审批复用原有执行边界。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -20,6 +20,7 @@ import GoalHandoffPanel, { type GoalReconcileTarget } from "./GoalHandoffPanel";
 import GoalHandoffBuilder from "./GoalHandoffBuilder";
 import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
+import TaskCreatePanel from "./TaskCreatePanel";
 import TaskRecurringReviewAcceptance, { taskRecurringReviewBasis } from "./TaskRecurringReviewAcceptance";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
@@ -133,6 +134,7 @@ export default function TaskCenter(props: TaskCenterProps) {
   const { workspace, runs, instances, historyError } = props;
   const [catalog, setCatalog] = useState<TaskListItem[] | null>(null);
   const [catalogError, setCatalogError] = useState("");
+  const [catalogVersion, setCatalogVersion] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   // null 表示尚未进入检索；清空输入也不自动打开下一条任务。
@@ -155,6 +157,7 @@ export default function TaskCenter(props: TaskCenterProps) {
         const tasks = await readCatalog(workspace, () => live);
         if (!live) return;
         setCatalog(tasks);
+        setCatalogVersion((value) => value + 1);
         setCatalogError("");
       } catch (error) {
         if (!live) return;
@@ -220,6 +223,14 @@ export default function TaskCenter(props: TaskCenterProps) {
     setGoalRoute(null);
     setRecurringTarget(null);
     setSelection(id ? { id, explicit: true } : null);
+  }
+
+  function openCreatedTask(id: string) {
+    if (!catalog?.some((item) => item.id === id && item.source_state === "known")) return;
+    chooseTask(id);
+    setQuery(null);
+    setCompositionText(null);
+    setFilter("all");
   }
 
   function chooseFilter(next: Filter) {
@@ -314,6 +325,10 @@ export default function TaskCenter(props: TaskCenterProps) {
         />
         {query && <button type="button" className="wb-secondary" onClick={() => { changeQuery(""); searchInput.current?.focus(); }}>清除搜索</button>}
       </div>
+      {desktop.taskCreationAvailable?.() && <TaskCreatePanel key={"create-task:" + workspace}
+        workspace={workspace} catalog={catalog} catalogVersion={catalogVersion}
+        onSubmitting={() => setSelection((current) => ({ id: current?.id ?? "", explicit: true }))}
+        onRefresh={() => setRefresh((value) => value + 1)} onOpenTask={openCreatedTask} />}
       {desktop.nativeInitialGoalHandoffAvailable?.() && <GoalHandoffBuilder key={"initial-goal:" + workspace} workspace={workspace} catalog={catalog} />}
       <GoalHandoffPanel key={workspace} workspace={workspace} onInspectReconcile={openGoalReconcile} onResetReconcile={resetGoalReconcile} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注及待人工验收计数暂不可用。{historyError}</p>}
