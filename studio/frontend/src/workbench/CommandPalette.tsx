@@ -1,6 +1,6 @@
 /**
  * INPUT: 工作区状态、运行列表、模型预设列表与各导航/面板/动作回调。
- * OUTPUT: 全局 ⌘K / Ctrl+K 命令面板（聚合快捷动作、最近会话、模型预设与懒加载工作区文件搜索）。
+ * OUTPUT: 全局 ⌘K / Ctrl+K 命令面板，以稳定标识保存已显示选择，聚合快捷动作、会话、模型预设与文件搜索。
  * POS: studio/frontend/src/workbench 全局键盘神经中枢，只读消费桥接数据并分发既有安全动作。
  *
  * Author: fxbin
@@ -133,7 +133,7 @@ export default function CommandPalette({
   onActivatePreset,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [fileIndex, setFileIndex] = useState<WorkspaceFileIndex | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRequestRef = useRef<symbol | null>(null);
@@ -152,7 +152,7 @@ export default function CommandPalette({
   useEffect(() => {
     if (!open) {
       setQuery("");
-      setActiveIndex(0);
+      setActiveId(null);
       return;
     }
     const timer = window.setTimeout(() => {
@@ -408,9 +408,24 @@ export default function CommandPalette({
     onActivatePreset,
   ]);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query, open]);
+  useLayoutEffect(() => {
+    setActiveId(flatItems[0]?.id ?? null);
+  }, [query, open, workspace]);
+
+  useLayoutEffect(() => {
+    if (open && activeId === null && flatItems.length > 0) setActiveId(flatItems[0].id);
+  }, [open, activeId, flatItems]);
+
+  const activeIndex = activeId === null ? (flatItems.length ? 0 : -1) : flatItems.findIndex((item) => item.id === activeId);
+  const moveActive = (direction: 1 | -1) => {
+    const size = flatItems.length;
+    if (!size) return;
+    setActiveId((id) => {
+      const index = id === null ? 0 : flatItems.findIndex((item) => item.id === id);
+      const next = index < 0 ? (direction === 1 ? 0 : size - 1) : (index + direction + size) % size;
+      return flatItems[next].id;
+    });
+  };
 
   if (!open) return null;
 
@@ -468,17 +483,17 @@ export default function CommandPalette({
               }
               if (e.key === "ArrowDown" && flatItems.length > 0) {
                 e.preventDefault();
-                setActiveIndex((idx) => (idx + 1) % flatItems.length);
+                moveActive(1);
                 return;
               }
               if (e.key === "ArrowUp" && flatItems.length > 0) {
                 e.preventDefault();
-                setActiveIndex((idx) => (idx - 1 + flatItems.length) % flatItems.length);
+                moveActive(-1);
                 return;
               }
               if (e.key === "Enter" && flatItems.length > 0) {
                 e.preventDefault();
-                executeItem(flatItems[activeIndex] ?? flatItems[0]);
+                executeItem(flatItems[activeIndex]);
               }
             }}
           />
@@ -509,7 +524,7 @@ export default function CommandPalette({
                         role="option"
                         aria-selected={isActive}
                         className={"wb-cmdk-item" + (isActive ? " is-active" : "")}
-                        onMouseEnter={() => setActiveIndex(globalIdx)}
+                        onMouseEnter={() => setActiveId(item.id)}
                         onClick={() => executeItem(item)}
                       >
                         {item.dotColor && (
@@ -538,6 +553,7 @@ export default function CommandPalette({
           )}
         </div>
 
+        {activeId !== null && activeIndex < 0 && flatItems.length > 0 && <p role="status">选中的结果已变化，请重新选择。</p>}
         {fileIndexStatus === "loading" && (
           <div className="wb-cmdk-empty" role="status">正在检索工作区文件索引…</div>
         )}

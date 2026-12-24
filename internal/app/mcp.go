@@ -67,16 +67,21 @@ func (service Service) MCPStatus(configuration config.Config) ([]MCPServerStatus
 	if configuration.MCP == nil {
 		return statuses, nil
 	}
-	directory, err := mcpclient.CredentialDirectory()
-	if err != nil {
-		return nil, errors.New("resolve MCP credential directory failed")
-	}
+	var directory string
 	for _, server := range configuration.MCP.Effective().Servers {
 		status := MCPServerStatus{Name: server.Name, Transport: server.Transport, Exposure: server.Exposure, Disabled: server.Disabled, Authentication: "none", ConnectPolicy: server.ConnectPolicy, CallPolicy: server.CallPolicy}
 		if server.BearerTokenEnv != "" {
 			status.Authentication = "bearer_env"
 		}
 		if server.OAuth != nil {
+			// 只有 OAuth 声明需要私有凭据目录；仍对所有 OAuth 条目保持原失败关闭语义。
+			if directory == "" {
+				var err error
+				directory, err = mcpclient.CredentialDirectory()
+				if err != nil {
+					return nil, errors.New("resolve MCP credential directory failed")
+				}
+			}
 			status.Authentication = "oauth"
 			status.CredentialsPresent = mcpclient.HasCredentials(directory, server)
 		}

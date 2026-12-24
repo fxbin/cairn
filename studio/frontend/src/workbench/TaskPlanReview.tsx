@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 任务中心已确认的工作区、Task ID 和修订。
- * [OUTPUT]: 展示确定性计划与验收项，保留同一计划的离线建议输入，允许显式保存已审阅草案。
+ * [OUTPUT]: 展示确定性计划与验收项，保留同一计划的离线建议输入，允许显式保存已审阅草案，并保留在途保存与准备身份。
  * [POS]: 保存仅写草案，不调用 Provider、不启动运行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import PlannerCandidateReview from "./PlannerCandidateReview";
 import type { RecurringTaskTarget } from "./RecurringAutomationPanel";
-import SavedTaskPlanReview from "./SavedTaskPlanReview";
+import SavedTaskPlanReview, { type PlanReviewGate, type PlanReviewOperation } from "./SavedTaskPlanReview";
 import { desktop } from "../desktop/client";
 import type { TaskPlanPreviewView } from "../desktop/types";
 
@@ -32,6 +32,7 @@ interface CandidateDraft {
 }
 
 interface PreviewProps extends TaskPlanReviewProps {
+  gate: PlanReviewGate;
   candidateDraft: CandidateDraft | null;
   setCandidateDraft: Dispatch<SetStateAction<CandidateDraft | null>>;
 }
@@ -41,21 +42,42 @@ export default function TaskPlanReview(props: TaskPlanReviewProps) {
   return <ReviewDisclosure key={JSON.stringify([props.workspace, props.taskId, props.revision])} {...props} />;
 }
 
-/** 只有用户展开时才读取计划；折叠只保留手写输入，不保留预览或保存状态。 */
+/** 只有用户展开时才读取计划；折叠保留在途动作，准备结算后等待任务回读。 */
 function ReviewDisclosure(props: TaskPlanReviewProps) {
   const [open, setOpen] = useState(false);
+  const [gateState, setGateState] = useState<{ pending: PlanReviewOperation | null; preparationSettled: boolean }>({ pending: null, preparationSettled: false });
+  const inFlight = useRef<{ kind: PlanReviewOperation; token: symbol } | null>(null);
+  const prepareSettled = useRef(false);
+  // 同一任务修订的保存/准备共享明确操作身份，不因折叠重建。
+  const gate: PlanReviewGate = {
+    ...gateState,
+    begin(kind) {
+      if (inFlight.current || prepareSettled.current) return null;
+      const token = Symbol(kind);
+      inFlight.current = { kind, token };
+      setGateState({ pending: kind, preparationSettled: false });
+      return token;
+    },
+    finish(token) {
+      const operation = inFlight.current;
+      if (!operation || operation.token !== token) return;
+      if (operation.kind === "prepare") prepareSettled.current = true;
+      inFlight.current = null;
+      setGateState({ pending: null, preparationSettled: prepareSettled.current });
+    },
+  };
   // 读取只决定草稿是否可见；关闭事件到达前的迟回执也不能删除手写输入。
   const [candidateDraft, setCandidateDraft] = useState<CandidateDraft | null>(null);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>审阅任务计划预览</summary>
-      {open && <Preview {...props} candidateDraft={candidateDraft} setCandidateDraft={setCandidateDraft} />}
+      {(open || gate.pending !== null || gate.preparationSettled) && <Preview {...props} gate={gate} candidateDraft={candidateDraft} setCandidateDraft={setCandidateDraft} />}
     </details>
   );
 }
 
 /** 读取已观察修订的预览，明确区分提议步骤和验收结果。 */
-function Preview({ workspace, taskId, revision, onOpenRecurringTask, candidateDraft, setCandidateDraft }: PreviewProps) {
+function Preview({ workspace, taskId, revision, onOpenRecurringTask, gate, candidateDraft, setCandidateDraft }: PreviewProps) {
   const [plan, setPlan] = useState<TaskPlanPreviewView | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "pending" | "saved" | "unknown">("idle");
@@ -80,6 +102,8 @@ function Preview({ workspace, taskId, revision, onOpenRecurringTask, candidateDr
 
   const saveReviewed = async () => {
     if (submission.current || saveStatus !== "idle") return;
+    const token = gate.begin("save");
+    if (!token) return;
     submission.current = true;
     setSaveStatus("pending");
     try {
@@ -92,6 +116,8 @@ function Preview({ workspace, taskId, revision, onOpenRecurringTask, candidateDr
       }
     } catch {
       if (visible.current) setSaveStatus("unknown");
+    } finally {
+      gate.finish(token);
     }
   };
 
@@ -120,14 +146,16 @@ function Preview({ workspace, taskId, revision, onOpenRecurringTask, candidateDr
           baseline={plan.digest} raw={candidateDraft?.digest === plan.digest ? candidateDraft.raw : ""}
           onRawChange={(raw) => setCandidateDraft(raw ? { digest: plan.digest, raw } : null)} />
       )}
+      {gate.pending === "prepare" && <p role="status">正在记录准备状态，暂不能保存另一份草案。</p>}
+      {gate.preparationSettled && <p role="status">请刷新任务，核对准备结果后再决定是否修改计划。</p>}
       {saveStatus === "saved" ? <p role="status">已保存草案修订 {plan.definition.revision}，未启动任务。</p>
         : saveStatus === "unknown" ? <p role="alert">保存未获确认。请合上并重新打开审阅，核对最新已保存修订后再决定是否保存。</p>
-          : <button type="button" className="wb-secondary" disabled={saveStatus === "pending"}
+          : <button type="button" className="wb-secondary" disabled={saveStatus === "pending" || gate.pending !== null || gate.preparationSettled}
               onClick={() => void saveReviewed()}>
               {saveStatus === "pending" ? "正在保存草案…" : "保存此审阅草案"}
             </button>}
       {savedRevision > 0 && saveStatus !== "pending" && saveStatus !== "unknown" && (
-        <SavedTaskPlanReview key={savedRevision} workspace={workspace} taskId={taskId} taskRevision={revision} definitionRevision={savedRevision} onOpenRecurringTask={onOpenRecurringTask} />
+        <SavedTaskPlanReview key={savedRevision} workspace={workspace} taskId={taskId} taskRevision={revision} definitionRevision={savedRevision} gate={gate} onOpenRecurringTask={onOpenRecurringTask} />
       )}
     </section>
   );

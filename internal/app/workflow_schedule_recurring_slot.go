@@ -168,7 +168,7 @@ func (service Service) readRecurringSlotPreparation(ctx context.Context, scope T
 	return result, err
 }
 
-// readRecurringSlotEvidence 复用领取核验和 Task 冷读，将真正关联的工作流证据传给顺序门。
+// readRecurringSlotEvidence 复用领取核验和 Task 冷读，核对有限额绑定的系列/槽位后将关联证据传给顺序门。
 func (service Service) readRecurringSlotEvidence(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, slot workflow.RecurringScheduleSlot, store *workflowsqlite.ScheduleContinuationStore) (RecurringSlotPreparation, TaskView, error) {
 	claim, err := readRecurringClaim(ctx, store, slot.ClaimKey)
 	if err != nil {
@@ -184,7 +184,8 @@ func (service Service) readRecurringSlotEvidence(ctx context.Context, scope Task
 	}
 	if binding := child.WorkflowBinding; binding != nil {
 		if binding.MaxModelRequests != consent.Terms.MaxModelRequestsPerSlot || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 ||
-			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint {
+			binding.ReviewedPlanDigest != claim.PlanDigest || binding.ConfigFingerprint != consent.Terms.Schedule.ConfigFingerprint ||
+			(binding.MaxModelRequests != 0 && (binding.RecurringSeriesID != claim.SeriesID || binding.RecurringSlotIndex != claim.Slot.Index)) {
 			return result, TaskView{}, nil
 		}
 		if !binding.Attached {

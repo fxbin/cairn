@@ -1,5 +1,5 @@
 // [INPUT]: 精确选择的本机控制身份、工作区和状态目录。
-// [OUTPUT]: 已记录的原单任务选择、停止、关闭和监督槽回执，不含正文、配置、路径或进程号。
+// [OUTPUT]: 已记录的原单任务选择、停止、关闭和范围内监督槽回执；未绑定回执拒绝观察。
 // [POS]: 仅只读核对私有文件，不检查存活、不授予执行权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -181,6 +181,30 @@ func readHostServiceObservation(root *os.Root, id string) (RuntimeHostServiceSta
 	}
 	if view.SelectedTask != nil && view.ScopeRecorded {
 		return RuntimeHostServiceStatus{}, errors.New("mixed single-task and supervisor host receipts")
+	}
+	// 监督回执只能属于本次观察的冻结槽范围，不读取范围外对象的内容。
+	outside := make([]string, 0, 2+2*RuntimeHostSupervisedSlotMax)
+	if !view.ScopeRecorded {
+		outside = append(outside, RuntimeHostSlotStopMarker, RuntimeHostSupervisorOutcomeFile)
+	}
+	for i := len(view.Slots) + 1; i <= RuntimeHostSupervisedSlotMax; i++ {
+		name := fmt.Sprintf("slot-%02d", i)
+		outside = append(outside, name+".attempting", name+".outcome")
+	}
+	for _, name := range outside {
+		if _, err := root.Lstat(name); err == nil {
+			if !view.ScopeRecorded {
+				// 初始化可能刚刚记录清单；本次观察不可用，不推断持久损坏。
+				if _, scopeErr := root.Lstat(RuntimeHostSupervisorScopeFile); scopeErr == nil {
+					return RuntimeHostServiceStatus{}, errors.New("host control changed during read; inspect again")
+				} else if !errors.Is(scopeErr, os.ErrNotExist) {
+					return RuntimeHostServiceStatus{}, scopeErr
+				}
+			}
+			return RuntimeHostServiceStatus{}, errors.New("supervisor receipt not bound to observed scope; inspect again")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return RuntimeHostServiceStatus{}, err
+		}
 	}
 	return view, nil
 }

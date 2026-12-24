@@ -48,7 +48,7 @@ func (service Service) ReadRecurringScheduleResults(ctx context.Context, scope T
 	return service.readRecurringScheduleResults(ctx, scope, hash, consent, nil)
 }
 
-// readRecurringScheduleResults 用调用方已核验的同一份确认和时隙解释领取；可选返回同次读取的验收锚点。
+// readRecurringScheduleResults 用调用方已核验的同一份确认和时隙解释领取；拒绝重复任务身份，可选返回同次验收锚点。
 func (service Service) readRecurringScheduleResults(ctx context.Context, scope TaskScope, hash string, consent RecurringScheduleView, observeAccepted func(int, TaskView)) (RecurringScheduleResults, error) {
 	if consent.Terms.Schedule.WorkspaceHash != hash {
 		return RecurringScheduleResults{}, ErrStateCorrupt
@@ -61,6 +61,7 @@ func (service Service) readRecurringScheduleResults(ctx context.Context, scope T
 		defer store.Close()
 	}
 	result := RecurringScheduleResults{SeriesID: consent.Terms.Schedule.ID, State: consent.State, Slots: make([]RecurringSlotResult, 0, len(consent.Slots))}
+	seen := make(map[TaskID]struct{}, len(consent.Slots))
 	for _, slot := range consent.Slots {
 		if err := ctx.Err(); err != nil {
 			return RecurringScheduleResults{}, err
@@ -72,6 +73,10 @@ func (service Service) readRecurringScheduleResults(ctx context.Context, scope T
 				return RecurringScheduleResults{}, err
 			}
 			if err == nil {
+				if _, duplicate := seen[outcome.Claim.TaskID]; duplicate {
+					return RecurringScheduleResults{}, ErrStateCorrupt
+				}
+				seen[outcome.Claim.TaskID] = struct{}{}
 				view.State, view.TaskID = outcome.State, outcome.Claim.TaskID
 				view.WorkflowID, view.WorkflowPhase = outcome.WorkflowID, outcome.WorkflowPhase
 				view.AcceptedPredecessorEvidence = recurringSlotAccepted(outcome, owner)

@@ -1,4 +1,4 @@
-// [INPUT]: 配置、用户根与 Runtime 文件和锁原语。
+// [INPUT]: 配置、绝对技能来源、用户根与 Runtime 文件和锁原语。
 // [OUTPUT]: 提供技能用例和能力所需的显式依赖。
 // [POS]: 应用层 Skill 组合入口，保留原生写范围。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -150,7 +150,7 @@ func (service Service) SkillsWithConfig(workspace string, cfg config.SkillsConfi
 		roots = append(roots, skills.SkillRoot{Path: userRoot, Scope: "user"})
 	}
 	if cfg.Shared {
-		if home, err := os.UserHomeDir(); err == nil {
+		if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 			roots = append(roots, skills.SkillRoot{
 				Path: filepath.Join(home, ".agents", "skills"), Scope: "user-shared", AllowLinkedPackages: true,
 			})
@@ -168,8 +168,15 @@ func (service Service) SkillsWithConfig(workspace string, cfg config.SkillsConfi
 		if path == "" {
 			continue
 		}
-		if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(path, "~/") {
+		if strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil || !filepath.IsAbs(home) {
+				return nil, errors.New("resolve home-relative skill directory failed")
+			}
 			path = filepath.Join(home, path[2:])
+		}
+		if !filepath.IsAbs(path) {
+			return nil, errors.New("skills.extra_dirs requires an absolute path or ~/...")
 		}
 		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
 			roots = append(roots, skills.SkillRoot{Path: path, Scope: "external", AllowLinkedPackages: true})
@@ -183,6 +190,9 @@ func skillshareSkillsDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", userdir.ErrUnavailable
 	}
 	// macOS/Linux 约定；Windows 可用 extra_dirs 显式配置。
 	return filepath.Join(home, ".config", "skillshare", "skills"), nil

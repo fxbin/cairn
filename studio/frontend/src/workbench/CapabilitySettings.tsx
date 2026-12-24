@@ -1,6 +1,6 @@
 /**
  * Agent 能力治理面板：统一展示 Skills、MCP、记忆、Hooks、命令与项目规约。
- * 配置源与运行事实仍由 Go 端管理，此界面保持全部显式门禁与确认约束。
+ * 配置源与运行事实仍由 Go 端管理；原生作用域才提供技能管理，保留共享只读门禁。
  * Author: fxbin
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -322,7 +322,7 @@ export default function CapabilitySettings({
                     <div className="wb-actions">
                       <button
                         type="button"
-                        disabled={busy || !item.scope}
+                        disabled={busy || (item.scope !== "workspace" && item.scope !== "user")}
                         onClick={() =>
                           void action(() =>
                             desktop.setSkillEnabled(
@@ -338,7 +338,7 @@ export default function CapabilitySettings({
                       </button>
                       <button
                         type="button"
-                        disabled={busy || !item.scope}
+                        disabled={busy || (item.scope !== "workspace" && item.scope !== "user")}
                         onClick={() => {
                           if (window.confirm("确定卸载当前作用域的技能？")) {
                             void action(() => desktop.removeSkill(workspace, item.scope!, item.name));

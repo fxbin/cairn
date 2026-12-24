@@ -137,15 +137,15 @@ type authorizationCallback struct {
 	result chan auth.AuthorizationResult
 }
 
-// ServeHTTP 拒绝伪造和重复参数，不把授权码或错误详情返回到页面。
+// ServeHTTP 拒绝伪造、编码损坏和重复参数，不把授权码或错误详情返回到页面。
 func (callback *authorizationCallback) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	query := request.URL.Query()
+	query, queryErr := url.ParseQuery(request.URL.RawQuery)
 	callback.mu.RLock()
 	expected := callback.state
 	callback.mu.RUnlock()
-	if request.Method != http.MethodGet || request.Host != callback.host || request.URL.Path != "/callback" || expected == "" || len(query["state"]) != 1 || len(query["code"]) != 1 || len(query["iss"]) > 1 || query.Get("code") == "" || subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(expected)) != 1 {
+	if queryErr != nil || request.Method != http.MethodGet || request.Host != callback.host || request.URL.Path != "/callback" || expected == "" || len(query["state"]) != 1 || len(query["code"]) != 1 || len(query["iss"]) > 1 || query.Get("code") == "" || subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(expected)) != 1 {
 		http.Error(writer, "无效的授权回调。", http.StatusBadRequest)
 		return
 	}

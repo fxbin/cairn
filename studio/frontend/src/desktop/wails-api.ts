@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Wails 生成方法与显式演示桥。
- * [OUTPUT]: 宿主服务绑定和传输选择，目标交接检查只提供查询。
+ * [OUTPUT]: 宿主服务绑定和传输选择，目标交接检查只提供查询，持久任务创建沿用显式服务方法。
  * [POS]: 原生与 HTTP 通过同一服务接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -147,6 +147,8 @@ import type {
   ReviewedTaskPlanPrepareReceipt,
   ReviewedTaskPlanSaveRequest,
   ReviewedTaskPlanSaveReceipt,
+  TaskCreateRequest,
+  TaskCreateReceipt,
   TaskListRequest,
   TaskTimelinePage,
   TaskTimelineRequest,
@@ -276,6 +278,7 @@ interface DesktopBindings {
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
   PreviewPlannerCandidate(request: TaskPlannerCandidateRequest): Promise<TaskPlannerCandidateView>;
   PreviewTaskPlan(request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView>;
+  CreateTask(request: TaskCreateRequest): Promise<TaskCreateReceipt>;
   ListTasks(request: TaskListRequest): Promise<TaskListPage>;
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;
   StartPreparedTask(request: PreparedTaskFirstStartRequest): Promise<TaskControlResult>;

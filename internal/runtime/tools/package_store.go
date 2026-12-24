@@ -1,5 +1,5 @@
 // [INPUT]: 受限文件读取、清单与本域同步原语。
-// [OUTPUT]: 核查声明式内容包与可确定的目录项预算，受限发布并保存启停标记。
+// [OUTPUT]: 核查声明式内容包与可确定的目录项预算，拒绝清单中的控制字符，受限发布并保存启停标记。
 // [POS]: Runtime 内容发布，不依赖技能实现。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/fxbin/cairn/internal/runtime/lock"
 	"gopkg.in/yaml.v3"
@@ -104,7 +105,7 @@ func ParsePackageManifest(raw []byte) (PackageManifest, error) {
 	if !validPackageName(manifest.Name) {
 		return PackageManifest{}, errors.New("invalid package name")
 	}
-	if strings.TrimSpace(manifest.Package) == "" || len(manifest.Package) > PackageMaxVersionChars {
+	if strings.TrimSpace(manifest.Package) == "" || len(manifest.Package) > PackageMaxVersionChars || strings.IndexFunc(manifest.Package, unicode.IsControl) >= 0 {
 		return PackageManifest{}, errors.New("invalid package version")
 	}
 	if len(manifest.Resources) == 0 || len(manifest.Resources) > PackageMaxEntries {
@@ -129,7 +130,7 @@ func ParsePackageManifest(raw []byte) (PackageManifest, error) {
 	return manifest, nil
 }
 
-// validatePackageResourcePath 拒绝路径穿越、隐藏文件、符号链接式写法与可执行扩展。
+// validatePackageResourcePath 拒绝路径穿越、隐藏文件、符号链接式写法、可执行扩展与控制字符。
 func validatePackageResourcePath(path string) error {
 	if strings.TrimSpace(path) == "" {
 		return errors.New("package resource path is required")
@@ -147,6 +148,9 @@ func validatePackageResourcePath(path string) error {
 	lower := strings.ToLower(base)
 	if strings.HasSuffix(lower, ".sh") || strings.HasSuffix(lower, ".exe") || strings.Contains(lower, "install") || strings.Contains(lower, "hook") {
 		return errors.New("package must not declare executable or hook resources")
+	}
+	if strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return errors.New("package resource path contains control characters")
 	}
 	return nil
 }

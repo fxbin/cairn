@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Studio Go 请求和响应合同。
- * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、Host 只读观察、目标交接核验及阻塞项复查线索和任务历史分页。
+ * [OUTPUT]: 传输 DTO、旁路会话与选段回执、实例状态、Host 只读观察、目标交接核验及阻塞项复查线索和任务历史分页及显式创建回执。
  * [POS]: WebView 透传 Journal 和实例视图。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -1289,6 +1289,27 @@ export interface TaskPlanPreviewView {
     verification?: { criteria: Array<{ id: string; statement: string; required: boolean; checks: string[] | null }> };
   };
   digest: string;
+}
+
+export interface TaskCreationCriterion {
+  id: string;
+  statement: string;
+  required: boolean;
+  checks: string[];
+}
+
+export interface TaskCreateRequest extends WorkspaceRequest {
+  goal: string;
+  acceptance: string[];
+  criteria?: TaskCreationCriterion[];
+}
+
+export interface TaskCreateReceipt {
+  id: string;
+  workspace_hash: string;
+  revision: number;
+  state: TaskState;
+  definition: { goal: string; acceptance: string[]; criteria?: TaskCreationCriterion[] };
 }
 
 export interface TaskListRequest extends WorkspaceRequest {
