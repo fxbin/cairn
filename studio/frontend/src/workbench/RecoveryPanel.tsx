@@ -10,20 +10,28 @@ import type { DomainEvent } from "../desktop/types";
 type Verdict = "applied_success" | "applied_failure" | "not_applied" | "abort_run";
 
 /**
- * 从运行事件流中提取去重后的待核实候选操作标识列表。
- * 优先保留出现过 operation_started 且缺少明确终态回执的操作顺序。
+ * 只从所选运行提取已启动且未被终态收束的唯一工作区/进程副作用候选。
+ * 不确定时不猜测候选，手动核查和后端确认仍是权威。
  */
-function extractCandidateOperations(events: DomainEvent[]): string[] {
-  const seen = new Set<string>();
-  const ordered: string[] = [];
+function extractCandidateOperations(events: DomainEvent[], runId: string): string[] {
+  if (!runId || events[0]?.type !== "run_created" || events.some((event, index) => event.run_id !== runId || event.seq !== index + 1)) return [];
+  const pending = new Set<string>();
   for (const event of events) {
-    if (!event.operation_id) continue;
-    if (!seen.has(event.operation_id)) {
-      seen.add(event.operation_id);
-      ordered.push(event.operation_id);
+    const id = event.operation_id;
+    if (event.type === "operation_started") {
+      const payload = event.payload;
+      if (typeof id !== "string" || !id || id.trim() !== id || !payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+      const scope = (payload as { side_effect_class?: unknown }).side_effect_class;
+      if (scope === "none") continue;
+      if (scope !== "workspace" && scope !== "process") return [];
+      if (pending.size !== 0) return [];
+      pending.add(id);
+    } else if (["operation_succeeded", "operation_failed", "operation_cancelled", "operation_reconciled"].includes(event.type)) {
+      if (typeof id !== "string" || !id || id.trim() !== id) return [];
+      pending.delete(id);
     }
   }
-  return ordered;
+  return pending.size === 1 ? [...pending] : [];
 }
 
 /**
@@ -48,7 +56,7 @@ export function ReconciliationPanel({
   const [evidence, setEvidence] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const candidates = useMemo(() => extractCandidateOperations(events), [events]);
+  const candidates = useMemo(() => extractCandidateOperations(events, runId), [events, runId]);
 
   const submit = async () => {
     if (!workspace || !runId || !operationId.trim() || !note.trim() || !evidence.trim() || busy) return;
