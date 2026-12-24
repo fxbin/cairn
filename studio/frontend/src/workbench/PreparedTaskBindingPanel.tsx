@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 当前任务的冻结绑定身份和用户明确发起的核对。
- * [OUTPUT]: 显示该绑定原审阅与当前修订、四类责任步骤、实例观察与配置变化。
+ * [OUTPUT]: 显示该绑定原审阅与当前修订、实例观察与配置变化；当前任务刷新后旧核验失效。
  * [POS]: 不给出启动命令，不提交批准或改变运行状态。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { desktop } from "../desktop/client";
 import type { PreparedTaskBindingFacts, PreparedTaskBindingReviewRequest } from "../desktop/types";
 
@@ -23,7 +23,11 @@ const stageLabels: Record<string, string> = {
 export default function PreparedTaskBindingPanel({ request, fresh }: { request: PreparedTaskBindingReviewRequest; fresh: boolean }) {
   const [state, setState] = useState<"idle" | "loading" | "missing" | "stale" | "unavailable" | PreparedTaskBindingFacts>("idle");
   const generation = useRef(0);
-  useEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    generation.current++;
+    setState("idle");
+    return () => { generation.current++; };
+  }, [fresh, request.workspace, request.task_id, request.task_revision, request.workflow_id, request.definition_revision]);
 
   const inspect = async () => {
     const id = ++generation.current;
