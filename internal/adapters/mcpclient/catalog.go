@@ -451,16 +451,20 @@ func (manager *Manager) AcceptResult(name string, result contract.ToolResult) er
 // validateCatalog 验证每个源名称、稳定别名和定义摘要，并限制跨服务器目录总量。
 func (manager *Manager) validateCatalog(snapshot Snapshot) error {
 	count := len(snapshot.Tools)
+	names := make(map[string]bool)
 	for name, prior := range manager.catalogs {
 		if name != snapshot.Server {
 			count += len(prior.Tools)
+			// 可见工具别名必须在全部已接纳的服务器中唯一，不能因刷新改变原身份。
+			for _, definition := range prior.Tools {
+				names[definition.Name] = true
+			}
 		}
 	}
 	encoded, err := json.Marshal(snapshot)
 	if err != nil || len(encoded) > manager.configuration.MaxCatalogBytes || count > manager.configuration.MaxTools {
 		return errors.New("persisted MCP catalog exceeds configured limits")
 	}
-	names := make(map[string]bool)
 	for _, definition := range snapshot.Tools {
 		digest, err := definitionDigest(definition)
 		schema, schemaErr := decodeSchemaDocument(definition.InputSchemaBase64)

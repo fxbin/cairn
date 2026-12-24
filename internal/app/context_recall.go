@@ -1,4 +1,4 @@
-// [INPUT]: 同工作区的普通 Run、明确的查询、可选来源筛选和有界分页参数。
+// [INPUT]: 同工作区的普通 Run、按可见内容规范空白的明确查询、可选来源筛选和有界分页参数。
 // [OUTPUT]: 任务及用户可见答复中的脱敏片段，绑定原 Journal 事件及有记录的答复轮次。
 // [POS]: 只读历史检索。不访问工具正文、模型请求、内部推理或长期记忆。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -105,6 +105,10 @@ func (options ContextRecallOptions) normalizedQuery() (string, error) {
 	if options.Source != "" && options.Source != "task" && options.Source != "assistant" {
 		return "", fmt.Errorf("%w: recall source must be task or assistant", ErrSessionContinuation)
 	}
+	query = strings.TrimSpace(contextRecallVisibleSpacing(query))
+	if query == "" {
+		return "", fmt.Errorf("%w: context recall requires a query and a bounded limit", ErrSessionContinuation)
+	}
 	return strings.ToLower(query), nil
 }
 
@@ -141,14 +145,19 @@ func contextRecallText(event domain.Event) (string, string, error) {
 	}
 }
 
-// contextRecallExcerpt 先脱敏并去除终端控制字符，再定位并截取匹配附近的 Unicode 文字。
-func contextRecallExcerpt(text, query string) string {
-	text = strings.Map(func(r rune) rune {
+// contextRecallVisibleSpacing 统一可见片段与查询中的控制和格式字符，每个此类字符映射为一个空格。
+func contextRecallVisibleSpacing(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return ' '
 		}
 		return r
-	}, string(contract.Redact([]byte(text))))
+	}, text)
+}
+
+// contextRecallExcerpt 先脱敏并去除终端控制字符，再定位并截取匹配附近的 Unicode 文字。
+func contextRecallExcerpt(text, query string) string {
+	text = contextRecallVisibleSpacing(string(contract.Redact([]byte(text))))
 	lower := strings.ToLower(text)
 	offset := strings.Index(lower, query)
 	if offset < 0 {
