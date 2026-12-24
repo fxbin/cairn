@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察及显式锚点完整性校验、冻结角色卡）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机手动目标首启与只读运行观察、显式锚点完整性校验、冻结角色卡）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -525,6 +525,7 @@ Usage:
   cairn resume <run-id> [--approve <fingerprint> | --deny <fingerprint> | --resolve <op-id>=<verdict> --note <text> --evidence <ref> | --abort-run --reason <text>] [--trial-activation] [--json]
   cairn inspect [--workspace <path>] [--state-dir <path>] [--config <path>] [--trial-activation] [--events] [--json] <run-id>
   cairn runtime-host service run <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>]
+  cairn runtime-host service run-goal <task-id> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> --goal-handoff <file> --sequence-digest <digest> [--config <path>]
   cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:revision:workflow:definition-revision> [--task ...] [--config <path>] [--timeout <duration>] [--check-only]
   cairn runtime-host service stop <control-id> --workspace <path> --state-dir <path> [--expect-slot <n>]
   cairn runtime-host recovery status <run-id> --operation <id> (--started-hash <sha256> | --locate-start) --workspace <path> --state-dir <path> [--json]
@@ -628,11 +629,13 @@ Usage:
   cairn task build-goal-sequence <goal-task-id> --task-revision <n> [--handoff] (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path> [--config <path>]
   cairn task export-goal-handoff <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>]
   cairn task resume-goal-handoff <handoff.json> [--locate-prepared | --start-arguments | --progress | --criteria [--require-covered] | --check-remaining | --refresh-checkpoint] --workspace <path> --state-dir <path> [--config <path>] [--json]
-  cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>] [--config <path>] [--json]
+  cairn task review-goal-next <handoff.json> --workspace <path> --state-dir <path> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>] [--predecessor-handoff <previous.json>] [--config <path>] [--json]
   cairn task draft-goal-next-batch <accepted-handoff.json> --max-model-requests <n> [--limit <1..8>] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task prepare-goal-next <handoff.json> --task-id <id> --sequence-digest <sha256:...> --plan-digest <sha256:...> --config-fingerprint <sha256:...> --workspace <path> --state-dir <path> [--expect-memory-review <sha256:...>] [--config <path>] [--json]
   cairn task goal-fanout-preview <manifest.json> [--json]
   cairn task start-goal-next <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task review-prepared-goal-worker-memory <handoff.json> --predecessor-handoff <file> --memory-criterion <id> --workspace <path> --state-dir <path> [--config <path>] [--json]
+  cairn task start-goal-next-with-memory <task-id> --goal-handoff <file> --sequence-digest <sha256:...> --revision <n> --workflow-id <id> --definition-revision <n> --predecessor-handoff <file> --memory-criterion <id> --expect-memory-reference <sha256:...> --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task replan-goal-sequence <handoff.json> [--extend-accepted] (--item <criterion:task:task-revision:definition-revision> ... | --match-plan <task:task-revision:definition-revision> ...) --workspace <path> --state-dir <path> [--config <path>]
   cairn task goal-criteria <goal-task-id> <ordered.json> --task-revision <n> [--require-covered] --workspace <path> --state-dir <path> [--config <path>] [--json]
   cairn task goal-progress <goal-task-id> <ordered.json> --task-revision <n> --workspace <path> --state-dir <path> [--config <path>] [--resume-from <previous.json>] [--json]

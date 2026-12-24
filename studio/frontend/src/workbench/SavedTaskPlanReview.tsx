@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用户选择的已保存计划及 Task 修订。
- * [OUTPUT]: 实际保存的草案，以及是否满足当前执行前置检查；折叠时保留准备回执。
+ * [OUTPUT]: 实际保存的草案、精确冻结限额及当前执行前置检查；折叠时保留准备回执。
  * [POS]: 只读核验后可显式准备；准备不启动执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -87,6 +87,7 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, o
   return (
     <section aria-label="已保存计划事实">
       <p>已核验草案修订 {definitionRevision}。核验本身不准备或启动任务。</p>
+      {view.frozen_limit !== undefined && <p>已冻结请求上限：{view.frozen_limit === "0" ? "无独立请求上限" : `${view.frozen_limit} 次`}。有限计划仍需独立单次审阅流程。</p>}
       <p>{view.ready ? "当前执行前置检查通过。" : view.reason === "structured_acceptance_required" ?
         "执行前还需要结构化验收条件。" : "当前工作区配置或运行前置条件未通过核验。"}</p>
       <ol aria-label="已保存草案步骤">
