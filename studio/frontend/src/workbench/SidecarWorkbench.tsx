@@ -572,7 +572,8 @@ export default function SidecarWorkbench({
   const requestIndex = (refresh = false) => {
     if (!workspace || typeof desktop.listFileTree !== "function" || (refresh && loadingFiles)) return;
     // 聚焦、输入只请求一次；刷新显式换代，立即使旧结果失效。
-    setFileRequest((previous) => !refresh && previous?.workspace === workspace ? previous : { workspace });
+    const next: QuickFileRequest = { workspace };
+    setFileRequest((previous) => !refresh && previous?.workspace === workspace ? previous : next);
     if (refresh) setQuickIndex(0);
   };
   const quickComposing = useRef(false);
