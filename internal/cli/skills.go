@@ -48,6 +48,10 @@ func (command Command) skillsCommand(ctx context.Context, arguments []string) in
 	if ctx.Err() != nil {
 		return ExitCancelled
 	}
+	if *audit && (action == "list" || action == "show") {
+		fmt.Fprintln(command.Stderr, "skills --audit is only supported with install")
+		return ExitUsage
+	}
 	if *workspace == "" {
 		path, err := os.Getwd()
 		if err != nil {

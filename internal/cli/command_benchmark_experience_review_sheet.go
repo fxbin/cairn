@@ -1,5 +1,5 @@
 // [INPUT]: 显式冻结计划及其固定摘要，可选单臂、分离的操作者映射或固定的虚构材料。
-// [OUTPUT]: 导出复核表、查看普通、单臂或固定映射的匿名表缺项或还原人工声明；不证明执行，不推断因果。
+// [OUTPUT]: 导出复核表、查看普通、单臂或固定映射的匿名表缺项或还原人工声明；显式空参数失败关闭；不证明执行，不推断因果。
 // [POS]: 离线制表命令，不读取或更改任务 state，不执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -38,7 +38,13 @@ func (command Command) benchmarkExperienceReviewSheet(ctx context.Context, argum
 	if err := flags.Parse(arguments); err != nil {
 		return ExitUsage
 	}
-	if flags.NArg() != 0 || *plan == "" || *digest == "" ||
+	emptyArgument := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Value.String() == "" {
+			emptyArgument = true
+		}
+	})
+	if emptyArgument || flags.NArg() != 0 || *plan == "" || *digest == "" ||
 		(*progress != "" && (*keyOut != "" || *material != "" || *filled != "")) ||
 		(*arm != "" && *arm != "baseline" && *arm != "variant") ||
 		((*keyOut != "" || *key != "") && *arm != "") || (*keyOut != "" && *key != "") ||
