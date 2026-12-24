@@ -1,5 +1,5 @@
 // [INPUT]: 首步后的独立审阅摘要和已持久验证的调度实例。
-// [OUTPUT]: 仅确认、冷读或撤销后续步骤的独立回执。
+// [OUTPUT]: 仅确认、冷读或撤销后续步骤的独立回执；确认时间不得早于原领取。
 // [POS]: 先实例锁后工作区锁；不调用执行、授权迁移或派发。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -63,7 +63,7 @@ func (service Service) ConfirmWorkflowScheduleContinuation(ctx context.Context, 
 		return WorkflowScheduleContinuationConsentView{}, err
 	}
 	now := time.Now().UTC()
-	if !now.Before(view.Terms.ExpiresAt) {
+	if now.Before(claim.ClaimedAt) || !now.Before(view.Terms.ExpiresAt) {
 		return WorkflowScheduleContinuationConsentView{}, workflow.ErrConflict
 	}
 	store, err := workflowsqlite.OpenScheduleContinuationStore(ctx, scheduleContinuationDBPath(scope.StateDir, hash), false)
