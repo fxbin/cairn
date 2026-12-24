@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前工作区及用户主动选取的目标交接文件。
- * [OUTPUT]: 宿主核验的任务进度、待对账运行定位、标准覆盖、原生只读续批草案和后续计划锚点核对，不从文件直接渲染进度。
+ * [OUTPUT]: 宿主核验的任务进度、待对账运行定位、标准覆盖、原生只读续批草案和后续计划锚点核对及其等待、完成提示，不从文件直接渲染进度。
  * [POS]: 只读任务中心面板，核验反馈不移动键盘焦点，无自动读取、轮询、保存或执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -216,6 +216,9 @@ export default function GoalHandoffPanel({ workspace, onInspectReconcile, onRese
         <button type="button" disabled={remainingBusy || busy} onClick={() => void inspectRemaining()}>
           {remainingBusy ? "正在核对后续计划…" : "核对后续冻结计划"}
         </button>
+        <p role="status" aria-atomic="true" className={remainingBusy || remaining ? undefined : "wb-sr-only"}>
+          {remainingBusy ? "正在核对后续冻结计划。" : remaining ? `本次核对返回 ${remaining.length} 项后续计划锚点。` : ""}
+        </p>
         {remaining && <>
           <p>仅核对本次读取的后续计划；不表示可运行、任务已验收或整批状态同时有效。</p>
           <ol start={remaining[0]?.position}>{remaining.map((item) => <li key={item.position}>
