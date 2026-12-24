@@ -73,7 +73,7 @@ func (history *History) BeginReplay(_ []domain.Event) error {
 	return nil
 }
 
-// ReplayEvent 仅由帮助工具的成功操作与一致结果回执恢复目录；沿用原指纹域。
+// ReplayEvent 仅保留目录帮助工具的成功操作回执并核对一致结果以恢复目录；沿用原指纹域。
 // 动态调用及内部回收历史不授予目录，不要求新增回执；模型请求声明交给调用方处理。
 func (history *History) ReplayEvent(event domain.Event) error {
 	if history == nil || history.source == nil {
@@ -89,6 +89,10 @@ func (history *History) ReplayEvent(event domain.Event) error {
 			history.proposals[*event.OperationID] = proposal.ToolName
 		}
 	case domain.EventOperationSucceeded:
+		name := history.proposals[*event.OperationID]
+		if name != "mcp_discover" && name != "tool_search" {
+			return nil
+		}
 		var receipt successReceipt
 		if json.Unmarshal(event.Payload, &receipt) == nil {
 			history.succeeded[*event.OperationID] = receipt
