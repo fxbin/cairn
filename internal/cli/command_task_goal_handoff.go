@@ -1,6 +1,6 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
 // [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、可显式设门的标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
-// [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域的调用。
+// [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域或空记忆选择、空重核锚点的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -52,13 +53,21 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	if !flags.parse(arguments, positions) {
 		return ExitUsage
 	}
+	var emptyMemoryGuard bool
+	if review {
+		flags.Visit(func(option *flag.Flag) {
+			if (option.Name == "expect-memory-review" || option.Name == "memory-criterion") && option.Value.String() == "" {
+				emptyMemoryGuard = true
+			}
+		})
+	}
 	outputModes := 0
 	for _, enabled := range []bool{locatePrepared, startArguments, progress, criteria, checkRemaining, refreshCheckpoint} {
 		if enabled {
 			outputModes++
 		}
 	}
-	if flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (requireCovered && !criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
+	if emptyMemoryGuard || flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (requireCovered && !criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
 		flags.Usage()
 		return ExitUsage
 	}

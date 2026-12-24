@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 已选 Run 与工作区；操作者主动触发观察。
- * [OUTPUT]: 运行日志阶段、工作流归属、当前待结算操作及可信来源。
+ * [OUTPUT]: 运行日志阶段、工作流归属、当前待结算操作及可直接核对的启动事件哈希。
  * [POS]: 不读取 PID 或运行正文，不改变现有运行、审批和对账入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -62,7 +62,8 @@ function HostFacts({ view }: { view: RuntimeHostObservation }) {
       <li>审批：{view.pending_approval ? "日志记录仍待审批" : "未记录待审批"}</li>
       <li>工作流归属：{bindingLabels[view.workflow_basis] ?? "未知"}</li>
       <li>独立 Host：{view.host_liveness === "not_observed" ? "未观察到活性，不能判断是否仍在运行" : "无可展示的独立活性证据"}</li>
-      <li>待结算操作：{op ? <><code title={op.started_event_hash}>{op.id}</code> · {livenessLabels[op.liveness] ?? "状态未知"}</> : "日志未记录待结算操作"}</li>
+      <li>待结算操作：{op ? <><code>{op.id}</code> · {livenessLabels[op.liveness] ?? "状态未知"}</> : "日志未记录待结算操作"}</li>
+      {op && <li>启动事件哈希：<code style={{ overflowWrap: "anywhere" }}>{op.started_event_hash}</code></li>}
     </ul>
     <p className="wb-hint">只读快照。不证明副作用是否发生，也不授权重派、接管或重试。</p>
   </div>;
