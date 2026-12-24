@@ -1,4 +1,4 @@
-// Package skills 从已持久化的成功事实恢复技能历史，不读取或执行技能源。
+// Package skills 从已持久化的相关成功事实恢复技能历史，不读取或执行技能源。
 // Author: fxbin
 package skills
 
@@ -112,6 +112,9 @@ func (history *History) ReplayEvent(event domain.Event) error {
 			history.proposals[operationID] = proposal.ToolName
 		}
 	case domain.EventOperationSucceeded:
+		if history.proposals[operationID] != "skill" {
+			return nil
+		}
 		var receipt successReceipt
 		if json.Unmarshal(event.Payload, &receipt) == nil {
 			history.succeeded[operationID] = receipt
