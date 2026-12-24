@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 当前冻结图、未填写的所选输入节点与同工作区的制品摘要。
+ * [INPUT]: 当前冻结图、未填写或明确清空的所选输入节点与同工作区的制品摘要。
  * [OUTPUT]: 供确认的来源锚点、依赖及实际本地运算。
  * [POS]: 不调用模型、不保存结果、不启动任务或排期。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -31,6 +31,8 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
   const inFlight = useRef(false);
   const inputs = data.bindings.filter((binding) => binding.operation === "normalize_text");
   const ready = !!target && !!artifact.trim() && inputs.every((binding) => binding.node_id === target ? !binding.text : !!binding.text);
+  const artifactData = { ...data, bindings: data.bindings.map((binding) =>
+    binding.node_id === target && binding.operation === "normalize_text" && binding.text === "" ? { ...binding, text: undefined } : binding) };
 
   function change(set: (value: string) => void, value: string) {
     set(value);
@@ -53,7 +55,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
         if (execution.review_digest !== review.view.digest) throw new Error("unexpected result scope");
         setResult(execution);
       } else {
-        const request = { ...data, artifact_digest: artifact.trim(), target_node_id: target, source_field: field || undefined };
+        const request = { ...artifactData, artifact_digest: artifact.trim(), target_node_id: target, source_field: field || undefined };
         const view = await desktop.previewStudioBuilderArtifactInput(request);
         if (!view.digest || view.target_node_id !== target || view.artifact_digest !== request.artifact_digest || (view.source_field ?? "") !== field ||
           view.data.draft_id !== data.draft_id || view.data.draft_revision !== data.revision || view.data.draft_digest !== data.draft_digest) {
@@ -100,7 +102,7 @@ export default function WorkflowBuilderArtifactInput({ data, locked, onLock }: {
       </section>}
     </fieldset>
     {ready && !field && <WorkflowBuilderArtifactModelInput key={JSON.stringify([target, artifact.trim()])}
-      input={{ ...data, artifact_digest: artifact.trim(), target_node_id: target }} locked={busy || locked}
+      input={{ ...artifactData, artifact_digest: artifact.trim(), target_node_id: target }} locked={busy || locked}
       onLock={(next) => { setModelBusy(next); onLock(next); }} />}
     {busy && <p role="status">正在核对制品或运行本地流程</p>}
     {error && <p role="alert">{error}</p>}

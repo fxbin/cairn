@@ -82,7 +82,7 @@ func (command Command) benchmarkCompareExperience(ctx context.Context, arguments
 	if !flags.parse(arguments, 0) {
 		return ExitUsage
 	}
-	if input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || flags.workspace == "" || flags.stateDir == "" || !validExperienceDecisionFlags(*observations, input) {
+	if input.PlanPath == "" || input.ExpectedPlanSHA256 == "" || flags.workspace == "" || flags.stateDir == "" || !validExperienceDecisionFlags(flags.FlagSet, *observations, input) {
 		flags.Usage()
 		return ExitUsage
 	}
