@@ -1,5 +1,5 @@
 // [INPUT]: 依赖应用门面、命令参数与标准流。
-// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察、冻结角色卡）与统一退出码。
+// [OUTPUT]: 提供 CLI 根分发、帮助（含显式 Issue 来源、公开 Issue 观察、离线检出观测、本地交付与快照摘要核对、隔离候选核验、审阅计划、目标清单单项验收及缺项续批、下一项任务预览、准入及准备、投影状态与周期独立限额、本机只读运行观察及显式锚点完整性校验、冻结角色卡）与统一退出码。
 // [POS]: 装配命令边界，拦截输出失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -218,8 +218,14 @@ func (command Command) inspect(ctx context.Context, arguments []string) int {
 		fmt.Fprintln(command.Stderr, "inspect requires a run ID")
 		return ExitUsage
 	}
-	if (!*hostObservation && (*operationID != "" || *startHash != "")) ||
-		(*hostObservation && (*includeEvents || *trialActivation || (*operationID == "") != (*startHash == ""))) {
+	anchorSupplied := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "operation-id" || f.Name == "started-event-hash" {
+			anchorSupplied = true
+		}
+	})
+	if (anchorSupplied && (!*hostObservation || *operationID == "" || *startHash == "")) ||
+		(*hostObservation && (*includeEvents || *trialActivation)) {
 		fmt.Fprintln(command.Stderr, "host observation excludes --events and --trial-activation; use --operation-id and --started-event-hash together")
 		return ExitUsage
 	}

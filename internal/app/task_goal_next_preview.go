@@ -1,6 +1,6 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
 // [OUTPUT]: 最多 32 个累计项、每批最多 8 个未验收项；可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
-// [POS]: 可保留执行限额配置冲突之前的已验收前缀。仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
+// [POS]: 直接清单的逐项进度可保留执行限额配置冲突之前的已验收前缀。仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -82,7 +82,8 @@ type GoalProgressView struct {
 	Items   []GoalProgressItem  `json:"items"`
 }
 
-// ReadGoalProgress 与下一项预览共用一次顺序核验。previous 非 nil 时，按原预览格式重核。
+// ReadGoalProgress 与下一项预览共用一次顺序核验，仅将请求预算与异步委派冲突作为已核验的阻塞事实展示。
+// previous 非 nil 时按原预览格式重核；其他错误仍失败关闭。
 func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw, previous []byte) (GoalProgressView, error) {
 	var prior *GoalNextTaskPreview
 	if previous != nil {
@@ -92,7 +93,7 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 		}
 	}
 	scan, err := service.scanGoalSequence(ctx, scope, goalID, revision, raw, prior)
-	if err != nil {
+	if err != nil && !errors.Is(err, errTaskBudgetAsyncDelegation) {
 		return GoalProgressView{}, err
 	}
 	return projectGoalProgress(scan), nil
