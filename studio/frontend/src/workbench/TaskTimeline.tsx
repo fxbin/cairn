@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Task Center 的工作区、任务标识和 Wails 时间线分页。
  * [OUTPUT]: 显示事件、来源缺口及原始运行与验证入口。
- * [POS]: 展开后只读查询。续页失败保留上次成功记录，可重试原游标或从最新重读。
+ * [POS]: 展开后只读查询。续页失败保留上次成功记录；来源恢复时须从最新重读，避免漏掉较新事件。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
@@ -65,9 +65,9 @@ export function TaskTimeline(props: TaskTimelineProps) {
 function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: TaskTimelineProps) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<TaskTimelinePage | null>(null);
-  const [request, setRequest] = useState({ cursor: "", version: 0 });
+  const [request, setRequest] = useState({ cursor: "", version: 0, gaps: [] as string[] });
   const [busy, setBusy] = useState(true);
-  const [readError, setReadError] = useState<"latest" | "older" | null>(null);
+  const [readError, setReadError] = useState<"latest" | "older" | "prefix" | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -76,9 +76,15 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
     void desktop.taskTimeline({ workspace, task_id: taskId, cursor: request.cursor }).then(
       (value) => {
         if (!live) return;
+        const blocked = new Set(value.gaps.map(({ source }) => source));
+        // 恢复的来源可能含有先前游标之前的事件，不能仅合并更早记录。
+        if (request.cursor && request.gaps.some((source) => !blocked.has(source))) {
+          setReadError("prefix");
+          setBusy(false);
+          return;
+        }
         setPage((prior) => {
           if (!request.cursor || !prior) return value;
-          const blocked = new Set(value.gaps.map(({ source }) => source));
           const kept = prior.entries.filter((entry) =>
             !(entry.run_id && blocked.has(entry.run_id)) &&
             !(entry.source === "run" && blocked.has("run_journal")) &&
@@ -107,7 +113,7 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
       setPage(null);
       setReadError(null);
     }
-    setRequest((previous) => ({ cursor, version: previous.version + 1 }));
+    setRequest((previous) => ({ cursor, version: previous.version + 1, gaps: cursor ? (page?.gaps.map(({ source }) => source) ?? []) : [] }));
   };
 
   return (
@@ -122,11 +128,12 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
       {open && readError === "older" && (
         <p role="alert">未能读取更早记录。以下保留上次成功读取的记录，本次未重新核验。</p>
       )}
+      {open && readError === "prefix" && <p role="alert">来源缺口已变化，较新记录可能未补齐。以下保留上次成功读取的记录，请从最新记录重新读取。</p>}
       {open && page && (
         <>
           {page.gaps.length > 0 && (
             <div role="status">
-              <p>部分来源暂不可核验。</p>
+              <p>{readError ? "上次读取的来源缺口：" : "部分来源暂不可核验。"}</p>
               <ul>{page.gaps.map(({ source, reason }) => (
                 <li key={source + ":" + reason}>{gapLabels[reason] ?? reason} · <code>{source}</code></li>
               ))}</ul>
@@ -153,7 +160,7 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
                 )}
                 {/* 运行证据仍可独立查阅；过时的任务验收锚点不能借原运行证明。 */}
                 {entry.run_id && (entry.kind === "verification_finished" ||
-                  (entry.kind === "task_accepted" && readError !== "older")) && (
+                  (entry.kind === "task_accepted" && !readError)) && (
                   <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(entry.run_id!, event.detail === 0)}>
                     {entry.kind === "task_accepted" ? "查看原验收运行的证据" : "查看运行验证证据"}
                   </button>
@@ -166,7 +173,7 @@ function TaskTimelineReader({ workspace, taskId, onOpenRun, onOpenEvidence }: Ta
       {open && (
         <div className="wb-wf-history-actions">
           <button type="button" disabled={busy} onClick={() => read()}>
-            {readError === "older" ? "从最新记录重新读取" : "重新读取"}
+            {readError === "older" || readError === "prefix" ? "从最新记录重新读取" : "重新读取"}
           </button>
           {readError === "older" && request.cursor && (
             <button type="button" disabled={busy} onClick={() => read(request.cursor)}>重试读取更早记录</button>
