@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用户选择的已保存计划及 Task 修订。
- * [OUTPUT]: 实际保存的草案，以及是否满足当前执行前置检查。
+ * [OUTPUT]: 实际保存的草案，以及是否满足当前执行前置检查；折叠时保留准备回执。
  * [POS]: 只读核验后可显式准备；准备不启动执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -10,7 +10,16 @@ import { desktop } from "../desktop/client";
 import RecurringAutomationPanel, { type RecurringTaskTarget } from "./RecurringAutomationPanel";
 import type { SavedTaskPlanReviewView } from "../desktop/types";
 
+export type PlanReviewOperation = "save" | "prepare";
+export interface PlanReviewGate {
+  pending: PlanReviewOperation | null;
+  preparationSettled: boolean;
+  begin: (kind: PlanReviewOperation) => symbol | null;
+  finish: (token: symbol) => void;
+}
+
 interface SavedPlanProps {
+  gate: PlanReviewGate;
   workspace: string;
   taskId: string;
   taskRevision: number;
@@ -18,19 +27,19 @@ interface SavedPlanProps {
   onOpenRecurringTask: (target: RecurringTaskTarget) => void;
 }
 
-/** 展开时查询已保存的准确修订，关闭后不再接收结果。 */
+/** 展开查询确切修订；关闭不丢失已发送的准备操作或待任务回读的回执。 */
 export default function SavedTaskPlanReview(props: SavedPlanProps) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>核对已保存草案及执行前置条件</summary>
-      {open && <SavedPlanFacts {...props} />}
+      {(open || props.gate.pending === "prepare" || props.gate.preparationSettled) && <SavedPlanFacts {...props} />}
     </details>
   );
 }
 
 /** 展示已验证草案的实际内容，前置检查只反映读取时的状态。 */
-function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, onOpenRecurringTask }: SavedPlanProps) {
+function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, onOpenRecurringTask, gate }: SavedPlanProps) {
   const [view, setView] = useState<SavedTaskPlanReviewView | null>(null);
   const [failed, setFailed] = useState(false);
   const [prepare, setPrepare] = useState<"idle" | "submitting" | "recorded" | "unconfirmed">("idle");
@@ -57,6 +66,8 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, o
   if (!view) return <p role="status">正在核对已保存草案…</p>;
   const prepareReviewed = async () => {
     if (!view.ready || !view.config_fingerprint || submission.current || prepare !== "idle") return;
+    const token = gate.begin("prepare");
+    if (!token) return;
     submission.current = true;
     setPrepare("submitting");
     try {
@@ -65,9 +76,11 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, o
         digest: view.plan.digest, config_fingerprint: view.config_fingerprint,
       });
       if (visible.current) setPrepare(receipt.task_id === taskId && receipt.definition_revision === definitionRevision &&
-        receipt.workflow_id ? "recorded" : "unconfirmed");
+        typeof receipt.workflow_id === "string" && receipt.workflow_id.trim() === receipt.workflow_id && receipt.workflow_id.length > 0 ? "recorded" : "unconfirmed");
     } catch {
       if (visible.current) setPrepare("unconfirmed");
+    } finally {
+      gate.finish(token);
     }
   };
 
@@ -87,13 +100,13 @@ function SavedPlanFacts({ workspace, taskId, taskRevision, definitionRevision, o
       <RecurringAutomationPanel
         key={JSON.stringify([workspace, taskId, taskRevision, definitionRevision])}
         workspace={workspace} taskId={taskId} taskRevision={taskRevision}
-        definitionRevision={definitionRevision} planDigest={view.plan.digest} ready={view.ready && prepare !== "recorded"}
+        definitionRevision={definitionRevision} planDigest={view.plan.digest} ready={view.ready && gate.pending === null && !gate.preparationSettled && prepare === "idle"}
         onOpenTask={onOpenRecurringTask}
       />
       {view.ready && view.config_fingerprint && (
-        prepare === "recorded" ? <p role="status">已记录准备状态。这一步没有启动任务。</p>
+        prepare === "recorded" ? <p role="status">已记录准备状态。这一步没有启动任务，请刷新任务核对绑定。</p>
           : prepare === "unconfirmed" ? <p role="alert">准备状态未获确认。请刷新任务，核对是否已记录工作流绑定。</p>
-            : <button type="button" className="wb-secondary" disabled={prepare==="submitting"} onClick={() => void prepareReviewed()}>
+            : <button type="button" className="wb-secondary" disabled={prepare==="submitting" || gate.pending !== null || gate.preparationSettled} onClick={() => void prepareReviewed()}>
                 {prepare === "submitting" ? "正在记录准备状态…" : "准备此计划（不启动）"}
               </button>
       )}
