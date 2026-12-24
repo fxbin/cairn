@@ -1,6 +1,6 @@
 /**
  * 后续任务队列：提交仅记录候选，人工确认才创建真实 Run。
- * 所有动作经现有 desktop bridge；列表只采纳当前工作区最新读取，不构造本地成功状态。
+ * 所有动作经现有 desktop bridge；列表只采纳当前工作区最新读取，迟回确认不改变已退出面板后的导航。
  * Author: fxbin
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -46,9 +46,11 @@ function WorkspaceQueue({ workspace, revision, onRun, onError }: QueuePanelProps
   const [loading, setLoading] = useState(false);
   // null 表示面板已退出；每次读取有唯一身份，重挂也不会误接旧响应。
   const readToken = useRef<symbol | null>(null);
+  const mountedToken = useRef<symbol | null>(null);
   useLayoutEffect(() => {
+    mountedToken.current = Symbol();
     readToken.current = Symbol();
-    return () => { readToken.current = null; };
+    return () => { mountedToken.current = null; readToken.current = null; };
   }, []);
 
   const load = useCallback(async () => {
@@ -71,12 +73,14 @@ function WorkspaceQueue({ workspace, revision, onRun, onError }: QueuePanelProps
   }, [load, revision]);
 
   const act = async (item: QueueItem, action: "confirm" | "cancel") => {
-    if (busy) return;
+    const mount = mountedToken.current;
+    if (busy || mount === null) return;
+    const isCurrent = () => mountedToken.current === mount;
     setBusy(item.input_id);
     try {
       if (action === "confirm") {
         const ack = await desktop.confirmQueue({ workspace, input_id: item.input_id });
-        onRun(ack.run_id);
+        if (isCurrent()) onRun(ack.run_id);
       } else {
         await desktop.cancelQueue({
           workspace,
@@ -84,11 +88,11 @@ function WorkspaceQueue({ workspace, revision, onRun, onError }: QueuePanelProps
           reason: "desktop user cancelled queued input",
         });
       }
-      await load();
+      if (isCurrent()) await load();
     } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
+      if (isCurrent()) onError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy("");
+      if (isCurrent()) setBusy("");
     }
   };
 
