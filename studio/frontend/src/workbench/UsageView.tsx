@@ -1,5 +1,5 @@
 /**
- * 用量与成本观测面板：从当前项目真实 Journal / Run Evidence 聚合 Token 用量。
+ * 用量与成本观测面板：从当前项目返回的未归档 Run 目录按批读取证据，汇总已记录 Token 用量，未知与确实为空分开。
  * 严格遵守无可靠渠道报价不伪造账单的契约，费用缺失时诚实显示为未知。
  * Author: fxbin
  */
@@ -42,21 +42,26 @@ export default function UsageView({
   notify: (message: string) => void;
 }) {
   const [rows, setRows] = useState<UsageRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [readStatus, setReadStatus] = useState<"idle" | "loading" | "ready" | "failed">(workspace ? "loading" : "idle");
+  const [listedCount, setListedCount] = useState<number | null>(null);
+  const loading = readStatus === "loading";
   const [limit, setLimit] = useState(20);
 
   useEffect(() => {
     if (!workspace) {
       setRows([]);
-      setLoading(false);
+      setListedCount(null);
+      setReadStatus("idle");
       return;
     }
     let active = true;
     setRows([]);
-    setLoading(true);
+    setListedCount(null);
+    setReadStatus("loading");
     const run = async () => {
       try {
         const all = await desktop.listRuns({ workspace });
+        if (!active) return;
         const chosen = all.slice(0, limit);
         const loaded = await Promise.all(
           chosen.map(async (item) => {
@@ -72,11 +77,16 @@ export default function UsageView({
             }
           })
         );
-        if (active) setRows(loaded);
+        if (active) {
+          setRows(loaded);
+          setListedCount(all.length);
+          setReadStatus("ready");
+        }
       } catch (error) {
-        if (active) notify(error instanceof Error ? error.message : String(error));
-      } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setReadStatus("failed");
+          notify(error instanceof Error ? error.message : String(error));
+        }
       }
     };
     void run();
@@ -87,7 +97,8 @@ export default function UsageView({
 
   const measured = rows.filter((x) => x.evidence !== null);
   const estimated = measured.some((x) => x.evidence?.metrics.usage_estimated);
-  const hasError = rows.some((x) => Boolean(x.error));
+  const hasError = rows.some((x) => x.evidence === null);
+  const usageKnown = readStatus === "ready" && (rows.length === 0 || measured.length > 0);
   const input = measured.reduce((sum, x) => sum + (x.evidence?.metrics.input_tokens || 0), 0);
   const output = measured.reduce((sum, x) => sum + (x.evidence?.metrics.output_tokens || 0), 0);
 
@@ -114,16 +125,16 @@ export default function UsageView({
 
         <div className="wb-usage-summary" style={{ margin: "10px 0 0" }}>
           <div>
-            <span>已读取 Run</span>
-            <strong>{measured.length}</strong>
+            <span>已读取 Run 证据</span>
+            <strong>{readStatus === "ready" ? measured.length : "未知"}</strong>
           </div>
           <div>
-            <span>输入 Token</span>
-            <strong>{input.toLocaleString()}</strong>
+            <span>已记录输入 Token</span>
+            <strong>{usageKnown ? input.toLocaleString() : "未知"}</strong>
           </div>
           <div>
-            <span>输出 Token</span>
-            <strong>{output.toLocaleString()}</strong>
+            <span>已记录输出 Token</span>
+            <strong>{usageKnown ? output.toLocaleString() : "未知"}</strong>
           </div>
           <div>
             <span>费用</span>
@@ -131,6 +142,8 @@ export default function UsageView({
           </div>
         </div>
 
+        {readStatus === "ready" && listedCount !== null && <p className="wb-settings-footnote">本次按目录顺序选取 {rows.length} / {listedCount} 条未归档 Run；仅合计已读取证据，不代表工作区累计或实际收费。</p>}
+        {readStatus === "failed" && <p role="alert">运行目录读取失败，无法判断是否有运行记录。</p>}
         {(estimated || hasError) && (
           <div className="wb-settings-card" style={{ marginTop: 10 }}>
             {estimated && (
@@ -148,10 +161,10 @@ export default function UsageView({
               <div className="wb-setting-row">
                 <div className="wb-setting-meta">
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong>部分运行缺少可读证据</strong>
+                    <strong>{rows.length - measured.length} 条运行缺少可读证据</strong>
                     <span className="wb-badge is-muted">未计入合计</span>
                   </div>
-                  <p>部分运行未能读取证据，未计入上方合计。</p>
+                  <p>{measured.length ? "未能读取证据的运行未计入上方合计。" : "所有选取的运行均未能读取证据，Token 合计未知。"}</p>
                 </div>
               </div>
             )}
@@ -276,11 +289,11 @@ export default function UsageView({
             );
           })}
 
-          {!loading && !rows.length && (
+          {readStatus === "ready" && !rows.length && (
             <div className="wb-setting-row">
               <div className="wb-setting-meta">
                 <strong>暂无可展示的运行记录</strong>
-                <p>当前项目本地 Event Journal 中尚未产生可读取的 Run 证据。</p>
+                <p>当前未归档运行目录为空。</p>
               </div>
             </div>
           )}
