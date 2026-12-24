@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前工作区的冻结版本及原生宿主返回的审阅。
- * [OUTPUT]: 单独确认后显示持久 Workflow 和 Run 事实。
+ * [OUTPUT]: 保留最近一次确认请求的启动标识；持久 Workflow 和 Run 事实独立展示。
  * [POS]: 不自动发送、重试、排期或跳过人工门。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -19,6 +19,7 @@ export default function WorkflowBuilderAgent({ workspace, draft, onOpenRun, onOu
   const [result, setResult] = useState<StudioBuilderAgentResult | null>(null);
   const [busy, setBusy] = useState<"preview" | "launch" | null>(null);
   const [message, setMessage] = useState("");
+  const [lastLaunchID, setLastLaunchID] = useState("");
   const lock = useRef(false);
 
   async function preview() {
@@ -44,6 +45,7 @@ export default function WorkflowBuilderAgent({ workspace, draft, onOpenRun, onOu
     if (!review || lock.current) return;
     lock.current = true;
     setBusy("launch"); setMessage(""); setReview(null);
+    setLastLaunchID(review.request.launch_id);
     try {
       const receipt = await desktop.startStudioBuilderAgent({ ...review.request, confirmed_digest: review.view.digest });
       if (!receipt.outcome.view.workflow_id) throw new Error("unverified Agent receipt");
@@ -62,6 +64,7 @@ export default function WorkflowBuilderAgent({ workspace, draft, onOpenRun, onOu
     <button type="button" disabled={busy !== null} onClick={() => void preview()}>审阅 Agent 的发送范围</button>
     {busy && <p role="status">{busy === "launch" ? "等待运行回执…" : "读取固定版本…"}</p>}
     {message && <p role="alert">{message}</p>}
+    {lastLaunchID && <p>本窗口最近一次确认请求的启动标识：<code>{lastLaunchID}</code>（仅请求标识，不证明已启动；可用 <code>cairn workflow builder-agent-status</code> 核对该标识）</p>}
     {review && <div>
       <p>工作区：{review.view.workspace}；草案：{review.request.draft_id} / 版本 {review.request.revision}</p>
       <p>目的地：{review.view.destination}；模型：{review.view.model}；预设：{review.view.selection.preset}</p>
