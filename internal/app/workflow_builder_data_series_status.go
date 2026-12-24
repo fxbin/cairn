@@ -82,7 +82,7 @@ func (service Service) ReadBuilderDataSeries(ctx context.Context, input Workflow
 		return BuilderDataSeriesStatus{}, ErrStateCorrupt
 	}
 	for _, slot := range slots {
-		row, err := service.readBuilderDataSlot(ctx, scope, store, spec, slot, digest, view.ObservedAt)
+		row, err := service.readBuilderDataSlot(ctx, scope, store, spec, slot, digest, record.ConfirmedAt, view.ObservedAt)
 		if err != nil {
 			return BuilderDataSeriesStatus{}, err
 		}
@@ -91,9 +91,9 @@ func (service Service) ReadBuilderDataSeries(ctx context.Context, input Workflow
 	return view, nil
 }
 
-// readBuilderDataSlot 冷读并交叉核对槽位的领取和运行证据，只在关联完整时展示结果。
+// readBuilderDataSlot 冷读并交叉核对本系列确认、槽位领取和运行证据，只在关联完整时展示结果。
 func (service Service) readBuilderDataSlot(ctx context.Context, scope WorkflowScope, store *workflowsqlite.ScheduleContinuationStore, spec workflow.RecurringScheduleSpec,
-	slot workflow.RecurringScheduleSlot, digest string, now time.Time) (BuilderDataSeriesSlotStatus, error) {
+	slot workflow.RecurringScheduleSlot, digest string, confirmedAt, now time.Time) (BuilderDataSeriesSlotStatus, error) {
 	key := fmt.Sprintf("%s:%d", spec.ID, slot.Index)
 	// 结果写在领取之后；先读结果，避免并发完成被误判为缺领取。
 	result, b := store.Read(ctx, "outcome:"+key)
@@ -115,7 +115,7 @@ func (service Service) readBuilderDataSlot(ctx context.Context, scope WorkflowSc
 		}
 		return view, nil
 	}
-	if claim.RevokedAt != nil || claim.Digest != digest || string(claim.Body) != digest || claim.ConfirmedAt.Before(slot.At) || !claim.ConfirmedAt.Before(slot.ExpiresAt) {
+	if claim.RevokedAt != nil || claim.Digest != digest || string(claim.Body) != digest || claim.ConfirmedAt.Before(confirmedAt) || claim.ConfirmedAt.Before(slot.At) || !claim.ConfirmedAt.Before(slot.ExpiresAt) {
 		return BuilderDataSeriesSlotStatus{}, ErrStateCorrupt
 	}
 	view.ClaimedAt = &claim.ConfirmedAt
