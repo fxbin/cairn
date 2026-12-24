@@ -1,7 +1,7 @@
 /**
  * Provider 连接配置、models.dev 级联目录选择、预设管理与三指纹绑定确认准入面板。
  * 采用顶部已保存预设管理表、物理弹簧折叠双栏级联选择器与三阶门禁配置卡片；
- * 连接生成、探测回执和准入授权保持三阶严格分离，绝不接受或保存明文密钥。
+ * 具名供应商变更时隔离连接草稿与目录；连接生成、探测回执和准入授权保持三阶严格分离，绝不接受或保存明文密钥。
  * Author: fxbin
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -782,20 +782,23 @@ export default function ProviderSettings({
   const workspaceGeneration = useRef(0);
   const catalogReqSeqRef = useRef(0);
   const queryTimerRef = useRef<number | null>(null);
+  const cancelCatalogQuery = () => {
+    if (queryTimerRef.current !== null) {
+      window.clearTimeout(queryTimerRef.current);
+      queryTimerRef.current = null;
+    }
+  };
 
   const hasCatalogBridge = typeof desktop.listModelCatalog === "function";
   const hasSavePresetBridge = typeof desktop.saveProviderPreset === "function";
   const hasRemovePresetBridge = typeof desktop.removeProviderPreset === "function";
 
   useEffect(() => {
-    return () => {
-      if (queryTimerRef.current !== null) {
-        window.clearTimeout(queryTimerRef.current);
-      }
-    };
+    return cancelCatalogQuery;
   }, []);
 
   useEffect(() => {
+    cancelCatalogQuery();
     workspaceGeneration.current++;
     catalogReqSeqRef.current++;
     setProbe(null);
@@ -872,6 +875,7 @@ export default function ProviderSettings({
     nextToolCallOnly: boolean,
     nextQuery: string,
   ) => {
+    cancelCatalogQuery();
     if (typeof desktop.listModelCatalog !== "function") {
       const fallback = filterBuiltinModels(providerId, nextQuery, nextToolCallOnly);
       setCatalogModels(fallback);
@@ -931,6 +935,7 @@ export default function ProviderSettings({
 
   const handleSyncCatalog = async () => {
     if (catalogSyncing) return;
+    cancelCatalogQuery();
     if (typeof desktop.listModelCatalog !== "function") {
       setCatalogProviders(sortCatalogProviders(BUILTIN_CATALOG_PROVIDERS));
       setCatalogModels(filterBuiltinModels(selectedProviderId, catalogQuery, toolCallOnly));
@@ -1004,14 +1009,14 @@ export default function ProviderSettings({
 
   const handleSelectProvider = (provider: ModelCatalogProviderView) => {
     setSelectedProviderId(provider.id);
-    const prefill = resolveProviderPrefill(provider, catalogSource);
-    if (prefill.baseURL) {
+    if (provider.id !== selectedProviderId) {
+      // 明确切换具名供应商时重建连接草稿；未知字段不能继承其他网关。
+      const prefill = resolveProviderPrefill(provider, catalogSource);
+      setModel("");
       setBaseURL(prefill.baseURL);
-    }
-    if (prefill.keyEnv) {
       setKeyEnv(prefill.keyEnv);
+      setEndpointHint(prefill.hint);
     }
-    setEndpointHint(prefill.hint);
     fetchProviderCatalog(provider.id, toolCallOnly, catalogQuery);
   };
 
@@ -1022,10 +1027,7 @@ export default function ProviderSettings({
 
   const handleCatalogQueryChange = (nextValue: string) => {
     setCatalogQuery(nextValue);
-    if (queryTimerRef.current !== null) {
-      window.clearTimeout(queryTimerRef.current);
-      queryTimerRef.current = null;
-    }
+    cancelCatalogQuery();
     if (typeof desktop.listModelCatalog !== "function") {
       setCatalogModels(filterBuiltinModels(selectedProviderId, nextValue, toolCallOnly));
       return;
@@ -1039,6 +1041,7 @@ export default function ProviderSettings({
   };
 
   const handleSelectModel = (entry: ModelCatalogEntryView) => {
+    if (selectedProviderId !== "custom" && entry.provider !== selectedProviderId) return;
     setModel(entry.id);
     if (!baseURL.trim() || !keyEnv.trim()) {
       const matchedProvider = catalogProviders.find((item) => item.id === entry.provider);
@@ -1096,7 +1099,8 @@ export default function ProviderSettings({
   }, [catalogProviders, catalogQuery]);
 
   const displayedModels = useMemo(() => {
-    const baseList = catalogModels.filter((entry) => (!toolCallOnly ? true : entry.tool_call));
+    const baseList = catalogModels.filter((entry) =>
+      (selectedProviderId === "custom" || entry.provider === selectedProviderId) && (!toolCallOnly || entry.tool_call));
     const lower = catalogQuery.trim().toLowerCase();
     if (!lower) return baseList;
     const filtered = baseList.filter((entry) => matchesModelQuery(entry, lower));
