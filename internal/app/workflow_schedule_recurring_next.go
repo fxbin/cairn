@@ -1,5 +1,5 @@
 // [INPUT]: 显式工作区和状态目录内已经确认的有限周期，以及持久时隙结果。
-// [OUTPUT]: 冷读的首个未验收位置、只读检查入口及可去重的前序验收唤醒键，不回显确认摘要。
+// [OUTPUT]: 冷读核验的历史验收前缀、首个可审阅未验收位置与只读唤醒键，不回显确认摘要。
 // [POS]: 只投影确认和领取证据，不发放启动权，不接管、续跑或判断进程存活。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -163,16 +163,16 @@ func projectRecurringNext(consent RecurringScheduleView, results RecurringSchedu
 	switch results.State {
 	case "revoked":
 		view.Reason = "series_revoked"
-		return view, nil
 	case "clock_before_confirmation":
 		view.Reason = "clock_before_confirmation"
-		return view, nil
 	case "confirmed", "expired":
 	default:
 		return RecurringNextView{}, ErrStateCorrupt
 	}
 	if !view.Sequential {
-		view.Reason = "not_sequential"
+		if view.Reason == "" {
+			view.Reason = "not_sequential"
+		}
 		return view, nil
 	}
 	seen := make(map[TaskID]struct{}, len(results.Slots))
@@ -194,6 +194,11 @@ func projectRecurringNext(consent RecurringScheduleView, results RecurringSchedu
 			continue
 		}
 		view.Slot = &slot
+	}
+	// 撤销与时钟回退不抹去已核验历史，也不能据此生成下一槽建议或唤醒。
+	if view.Reason != "" {
+		view.Slot = nil
+		return view, nil
 	}
 	if view.Slot == nil {
 		view.Reason = "all_slots_accepted"

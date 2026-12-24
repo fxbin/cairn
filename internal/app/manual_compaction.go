@@ -1,5 +1,5 @@
 // [INPUT]: 已选择主 Run、工作区归属与用户的手动压缩意图。
-// [OUTPUT]: 只读前缀预览或已排队的安全点请求回执。
+// [OUTPUT]: 反映既有待办约束的只读前缀预览或已排队的安全点请求回执。
 // [POS]: App 以目标 Journal CAS 排队，不在当前轮次直接改写上下文。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -63,9 +63,16 @@ func (service Service) PreviewManualCompaction(ctx context.Context, options Manu
 		if anchor.Seq != 0 {
 			view.ThroughSeq, view.ThroughEventHash = anchor.Seq, "sha256:"+anchor.EventHash
 		}
+		if projection.PendingManualCompactionSeq != 0 {
+			confirmed := domain.ContextCompactionAnchor{ThroughSeq: view.ThroughSeq, ThroughEventHash: view.ThroughEventHash}
+			view.CanRequest = view.CanRequest && projection.PendingContextCompactionRange.First.CloseSeq == 0 && projection.PendingManualCompactionAnchor == confirmed
+		}
 		return view, nil
 	}
 	view.CanRequest = view.CanRequest && projection.ContextRangeStart == 0
+	if projection.PendingManualCompactionSeq != 0 {
+		view.CanRequest = view.CanRequest && projection.PendingContextCompactionRange.First.CloseSeq == 0 && projection.PendingManualCompactionAnchor == (domain.ContextCompactionAnchor{})
+	}
 	end := contextSnapshotBoundary(events, 0)
 	if end == 0 {
 		return view, nil

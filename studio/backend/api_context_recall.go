@@ -26,7 +26,7 @@ type ContextRecallRequest struct {
 	Cursor       *app.ContextRecallChainCursor `json:"cursor,omitempty"`
 }
 
-// RecallContext 把单 Run 和续链的来源游标映射到同一个窄响应。
+// RecallContext 只核对已冻结的运行配置和来源，将单 Run 与续链的游标映射到同一窄响应。
 func (api *API) RecallContext(ctx context.Context, request ContextRecallRequest) (app.ContextRecallChainPage, error) {
 	workspace, err := absWorkspace(request.Workspace)
 	if err != nil {
@@ -35,16 +35,12 @@ func (api *API) RecallContext(ctx context.Context, request ContextRecallRequest)
 	if strings.TrimSpace(request.RunID) == "" {
 		return app.ContextRecallChainPage{}, errInvalid("run_id is required")
 	}
-	configuration, err := loadConfiguration(workspace, request.StateDir)
-	if err != nil {
-		return app.ContextRecallChainPage{}, err
-	}
 	limit := request.Limit
 	if limit == 0 {
 		limit = app.DefaultContextRecallLimit
 	}
 	options := app.ContextRecallOptions{Scope: app.SideSessionScope{
-		Workspace: workspace, StateDir: resolveStateDir(request.StateDir), Config: configuration,
+		Workspace: workspace, StateDir: resolveStateDir(request.StateDir),
 	}, RunID: domain.RunID(request.RunID), Query: request.Query, Limit: limit}
 	if request.IncludeChain {
 		return api.service.RecallContextChain(ctx, app.ContextRecallChainOptions{ContextRecallOptions: options, Cursor: request.Cursor})

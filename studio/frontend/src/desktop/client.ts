@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 生成绑定与传输 DTO。
- * [OUTPUT]: 统一调用工作台宿主方法，包括显式目标交接查询。
+ * [OUTPUT]: 统一调用工作台宿主方法，包括显式目标交接查询与持久任务创建。
  * [POS]: 组件通过此处连接 App 和事件出口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -149,6 +149,8 @@ import type {
   ReviewedTaskPlanPrepareReceipt,
   ReviewedTaskPlanSaveRequest,
   ReviewedTaskPlanSaveReceipt,
+  TaskCreateRequest,
+  TaskCreateReceipt,
   TaskListRequest,
   TaskTimelinePage,
   TaskTimelineRequest,
@@ -331,6 +333,10 @@ export const desktop = {
     call(() => DesktopAPI.PreviewPlannerCandidate(request)),
   previewTaskPlan: (request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView> =>
     call(() => DesktopAPI.PreviewTaskPlan(request)),
+  taskCreationAvailable: () => bridgeMode() === "wails" || bridgeMode() === "http",
+  createTask: (request: TaskCreateRequest): Promise<TaskCreateReceipt> =>
+    bridgeMode() === "wails" || bridgeMode() === "http" ? call(() => DesktopAPI.CreateTask(request))
+      : Promise.reject(new Error("当前连接不支持创建持久任务。")),
   listTasks: (request: TaskListRequest): Promise<TaskListPage> =>
     call(() => DesktopAPI.ListTasks(request)),
   getTask: (request: TaskContextReadRequest): Promise<TaskDetail> =>

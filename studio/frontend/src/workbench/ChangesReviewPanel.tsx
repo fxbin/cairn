@@ -1,6 +1,6 @@
 /**
  * INPUT: workspace 路径、ChangeSet 变更列表、选中文件、桌面只读差异接口及审查备注回调。
- * OUTPUT: Diff 卡片按工作区、变更范围及最新请求展示；旧响应不会覆盖当前审查。
+ * OUTPUT: Diff 卡片按工作区、变更范围及最新请求展示（未暂存视图含未跟踪差异）；旧响应不会覆盖当前审查。
  * POS: studio/frontend/src/workbench 变更审查子视图，由 SidecarWorkbench 承载渲染。
  *
  * Author: fxbin
@@ -189,7 +189,7 @@ async function fetchEntryDiff(
     if (scope === "all") {
       return await desktop.diffFile(workspace, entry.relative);
     }
-    return await desktop.diffFile(workspace, entry.relative, scope);
+    return await desktop.diffFile(workspace, entry.relative, scope === "unstaged" && entry.status === "untracked" ? "untracked" : scope);
   } catch (err) {
     if (!isCurrent() || entry.status !== "untracked" || scope === "staged") {
       throw err;

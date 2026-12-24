@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前主 Run、工作区、运行证据和标签动作。
- * [OUTPUT]: 伴随工作台的文件、证据、只读宿主观察、队列和旁路讨论标签。
+ * [OUTPUT]: 伴随工作台的文件、证据、只读宿主观察、队列和旁路讨论标签及按请求代次绑定的快捷文件查找。
  * [POS]: 旁路面板通过独立桌面入口操作旁路；其余面板消费原运行投影。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -75,6 +75,12 @@ interface FlatFileItem {
   size?: number;
 }
 
+// 请求对象作为读取代次，不能被查询词或加载结果本身改变。
+type QuickFileRequest = { workspace: string };
+type QuickFileIndex =
+  | { request: QuickFileRequest; status: "ready"; files: FlatFileItem[] }
+  | { request: QuickFileRequest; status: "failed"; error: string };
+
 const SIDECAR_WIDTH_STORAGE_KEY = "cairn.gui.sidecarWidth";
 const DEFAULT_SIDECAR_WIDTH = 500;
 const DEFAULT_DISCUSSION_SIDECAR_WIDTH = 420;
@@ -126,7 +132,7 @@ function flattenFileTree(node: FileNode | null, limit = 1500): FlatFileItem[] {
       }
       continue;
     }
-    if (current.relative && current.relative !== ".") {
+    if ((current.kind === "file" || current.kind === "symlink") && current.relative && current.relative !== ".") {
       const slashIdx = current.relative.lastIndexOf("/");
       items.push({
         name: current.name,
@@ -554,11 +560,23 @@ export default function SidecarWorkbench({
 }: SidecarWorkbenchProps) {
   const [customWidth, setCustomWidth] = useState<number | null>(readSavedSidecarWidth);
   const [resizing, setResizing] = useState(false);
-  const [quickQuery, setQuickQuery] = useState("");
-  const [quickFocused, setQuickFocused] = useState(false);
+  const [queryState, setQueryState] = useState({ workspace, value: "" });
   const [quickIndex, setQuickIndex] = useState(0);
-  const [flatFiles, setFlatFiles] = useState<FlatFileItem[] | null>(null);
-  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [fileRequest, setFileRequest] = useState<QuickFileRequest | null>(null);
+  const [fileIndex, setFileIndex] = useState<QuickFileIndex | null>(null);
+  const quickQuery = queryState.workspace === workspace ? queryState.value : "";
+  const setQuickQuery = (value: string) => { setQueryState({ workspace, value }); setQuickIndex(0); };
+  const currentIndex = fileRequest?.workspace === workspace && fileIndex?.request === fileRequest ? fileIndex : null;
+  const flatFiles = currentIndex?.status === "ready" ? currentIndex.files : null;
+  const loadingFiles = fileRequest?.workspace === workspace && !currentIndex;
+  const requestIndex = (refresh = false) => {
+    if (!workspace || typeof desktop.listFileTree !== "function" || (refresh && loadingFiles)) return;
+    // 聚焦、输入只请求一次；刷新显式换代，立即使旧结果失效。
+    const next: QuickFileRequest = { workspace };
+    setFileRequest((previous) => !refresh && previous?.workspace === workspace ? previous : next);
+    if (refresh) setQuickIndex(0);
+  };
+  const quickComposing = useRef(false);
   const asideRef = useRef<HTMLElement>(null);
   const omniboxRef = useRef<HTMLInputElement>(null);
 
@@ -569,10 +587,11 @@ export default function SidecarWorkbench({
 
   // 切换工作区时清空缓存的快速文件索引与检索词，防止跨工作区残留。
   useEffect(() => {
-    setFlatFiles(null);
-    setQuickQuery("");
+    setFileRequest(null);
+    setFileIndex(null);
+    setQueryState({ workspace, value: "" });
     setQuickIndex(0);
-    setLoadingFiles(false);
+    quickComposing.current = false;
   }, [workspace]);
 
   // 响应 ⌘P 或新建标签页时的搜索框自动聚焦信号。
@@ -583,34 +602,21 @@ export default function SidecarWorkbench({
     }
   }, [omniboxFocusRevision, activeTab.kind]);
 
-  // 仅在用户在启动台聚焦搜索框或输入关键字时按需拉取文件树，避免无关挂载开销。
+  // 请求代次与工作区之外的状态变化（打字、加载、结果）不取消当前只读请求。
   useEffect(() => {
-    if (
-      activeTab.kind !== "workbench" ||
-      (!quickFocused && !quickQuery.trim()) ||
-      flatFiles !== null ||
-      loadingFiles ||
-      !workspace ||
-      typeof desktop.listFileTree !== "function"
-    ) {
-      return;
-    }
+    if (!fileRequest || fileRequest.workspace !== workspace) return;
     let alive = true;
-    setLoadingFiles(true);
-    void Promise.resolve(desktop.listFileTree(workspace))
+    void Promise.resolve().then(() => desktop.listFileTree(workspace))
       .then((tree) => {
-        if (alive) setFlatFiles(flattenFileTree(tree));
+        if (!alive) return;
+        if (tree.kind !== "dir") throw new Error("当前工作区目录不可读取。");
+        setFileIndex({ request: fileRequest, status: "ready", files: flattenFileTree(tree) });
       })
-      .catch(() => {
-        if (alive) setFlatFiles([]);
-      })
-      .finally(() => {
-        if (alive) setLoadingFiles(false);
+      .catch((error: unknown) => {
+        if (alive) setFileIndex({ request: fileRequest, status: "failed", error: error instanceof Error ? error.message : String(error) });
       });
-    return () => {
-      alive = false;
-    };
-  }, [activeTab.kind, quickFocused, quickQuery, flatFiles, loadingFiles, workspace]);
+    return () => { alive = false; };
+  }, [fileRequest, workspace]);
 
   const quickMatches = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
@@ -632,10 +638,6 @@ export default function SidecarWorkbench({
     scored.sort((a, b) => a.score - b.score || a.item.relative.length - b.item.relative.length);
     return scored.slice(0, 8).map((entry) => entry.item);
   }, [flatFiles, quickQuery]);
-
-  useEffect(() => {
-    setQuickIndex(0);
-  }, [quickQuery]);
 
   const isWideCodeTab =
     activeTab.kind === "changes" || activeTab.kind === "files" || activeTab.kind === "file";
@@ -845,12 +847,15 @@ export default function SidecarWorkbench({
                   aria-label="快速搜索或打开工作区文件"
                   value={quickQuery}
                   placeholder="搜索工作区文件名或路径，回车直接新标签打开…"
-                  onFocus={() => setQuickFocused(true)}
-                  onBlur={() => {
-                    window.setTimeout(() => setQuickFocused(false), 150);
-                  }}
-                  onChange={(e) => setQuickQuery(e.target.value)}
+                  onFocus={() => { quickComposing.current = false; requestIndex(); }}
+                  onCompositionStart={() => { quickComposing.current = true; }}
+                  onCompositionEnd={() => { quickComposing.current = false; }}
+                  onChange={(e) => { setQuickQuery(e.target.value); requestIndex(); }}
                   onKeyDown={(e) => {
+                    if (quickComposing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                      e.stopPropagation();
+                      return;
+                    }
                     if (e.key === "ArrowDown" && quickMatches.length > 0) {
                       e.preventDefault();
                       setQuickIndex((i) => (i + 1) % quickMatches.length);
@@ -869,11 +874,13 @@ export default function SidecarWorkbench({
               </div>
               {quickQuery.trim() && (
                 <div className="wb-launcher-omnibox-results" role="listbox" aria-label="文件匹配结果">
-                  {loadingFiles && <div className="wb-launcher-omni-empty">正在读取工作区文件索引…</div>}
-                  {!loadingFiles && quickMatches.length === 0 && (
-                    <div className="wb-launcher-omni-empty">未找到匹配「{quickQuery.trim()}」的工作区文件</div>
+                  {loadingFiles && <div className="wb-launcher-omni-empty" role="status">正在读取工作区文件索引…</div>}
+                  {currentIndex?.status === "failed" && <div className="wb-launcher-omni-empty" role="alert">文件索引读取失败：{currentIndex.error}</div>}
+                  {currentIndex?.status === "ready" && quickMatches.length === 0 && (
+                    <div className="wb-launcher-omni-empty">本次有界索引未找到匹配「{quickQuery.trim()}」的工作区文件</div>
                   )}
-                  {!loadingFiles &&
+                  {currentIndex && <button type="button" className="wb-launcher-mini-btn" onClick={() => requestIndex(true)}>重新读取文件索引</button>}
+                  {currentIndex?.status === "ready" &&
                     quickMatches.map((item, idx) => (
                       <button
                         key={item.relative}

@@ -1,5 +1,5 @@
 // [INPUT]: 已持久领取、Task 绑定以及现有 Workflow 和 Run 日志事实。
-// [OUTPUT]: 只读区分待对账、不同来源及已核验的 Workflow；不授予重派许可。
+// [OUTPUT]: 只读区分 Run 操作或 Workflow 步骤待对账、不同来源及已核验的 Workflow；不授予重派许可。
 // [POS]: App 复用 Task / Workflow 投影，不新增运行事实源。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -96,6 +96,8 @@ func reconcileObservedScheduleDispatch(ctx context.Context, scope TaskScope, cla
 	view.State, view.Reason = "workflow_verified", ""
 	if attached.PendingReconcile != nil {
 		view.State, view.Reason = "needs_reconciliation", "workflow_operation_unresolved"
+	} else if len(attached.RequiresReconcile) != 0 {
+		view.State, view.Reason = "needs_reconciliation", "workflow_step_reconciliation_pending"
 	}
 	if index := attached.ResumeIndex; index >= 0 && index < len(attached.Steps) {
 		step := attached.Steps[index]

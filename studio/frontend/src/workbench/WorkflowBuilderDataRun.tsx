@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 已冻结版本与用户逐根节点粘贴的小段文本。
+ * [INPUT]: 已冻结版本与用户逐根节点粘贴的小段文本；普通本地预览提前核对整包字节。
  * [OUTPUT]: 可确认的操作、依赖及实际文本结果，可选仅摘要回执。
  * [POS]: 默认本地运算；可选模型和排期均由独立范围确认。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -23,6 +23,16 @@ const states: Record<string, string> = {
 const reasons: Record<string, string> = {
   empty_input: "存在空文本", output_limit_exceeded: "输出超过大小限制",
 };
+
+const maxDataBindingBytes = 16 * 1024;
+
+/** 按桌面 Go JSON 编码口径计算本地文本绑定整包字节，不改传入文本。 */
+function dataBindingBytes(bindings: BuilderDataRunRequest["bindings"]): number {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const payload = JSON.stringify({ bindings: bindings.map(binding => binding.text === undefined ? binding : { ...binding, text: decoder.decode(encoder.encode(binding.text)) }) });
+  return encoder.encode(payload.replace(/[<>&\u2028\u2029]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"))).length;
+}
 
 /** 明确预览并确认本地计算；切换冻结版本由父组件卸载。 */
 export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace: string; draft: BuilderReviewView }) {
@@ -56,8 +66,10 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
     return { workspace, draft_id: draft.id, revision: draft.revision, draft_digest: draft.review.digest, bindings };
   }
 
+  const bindingBytes = dataBindingBytes(makeRequest().bindings);
+
   async function preview() {
-    if (!supported || !roots.every((node) => texts.has(node.id)) || inFlight.current) return;
+    if (!supported || !roots.every((node) => texts.has(node.id)) || bindingBytes > maxDataBindingBytes || inFlight.current) return;
     const request = makeRequest();
     inFlight.current = true;
     setBusy(true);
@@ -71,7 +83,7 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
         view.draft_digest !== request.draft_digest) throw new Error("unexpected review scope");
       setReview({ request, view });
     } catch {
-      setError("无法预览。请核对冻结版本和输入，所有绑定合计须小于 16 KiB。");
+      setError("无法预览。请核对冻结版本和输入，所有绑定整包合计不得超过 16 KiB。");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -113,7 +125,9 @@ export default function WorkflowBuilderDataRun({ workspace, draft }: { workspace
             setReview(null); setResult(null); setError(""); setRecord(false);
           }} />
         </label>)}
-        <button type="button" disabled={!roots.every((node) => Boolean(texts.get(node.id)))} onClick={() => void preview()}>预览文本运算</button>
+        <p>本地绑定（含 JSON 字段） {bindingBytes} / {maxDataBindingBytes} 字节</p>
+        {bindingBytes > maxDataBindingBytes && <p role="alert">普通本地绑定超过 16 KiB，请缩短输入后预览。</p>}
+        <button type="button" disabled={!roots.every((node) => Boolean(texts.get(node.id))) || bindingBytes > maxDataBindingBytes} onClick={() => void preview()}>预览文本运算</button>
         {review && <>
           <ol aria-label="已审阅的文本运算">{review.view.steps.map((step) => <li key={step.node_id}>
             <strong>{step.node_id}</strong>：{step.operation ? operations[step.operation] ?? step.operation : "等待人工"}

@@ -1,5 +1,5 @@
 // [INPUT]: 显式技能根、受限视图和共享内容合同。
-// [OUTPUT]: 发现并加载绑定来源与摘要的正文和资源。
+// [OUTPUT]: 发现并加载绑定来源与摘要的正文和资源；区分作者布尔声明与兼容解析提示。
 // [POS]: 技能目录事实与只读资源校验。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -81,13 +81,14 @@ type SkillCatalog struct {
 
 // skillFrontmatter 只解释内容格式与调用可见性，allowed-tools 和其他客户端扩展不授予能力。
 type skillFrontmatter struct {
-	Name          string            `yaml:"name"`
-	Description   string            `yaml:"description"`
-	License       string            `yaml:"license"`
-	Compatibility string            `yaml:"compatibility"`
-	Metadata      map[string]string `yaml:"metadata"`
-	ManualOnly    bool              `yaml:"disable-model-invocation"`
-	UserInvocable *bool             `yaml:"user-invocable"`
+	Name                  string            `yaml:"name"`
+	Description           string            `yaml:"description"`
+	License               string            `yaml:"license"`
+	Compatibility         string            `yaml:"compatibility"`
+	Metadata              map[string]string `yaml:"metadata"`
+	ManualOnly            bool              `yaml:"disable-model-invocation"`
+	UserInvocable         *bool             `yaml:"user-invocable"`
+	declaredUserInvocable *bool
 }
 
 // ValidSkillName 校验可移植技能名称，禁止路径字符及连续连字符。
@@ -120,14 +121,21 @@ func parseSkill(raw []byte, directoryName string) (skillFrontmatter, string, err
 		return metadata, "", errors.New("invalid skill frontmatter")
 	}
 	fields := document.Content[0].Content
+	hasExplicitUserInvocable := false
 	for index := 0; index+1 < len(fields); index += 2 {
 		key, value := fields[index].Value, fields[index+1]
+		if key == "user-invocable" && value.ShortTag() == "!!bool" {
+			hasExplicitUserInvocable = true
+		}
 		if (key == "name" || key == "description" || key == "compatibility" || key == "license") && (value.Kind != yaml.ScalarNode || value.Tag != "!!str") {
 			return metadata, "", errors.New("skill metadata text fields must be strings")
 		}
 	}
 	if err := document.Decode(&metadata); err != nil {
 		return metadata, "", errors.New("invalid skill frontmatter")
+	}
+	if hasExplicitUserInvocable {
+		metadata.declaredUserInvocable = metadata.UserInvocable
 	}
 	if !ValidSkillName(metadata.Name) || metadata.Name != directoryName {
 		return metadata, "", errors.New("skill name must match its directory")

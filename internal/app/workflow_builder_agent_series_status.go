@@ -1,5 +1,5 @@
 // [INPUT]: 工作区、状态目录及一次已明确启动的有限 Agent 周期 ID。
-// [OUTPUT]: 按持久化确认、退出、领取和 Workflow/Run 核对的时隙状态，以及退出后仍待查看的事项。
+// [OUTPUT]: 按持久化确认、退出、领取和 Workflow/Run 核对的时隙状态；领取标识不代表已启动。
 // [POS]: 只读冷查，不读 Provider 配置、不派发、不推测前台进程或验收结果。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -74,15 +74,16 @@ type BuilderAgentSeriesExitStatus struct {
 
 // BuilderAgentSeriesSlotStatus 区分已证实的时隙状态与退出后只读复查事项。
 type BuilderAgentSeriesSlotStatus struct {
-	Index          int        `json:"index"`
-	At             time.Time  `json:"at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	ClaimedAt      *time.Time `json:"claimed_at,omitempty"`
-	State          string     `json:"state"`
-	WorkflowID     string     `json:"workflow_id,omitempty"`
-	WorkflowPhase  string     `json:"workflow_phase,omitempty"`
-	RunIDs         []string   `json:"run_ids,omitempty"`
-	PostExitReview string     `json:"post_exit_review,omitempty"`
+	Index           int        `json:"index"`
+	At              time.Time  `json:"at"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	ClaimedAt       *time.Time `json:"claimed_at,omitempty"`
+	ClaimedLaunchID string     `json:"claimed_launch_id,omitempty"`
+	State           string     `json:"state"`
+	WorkflowID      string     `json:"workflow_id,omitempty"`
+	WorkflowPhase   string     `json:"workflow_phase,omitempty"`
+	RunIDs          []string   `json:"run_ids,omitempty"`
+	PostExitReview  string     `json:"post_exit_review,omitempty"`
 }
 
 // ReadBuilderAgentSeries projects only persisted records and proven Run identities.
@@ -182,7 +183,8 @@ func (service Service) readBuilderAgentSlot(ctx context.Context, scope WorkflowS
 	if err != nil {
 		return view, err
 	}
-	expected := builderAgentWorkflowID(spec.WorkspaceHash, builderAgentSlotLaunchID(slot))
+	launchID := builderAgentSlotLaunchID(slot)
+	expected := builderAgentWorkflowID(spec.WorkspaceHash, launchID)
 	raw, err := json.Marshal(builderAgentSlotClaim{series.Digest, expected, slot})
 	if err != nil || claim.RevokedAt != nil || claim.Digest != fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) ||
 		!bytes.Equal(claim.Body, raw) || claim.ConfirmedAt.Before(series.ConfirmedAt) ||
@@ -190,6 +192,7 @@ func (service Service) readBuilderAgentSlot(ctx context.Context, scope WorkflowS
 		return view, ErrStateCorrupt
 	}
 	view.ClaimedAt = &claim.ConfirmedAt
+	view.ClaimedLaunchID = launchID
 	view.State = "claimed_workflow_unconfirmed"
 	wf, err := service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, expected)
 	if errors.Is(err, ErrWorkflowNotFound) {

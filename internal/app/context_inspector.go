@@ -1,5 +1,5 @@
 // [INPUT]: 同一工作区的主 Run 和已校验的 Journal。
-// [OUTPUT]: 有来源的用量、检查点、固定内容数量与手动压缩回执，不包含消息正文。
+// [OUTPUT]: 有来源的用量、检查点、固定内容数量与手动压缩回执；终态不再显示活动压缩队列。
 // [POS]: 只读证据投影；不承诺现在的请求大小或 Provider 未回报的数据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -170,6 +170,8 @@ func (service Service) InspectContext(ctx context.Context, options ManualCompact
 	if last := view.LastManualCompaction; last != nil && last.Status == "queued" && projection.Terminal() {
 		// 终态可证明请求不会再执行；没有压缩结果事件，不伪造回执。
 		last.Status = "run_closed"
+		view.PendingCompactionSeq = 0
+		view.PendingCompaction = nil
 	}
 	return view, nil
 }

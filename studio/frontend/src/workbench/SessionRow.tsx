@@ -1,6 +1,6 @@
 /**
  * INPUT: 单条运行视图 RunHistoryView、选中状态、树形缩进/子运行数量与管理回调。
- * OUTPUT: 侧栏会话树节点、可读的选中及运行状态，以及打开会话的激活来源。
+ * OUTPUT: 侧栏会话树节点、可读的选中及运行状态，以及打开会话的激活来源与输入法安全重命名。
  * POS: studio/frontend/src/workbench 左侧项目与会话树叶子行组件。
  *
  * Author: fxbin
@@ -91,6 +91,7 @@ export default function SessionRow({
   const [title, setTitle] = useState(run.title || run.task);
   const [busy, setBusy] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
+  const composingTitle = useRef(false);
   const statusId = useId();
   const badge = resolveSessionBadge(run);
   const compactDate = formatCompactRunDate(run.updated_at || run.created_at);
@@ -157,7 +158,13 @@ export default function SessionRow({
             aria-label="会话名称"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            onCompositionStart={() => { composingTitle.current = true; }}
+            onCompositionEnd={() => { composingTitle.current = false; }}
             onKeyDown={(e) => {
+              if (composingTitle.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                e.stopPropagation();
+                return;
+              }
               if (e.key === "Enter" && title.trim()) {
                 void act(() => onRename(title.trim()));
               }
@@ -242,6 +249,7 @@ export default function SessionRow({
               <button
                 type="button"
                 onClick={() => {
+                  composingTitle.current = false;
                   setTitle(run.title || run.task);
                   setEditing(true);
                   setMenu(false);
