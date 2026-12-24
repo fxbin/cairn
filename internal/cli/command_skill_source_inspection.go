@@ -1,4 +1,4 @@
-// [INPUT]: 单个显式技能源目录，可选内容包覆盖对照或有界文本资源合同。
+// [INPUT]: 单个显式技能源目录，可选内容包覆盖对照、观察覆盖门或有界文本资源合同。
 // [OUTPUT]: 源包声明与规模，或覆盖和文本核验聚合；不返回文件名称、路径或正文。
 // [POS]: 离线作者预检，不授予安装或激活权限，不接收审计或配置参数。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -22,11 +22,12 @@ func (command Command) inspectSkillSource(ctx context.Context, args []string) in
 	flags := flag.NewFlagSet(label, flag.ContinueOnError)
 	flags.SetOutput(command.Stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(command.Stderr, "Usage: cairn skills inspect-source <local-directory> [--compare-content-package | --require-text-resource <path> ...] [--json]")
+		fmt.Fprintln(command.Stderr, "Usage: cairn skills inspect-source <local-directory> [--compare-content-package [--require-exact-content-package] | --require-text-resource <path> ...] [--json]")
 		flags.PrintDefaults()
 	}
 	asJSON := flags.Bool("json", false, "write NDJSON to stdout")
 	compare := flags.Bool("compare-content-package", false, "compare the validated package.yaml payload in this same source directory")
+	exact := flags.Bool("require-exact-content-package", false, "require matching package name, exact SKILL.md and no uncovered observed files (non-atomic); requires comparison")
 	const textRequirement = "require-text-resource"
 	var required []string
 	var tooMany bool
@@ -47,6 +48,10 @@ func (command Command) inspectSkillSource(ctx context.Context, args []string) in
 	}
 	if flags.NArg() != 1 || strings.TrimSpace(flags.Arg(0)) == "" {
 		flags.Usage()
+		return ExitUsage
+	}
+	if *exact && !*compare {
+		fmt.Fprintln(command.Stderr, label+" failed: --require-exact-content-package requires --compare-content-package")
 		return ExitUsage
 	}
 	if tooMany || *compare && len(required) != 0 {
@@ -83,13 +88,20 @@ func (command Command) inspectSkillSource(ctx context.Context, args []string) in
 			return exitFor(err)
 		}
 		if *asJSON {
-			return command.writeJSONOutput(label, report)
+			if code := command.writeJSONOutput(label, report); code != ExitOK {
+				return code
+			}
+		} else {
+			fmt.Fprintf(command.Stdout, "Payload files matched: %d; additional source files not declared: %d\n",
+				report.PayloadFilesMatched, report.SourceFilesNotInPayload)
+			fmt.Fprintf(command.Stdout, "Package name matches skill: %t; SKILL.md exact match: %t\n",
+				report.PackageNameMatchesSkill, report.SkillDocumentExactMatch)
+			fmt.Fprintln(command.Stdout, "Separate inspectors reopened the source path; observations are non-atomic. The root package.yaml envelope is excluded. No installation, activation, or runtime compatibility checked.")
 		}
-		fmt.Fprintf(command.Stdout, "Payload files matched: %d; additional source files not declared: %d\n",
-			report.PayloadFilesMatched, report.SourceFilesNotInPayload)
-		fmt.Fprintf(command.Stdout, "Package name matches skill: %t; SKILL.md exact match: %t\n",
-			report.PackageNameMatchesSkill, report.SkillDocumentExactMatch)
-		fmt.Fprintln(command.Stdout, "Separate inspectors reopened the source path; observations are non-atomic. The root package.yaml envelope is excluded. No installation, activation, or runtime compatibility checked.")
+		if *exact && (!report.PackageNameMatchesSkill || !report.SkillDocumentExactMatch || report.SourceFilesNotInPayload != 0) {
+			fmt.Fprintln(command.Stderr, label+" failed: exact content package coverage requirements not met")
+			return ExitFailed
+		}
 		return ExitOK
 	}
 	report, err := command.Service.InspectSkillSource(ctx, flags.Arg(0))
