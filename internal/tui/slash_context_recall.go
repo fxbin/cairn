@@ -1,6 +1,6 @@
 // [INPUT]: 用户显式发起的检索词、当前主 Run 和工作区。
 // [OUTPUT]: 只读的脱敏命中及来源位置。
-// [POS]: 界面结果不会写到 Journal 或发送给 Provider。
+// [POS]: 支持 Unicode 空白分隔的只读命令；结果不会写到 Journal、误入任务队列或发送给 Provider。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 当前运行历史的终端查找。
@@ -9,7 +9,6 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fxbin/cairn/internal/app"
@@ -23,11 +22,10 @@ type contextRecallResult struct {
 
 // contextRecallCommand 在输入、执行与审批时拦截只读检索命令，不送入任务队列。
 func (console *RunConsole) contextRecallCommand(text string) (bool, tea.Cmd) {
-	name, query, _ := strings.Cut(strings.TrimSpace(text), " ")
-	if name != "/recall" {
+	prefix, query := splitWorkloadPrefix(text, 1)
+	if len(prefix) != 1 || prefix[0] != "/recall" {
 		return false, nil
 	}
-	query = strings.TrimSpace(query)
 	runID := console.sideCurrentSource()
 	if query == "" || runID == "" {
 		console.appendLine(warnStyle.Render("用法: /recall <关键词>。需要已知的主 Run。"))
