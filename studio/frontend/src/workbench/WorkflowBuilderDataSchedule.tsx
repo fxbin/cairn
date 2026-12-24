@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 精确草案与用户同意提供的文本、周期 ID 和有限时窗。
- * [OUTPUT]: 独立周期预览与前台启动请求，不把请求当作执行成功。
+ * [OUTPUT]: 总时窗预检、独立周期预览与前台启动请求，不把请求当作执行成功。
  * [POS]: 只在 Studio 进程存活时等待，不安装、不补跑。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -29,8 +29,10 @@ export default function WorkflowBuilderDataSchedule({ data, setParentLocked }: {
     { label: "窗口（分钟）", value: window, set: setWindow, min: 1, max: Math.max(1, Number(interval)) },
     { label: "次数", value: count, set: setCount, min: 2, max: 8 },
   ];
-  const valid = id.trim() !== "" && fields.every(({ value, min, max }) =>
+  const fieldsValid = fields.every(({ value, min, max }) =>
     Number.isSafeInteger(Number(value)) && Number(value) >= min && Number(value) <= max);
+  const spanMinutes = (Number(count) - 1) * Number(interval) + Number(window);
+  const valid = id.trim() !== "" && fieldsValid && spanMinutes < 1440;
 
   function change(set: (next: string) => void, next: string) {
     if (busy.current) return;
@@ -89,6 +91,7 @@ export default function WorkflowBuilderDataSchedule({ data, setParentLocked }: {
       {fields.map(({ label, value, set, min, max }) => <label key={label}>{label}
         <input type="number" min={min} max={max} step="1" value={value} onChange={(e) => change(set, e.target.value)} />
       </label>)}
+      {fieldsValid && spanMinutes >= 1440 && <p role="alert">全部时隙跨度 {spanMinutes} 分钟。首次须在未来且全部窗口须在未来 24 小时内，因此总跨度必须小于 1440 分钟。</p>}
       <button type="button" disabled={!valid || !first} onClick={() => void submit(false)}>预览有限周期</button>
       {preview && <>
         <p>固定草案版本 {preview.view.review.draft_revision}，每轮使用相同的文本与操作。</p>
