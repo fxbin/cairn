@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 已固定 Agent 草案、手填未来窗口和独立周期授权。
- * [OUTPUT]: 同进程等待与取消状态，以及已核验的每槽 Workflow/Run。
+ * [OUTPUT]: 同进程等待与取消状态、前台观察失败提示及已核验的每槽 Workflow/Run。
  * [POS]: 不注册后台调度、不补发、不把等待状态当成持久回执。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -36,6 +36,7 @@ export default function WorkflowBuilderAgentSeries({ workspace, draft, onOpenRun
   const [review, setReview] = useState<{ request: BuilderAgentSeriesRequest; view: BuilderAgentSeriesPreview } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [observationFailed, setObservationFailed] = useState(false);
   const lock = useRef(false);
   const outcome = useRef(onOutcome);
   outcome.current = onOutcome;
@@ -51,9 +52,10 @@ export default function WorkflowBuilderAgentSeries({ workspace, draft, onOpenRun
         const current = await desktop.observeStudioBuilderAgentSeries(workspace);
         if (disposed || lock.current) return;
         setStatus(current);
+        setObservationFailed(false);
         if (active && !running(current.state)) outcome.current?.();
       } catch {
-        if (!disposed) setError("暂时无法读取前台状态。已发生的 Run 请查工作流历史。");
+        if (!disposed && !lock.current) setObservationFailed(true);
       } finally {
         pending = false;
       }
@@ -102,7 +104,10 @@ export default function WorkflowBuilderAgentSeries({ workspace, draft, onOpenRun
       setError(action === "preview" ? "无法预览。请核对 Agent 预设、草案和未来 24 小时内的 2–8 个窗口。"
         : "未能确认本次操作结果，请先重新读取前台状态或核对工作流历史，不要重复提交。");
       if (action !== "preview") {
-        try { setStatus(await desktop.observeStudioBuilderAgentSeries(workspace)); } catch { /* 保留已知回执 */ }
+        try {
+          setStatus(await desktop.observeStudioBuilderAgentSeries(workspace));
+          setObservationFailed(false);
+        } catch { /* 保留已知回执 */ }
       }
     } finally {
       lock.current = false; setBusy(false);
@@ -140,6 +145,7 @@ export default function WorkflowBuilderAgentSeries({ workspace, draft, onOpenRun
         : <code key={id}>{id}</code>)}
     </li>)}</ul> : null}
     {status?.skipped?.length ? <p>未执行的时隙：{status.skipped.join("、")}</p> : null}
+    {observationFailed && <p role="alert">暂时无法读取前台状态。已发生的 Run 请查工作流历史。</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
 }
