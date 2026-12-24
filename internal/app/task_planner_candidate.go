@@ -1,4 +1,4 @@
-// [INPUT]: 当前选中任务和来自已给定、未受信任的离线规划候选。
+// [INPUT]: 当前选中任务和成员名精确且无重复的未受信任离线规划候选。
 // [OUTPUT]: 固定作用域和版本的只读对照，不保存或下发执行。
 // [POS]: 独立于 TaskPlan 审阅保存及运行入口，不调用 Provider 或工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/contract"
 )
 
@@ -75,6 +76,10 @@ func decodeTaskPlannerCandidate(raw []byte) ([]TaskPlannerSuggestion, error) {
 	if len(raw) == 0 || len(raw) > TaskPlannerCandidateMaxBytes || !utf8.Valid(raw) {
 		return nil, invalid
 	}
+	normalized, err := canonicaljson.NormalizeObjectMembers(raw)
+	if err != nil || !taskPlannerCandidateMembersExact(normalized) {
+		return nil, invalid
+	}
 	var input struct {
 		Suggestions []TaskPlannerSuggestion `json:"suggestions"`
 	}
@@ -112,6 +117,33 @@ func decodeTaskPlannerCandidate(raw []byte) ([]TaskPlannerSuggestion, error) {
 		seen[key] = struct{}{}
 	}
 	return input.Suggestions, nil
+}
+
+// taskPlannerCandidateMembersExact 只检查解码后的精确成员名称；有效值、缺省与空值仍由原候选校验处理。
+func taskPlannerCandidateMembersExact(normalized []byte) bool {
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(normalized, &envelope) != nil {
+		return false
+	}
+	for key := range envelope {
+		if key != "suggestions" {
+			return false
+		}
+	}
+	var entries []map[string]json.RawMessage
+	if raw, exists := envelope["suggestions"]; exists && json.Unmarshal(raw, &entries) != nil {
+		return false
+	}
+	for _, entry := range entries {
+		for key := range entry {
+			switch key {
+			case "phase", "goal", "checkpoint":
+			default:
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // taskPlannerTextAllowed 不将可识别的凭据、控制字符、超长正文放入只读候选。

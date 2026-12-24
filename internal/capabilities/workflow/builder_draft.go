@@ -1,4 +1,4 @@
-// [INPUT]: 显式自然语言需求及不受信任的有界流程建议。
+// [INPUT]: 显式自然语言需求及成员名精确、无重复的有界新流程建议。
 // [OUTPUT]: 可复核的标准依赖图与建议周期，不是可执行定义。
 // [POS]: 不接受脚本、命令、权限或触发设置，不写状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/contract"
 )
 
@@ -71,8 +72,48 @@ func ReviewBuilderDraft(workspaceHash, intent string, raw []byte) (ReviewedBuild
 	if err != nil {
 		return ReviewedBuilderDraft{}, err
 	}
+	if err := validateBuilderProposalMembers(raw); err != nil {
+		return ReviewedBuilderDraft{}, err
+	}
 	sum := sha256.Sum256([]byte(intent))
 	return RestoreBuilderDraft(workspaceHash, fmt.Sprintf("sha256:%x", sum), raw)
+}
+
+// validateBuilderProposalMembers 拒绝新候选的歧义 JSON 成员，不改变原始草案摘要口径。
+func validateBuilderProposalMembers(raw []byte) error {
+	invalid := fmt.Errorf("%w: unexpected builder proposal field or shape", ErrConflict)
+	if len(raw) == 0 || len(raw) > BuilderProposalLimit || !utf8.Valid(raw) {
+		return invalid
+	}
+	normal, err := canonicaljson.NormalizeObjectMembers(raw)
+	if err != nil {
+		return invalid
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(normal, &root) != nil {
+		return invalid
+	}
+	for key := range root {
+		switch key {
+		case "name", "nodes", "suggested_interval_minutes":
+		default:
+			return invalid
+		}
+	}
+	var nodes []map[string]json.RawMessage
+	if json.Unmarshal(root["nodes"], &nodes) != nil {
+		return invalid
+	}
+	for _, node := range nodes {
+		for key := range node {
+			switch key {
+			case "id", "kind", "goal", "depends_on":
+			default:
+				return invalid
+			}
+		}
+	}
+	return nil
 }
 
 // RestoreBuilderDraft 从冻结的需求摘要重算只读草案，不需要保存需求原文。
