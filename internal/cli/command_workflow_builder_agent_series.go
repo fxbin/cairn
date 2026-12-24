@@ -1,5 +1,5 @@
 // [INPUT]: 已冻结草案、命名 Provider 和有限的明确时隙。
-// [OUTPUT]: 前台审阅、实际时隙的 Workflow/Run，以及退出后需要人工查看的只读入口。
+// [OUTPUT]: 前台审阅、实际时隙的 Workflow/Run，及已核验领取标识与退出后只读查看入口。
 // [POS]: 不安装后台任务、不补跑、不通过人工验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -110,6 +110,8 @@ func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, arg
 		fmt.Fprintf(command.Stdout, "Slot %d: %s to %s · %s", slot.Index, slot.At.Format(time.RFC3339), slot.ExpiresAt.Format(time.RFC3339), slot.State)
 		if slot.WorkflowID != "" {
 			fmt.Fprintf(command.Stdout, " · workflow %s (%s)", slot.WorkflowID, slot.WorkflowPhase)
+		} else if slot.ClaimedLaunchID != "" {
+			fmt.Fprintf(command.Stdout, " · reserved launch ID %s (claim only; workflow unconfirmed)", slot.ClaimedLaunchID)
 		}
 		if len(slot.RunIDs) > 0 {
 			fmt.Fprintf(command.Stdout, " · runs %s", strings.Join(slot.RunIDs, ", "))
@@ -120,6 +122,9 @@ func (command Command) workflowBuilderAgentSeriesStatus(ctx context.Context, arg
 		}
 		if slot.WorkflowID == "" {
 			fmt.Fprintln(command.Stdout, "  Claim recorded; workflow not confirmed. Reconcile the claim; do not retry dispatch.")
+			if slot.ClaimedLaunchID != "" {
+				fmt.Fprintf(command.Stdout, "  Inspect: cairn workflow builder-agent-status %s (use the same workspace and state directory)\n", slot.ClaimedLaunchID)
+			}
 		} else {
 			fmt.Fprintf(command.Stdout, "  Inspect: cairn workflow status %s (use the same workspace and state directory)\n", slot.WorkflowID)
 		}
