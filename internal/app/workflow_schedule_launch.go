@@ -1,4 +1,4 @@
-// [INPUT]: 通过既有审阅确认的完整工作区和确切一次性时隙。
+// [INPUT]: 通过既有审阅确认的完整工作区、确切一次性时隙与未回退到领取前的本机时钟。
 // [OUTPUT]: 单次受控首步，或保留已消费的领取与待对账结果。
 // [POS]: App 专用派发入口，复用现有 Task、Workflow、锁及 Run Journal。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -143,6 +143,9 @@ func (service Service) checkLiveDispatchClaim(ctx context.Context, scope TaskSco
 	}
 	if current != claim {
 		return WorkflowScheduleConsentView{}, fmt.Errorf("%w: scheduled dispatch claim changed", workflow.ErrConflict)
+	}
+	if time.Now().Before(current.ClaimedAt) {
+		return WorkflowScheduleConsentView{}, fmt.Errorf("%w: system clock is before the persisted schedule claim", workflow.ErrConflict)
 	}
 	return consent, nil
 }
