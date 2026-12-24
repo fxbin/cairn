@@ -1,7 +1,7 @@
 /**
  * 项目文件浏览与内建代码阅读器（FilesPanel）：采用左树右码分栏布局，
  * 点击任意可读源码直接在右侧全高阅读器中展示带行号正文与复制能力；
- * 外部编辑器动作收敛为右上角紧凑下拉菜单，敏感与受保护路径就地给出清晰说明。
+ * 外部编辑器动作收敛为右上角紧凑下拉菜单，显式刷新时重新核验所选文件，敏感与受保护路径就地说明。
  *
  * Author: fxbin
  */
@@ -226,18 +226,39 @@ function TreeNode({
 /**
  * 项目文件浏览与内建只读阅读器；外部编辑器动作收纳进紧凑下拉菜单，不遮挡文件内容。
  */
-export default function FilesPanel({
-  workspace,
-  notify,
-  onOpenInTab,
-  autoSelectFirstFile = false,
-}: {
+type FilesPanelProps = {
   workspace: string;
   notify: (message: string) => void;
   onOpenInTab?: (relativePath: string) => void;
   autoSelectFirstFile?: boolean;
-}) {
+};
+
+// 工作区身份变化时重新装配，只在该工作区内保留刷新选择。
+export default function FilesPanel(props: FilesPanelProps) {
+  return <WorkspaceFilesPanel key={props.workspace} {...props} />;
+}
+
+function findTreeNode(node: FileNode, relative: string): FileNode | undefined {
+  if (node.relative === relative) return node;
+  for (const child of node.children ?? []) {
+    const match = findTreeNode(child, relative);
+    if (match) return match;
+  }
+}
+
+const previewableKind = (kind: string) => kind === "file" || kind === "symlink";
+
+function WorkspaceFilesPanel({
+  workspace,
+  notify,
+  onOpenInTab,
+  autoSelectFirstFile = false,
+}: FilesPanelProps) {
   const [tree, setTree] = useState<FileNode | null>(null);
+  const [treeError, setTreeError] = useState("");
+  const [directoryRevision, setDirectoryRevision] = useState(0);
+  const initialized = useRef(false);
+  const previewGeneration = useRef(0);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [selected, setSelected] = useState("");
   const [selectedNodeKind, setSelectedNodeKind] = useState("");
@@ -269,18 +290,23 @@ export default function FilesPanel({
     let current = true;
     setTree(null);
     setPreview(null);
-    setSelected("");
-    setSelectedNodeKind("");
-    setSelectedNodeReason("");
     setPreviewError("");
-    setQuery("");
+    setTreeError("");
     setLoading(true);
+    setCopied(false);
+    setOpenMenuVisible(false);
     void desktop
       .listFileTree(workspace)
       .then((result) => {
         if (!current) return;
+        if (result.kind !== "dir") throw new Error("当前工作区目录不可读取。");
         setTree(result);
-        if (autoSelectFirstFile) {
+        if (selected) {
+          // 目录结果有界：未观察到路径只能说明本次未核验，不能判定已删除。
+          const currentNode = findTreeNode(result, selected);
+          setSelectedNodeKind(currentNode?.kind ?? "unobserved");
+          setSelectedNodeReason(currentNode?.reason ?? "");
+        } else if (!initialized.current && autoSelectFirstFile) {
           const initial = pickInitialReadableFile(result);
           if (initial) {
             setSelected(initial);
@@ -288,9 +314,14 @@ export default function FilesPanel({
             setSelectedNodeReason("");
           }
         }
+        initialized.current = true;
       })
       .catch((e) => {
-        if (current) notify(e instanceof Error ? e.message : String(e));
+        if (current) {
+          const message = e instanceof Error ? e.message : String(e);
+          setTreeError(message);
+          notify(message);
+        }
       })
       .finally(() => {
         if (current) setLoading(false);
@@ -298,7 +329,21 @@ export default function FilesPanel({
     return () => {
       current = false;
     };
-  }, [workspace, notify, autoSelectFirstFile]);
+  // 选择只在主动刷新开始时截取，点击目录节点不会重新读取整棵树。
+  }, [workspace, notify, autoSelectFirstFile, directoryRevision]);
+
+  const refreshDirectory = () => {
+    if (loading) return;
+    ++previewGeneration.current;
+    setTree(null);
+    setPreview(null);
+    setPreviewError("");
+    setTreeError("");
+    setLoading(true);
+    setCopied(false);
+    setOpenMenuVisible(false);
+    setDirectoryRevision((value) => value + 1);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -317,10 +362,18 @@ export default function FilesPanel({
 
   useEffect(() => {
     let active = true;
-    if (!selected) {
+    const generation = ++previewGeneration.current;
+    const live = () => active && generation === previewGeneration.current;
+    if (!selected || loading || !tree) {
       setPreview(null);
       setPreviewError("");
       setPreviewLoading(false);
+      return;
+    }
+    if (!previewableKind(selectedNodeKind) && selectedNodeKind !== "blocked") {
+      setPreview(null);
+      setPreviewLoading(false);
+      setPreviewError(selectedNodeKind === "dir" ? "当前路径是目录，不支持文件预览。" : "该路径未出现在本次有界目录结果，不能据此判定文件已删除。");
       return;
     }
     if (selectedNodeKind === "blocked") {
@@ -339,13 +392,13 @@ export default function FilesPanel({
     void desktop
       .previewFile(workspace, selected)
       .then((result) => {
-        if (active) {
+        if (live()) {
           setPreview(result);
           setPreviewError("");
         }
       })
       .catch((e) => {
-        if (!active) return;
+        if (!live()) return;
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.includes("sensitive") || msg.includes("ignored")) {
           setPreviewError(
@@ -357,12 +410,12 @@ export default function FilesPanel({
         }
       })
       .finally(() => {
-        if (active) setPreviewLoading(false);
+        if (live()) setPreviewLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [workspace, selected, selectedNodeKind, selectedNodeReason, notify]);
+  }, [workspace, selected, selectedNodeKind, selectedNodeReason, notify, tree, loading]);
 
   const filteredTree = useMemo(() => (tree ? filterFileTree(tree, query) : null), [tree, query]);
   const visibleCount = useMemo(() => countFiles(filteredTree), [filteredTree]);
@@ -376,7 +429,7 @@ export default function FilesPanel({
   }, [preview]);
 
   const open = async (target?: string) => {
-    if (!selected || busy) return;
+    if (!selected || busy || !tree || loading || !previewableKind(selectedNodeKind) || previewError) return;
     setBusy(true);
     setOpenMenuVisible(false);
     try {
@@ -394,17 +447,28 @@ export default function FilesPanel({
   };
 
   const copyContent = async () => {
-    if (!preview?.text) return;
+    if (!tree || loading || !preview?.text) return;
+    const generation = previewGeneration.current;
     try {
       await navigator.clipboard.writeText(preview.text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
+      if (generation === previewGeneration.current) {
+        setCopied(true);
+        window.setTimeout(() => {
+          if (generation === previewGeneration.current) setCopied(false);
+        }, 1400);
+      }
     } catch {
       notify("复制文件内容失败。");
     }
   };
 
   const handleSelectNode = (node: FileNode) => {
+    if (selected !== node.relative || selectedNodeKind !== node.kind || selectedNodeReason !== (node.reason || "")) {
+      ++previewGeneration.current;
+      setPreview(null);
+      setPreviewError("");
+      setCopied(false);
+    }
     setSelected(node.relative);
     setSelectedNodeKind(node.kind);
     setSelectedNodeReason(node.reason || "");
@@ -454,7 +518,7 @@ export default function FilesPanel({
             {!loading && tree && !filteredTree && (
               <div className="wb-hint">未找到匹配「{query.trim()}」的文件。</div>
             )}
-            {!loading && !tree && <div className="wb-hint">没有可读取的文件。</div>}
+            {!loading && treeError && <div className="wb-hint">目录读取失败，请重新刷新。</div>}
           </div>
         </aside>
       )}
@@ -490,13 +554,14 @@ export default function FilesPanel({
             )}
           </div>
 
-          {selected && !previewError && (
+          <button type="button" className="wb-fv-ghost-btn" disabled={loading} onClick={refreshDirectory} title="重新读取目录与当前所选文件">刷新文件</button>
+          {selected && tree && !loading && previewableKind(selectedNodeKind) && !previewError && (
             <div className="wb-fv-topbar-actions">
               {preview && !preview.binary && preview.text && (
                 <button
                   type="button"
                   className="wb-fv-ghost-btn"
-                  title="复制文件全文"
+                  title={preview.truncated ? "复制当前有界预览" : "复制文件全文"}
                   onClick={() => void copyContent()}
                 >
                   {copied ? "已复制" : "复制"}
@@ -565,24 +630,26 @@ export default function FilesPanel({
         </header>
 
         <div className="wb-fv-body">
-          {!selected && (
+          {loading && <div className="wb-fv-empty" role="status">正在读取文件目录…</div>}
+          {!loading && treeError && <div className="wb-fv-protected-card" role="alert">目录读取失败：{treeError}</div>}
+          {!selected && !loading && !treeError && (
             <div className="wb-fv-empty">
               点击左侧文件树中的任意源码或文档，即可直接在此阅读完整内容（双击可拆分为独立标签页）。
             </div>
           )}
 
-          {selected && previewLoading && !preview && !previewError && (
+          {selected && tree && !loading && previewLoading && !preview && !previewError && (
             <div className="wb-fv-empty">正在读取文件内容…</div>
           )}
 
-          {selected && previewError && (
+          {selected && tree && !loading && previewError && (
             <div className="wb-fv-protected-card" role="status">
-              <strong>受安全边界保护，不直接显示正文</strong>
+              <strong>{selectedNodeKind === "blocked" ? "受安全边界保护，不直接显示正文" : "文件内容未核验"}</strong>
               <p>{previewError}</p>
             </div>
           )}
 
-          {selected && preview && !previewError && (
+          {selected && tree && !loading && preview && !previewError && (
             <>
               <div className="wb-fv-meta-bar" data-testid="file-meta">
                 <span>{preview.language || "文本"}</span>
