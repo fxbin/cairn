@@ -6,7 +6,7 @@
 AGENTS.md: 桥接层成员入口。
 browserBridge.ts: 显式演示/模拟桥，不作为真实宿主回退。
 chatBlocks.ts: 将 Journal 回执投影到对话块。
-client.ts: 封装宿主绑定和错误传输。Task、Workflow 与旁路直接调用 App 门面。
+client.ts: 封装宿主绑定和错误传输。Task、Workflow 与旁路直接调用 App 门面；真实宿主才提供显式任务创建。
 events.ts: 订阅真实运行事件通道。
 timeline.ts: 展示持久运行事件。任务时间线复用运行事件词表。
 types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排期、模拟、明确确认的文本运算及Agent 单次启动及有限周期状态；定义宿主传输、目标交接核验、Host 只读观察、冻结工作流核对、Task 目录、时间线分页、Workflow 验收报告和旁路回执。

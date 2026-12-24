@@ -278,3 +278,18 @@
   font-family: ui-monospace, monospace;
   resize: vertical;
 }
+
+/* 持久任务创建表单保留工作台双主题、清晰标签与有界可编辑区域。 */
+.wb-task-create fieldset { display: grid; gap: 10px; border: 0; min-inline-size: 0; margin: 0; padding: 0; }
+.wb-task-create label { display: grid; gap: 5px; }
+.wb-task-create textarea, .wb-task-create input, .wb-task-create select {
+  box-sizing: border-box; min-inline-size: 0; inline-size: 100%;
+  padding: 8px 10px; border: 1px solid var(--wb-line); border-radius: 7px;
+  background: var(--wb-paper); color: var(--wb-ink); font: inherit;
+}
+.wb-task-create textarea { resize: vertical; }
+.wb-task-create textarea:focus-visible, .wb-task-create input:focus-visible, .wb-task-create select:focus-visible {
+  outline: 2px solid var(--wb-moss); outline-offset: 2px;
+}
+.wb-task-create-criterion { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--wb-line); border-radius: 7px; }
+.wb-task-create code { overflow-wrap: anywhere; }
