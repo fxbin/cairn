@@ -1,12 +1,12 @@
 /**
  * 代码差异阅读器（DiffViewer）：对齐现代 IDE / Codex 变更审查体验。
  * 自动剥离原始 Git 标头噪音，支持内联统一（Unified）与左右并排（Split）两种视图、
- * 块间未修改上下文按需展开、词级差异高亮（Word Diff）、轻量语法着色及行级审查备注。
+ * 块间未修改上下文按需展开，失败可重试且旧请求失效；词级差异高亮、语法着色及行级审查备注。
  * 所有操作均为只读视图与本地审查元数据，不直接修改工作区。
  *
  * Author: fxbin
  */
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desktop } from "../desktop/client";
 
 /**
@@ -531,11 +531,20 @@ export default function DiffViewer({
   const [expandedGaps, setExpandedGaps] = useState<Record<string, boolean>>({});
   const [fullFileLines, setFullFileLines] = useState<string[] | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
+  const [contextError, setContextError] = useState(false);
+  const contextRequest = useRef<symbol | null>(null);
   const [showAllLines, setShowAllLines] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    contextRequest.current = null;
     setExpandedGaps({});
     setFullFileLines(null);
+    setLoadingContext(false);
+    setContextError(false);
+    return () => { contextRequest.current = null; };
+  }, [workspace, relative, text]);
+
+  useEffect(() => {
     setSelected(null);
     setShowAllLines(false);
   }, [workspace, relative]);
@@ -597,23 +606,33 @@ export default function DiffViewer({
   );
 
   const toggleGap = async (gapKey: string) => {
+    if (contextRequest.current !== null) return;
     if (expandedGaps[gapKey]) {
       setExpandedGaps((prev) => ({ ...prev, [gapKey]: false }));
       return;
     }
-    if (fullFileLines === null && typeof desktop.previewFile === "function" && !loadingContext) {
+    if (fullFileLines === null) {
+      if (typeof desktop.previewFile !== "function") return;
+      const request = Symbol();
+      contextRequest.current = request;
       setLoadingContext(true);
+      setContextError(false);
       try {
         const preview = await desktop.previewFile(workspace, relative);
-        if (!preview.binary && preview.text) {
-          setFullFileLines(preview.text.replace(/\r\n/g, "\n").split("\n"));
-        } else {
-          setFullFileLines([]);
+        if (contextRequest.current !== request) return;
+        if (preview.binary || !preview.text) {
+          setContextError(true);
+          return;
         }
+        setFullFileLines(preview.text.replace(/\r\n/g, "\n").split("\n"));
       } catch {
-        setFullFileLines([]);
+        if (contextRequest.current === request) setContextError(true);
+        return;
       } finally {
-        setLoadingContext(false);
+        if (contextRequest.current === request) {
+          contextRequest.current = null;
+          setLoadingContext(false);
+        }
       }
     }
     setExpandedGaps((prev) => ({ ...prev, [gapKey]: true }));
@@ -697,7 +716,7 @@ export default function DiffViewer({
       <button
         key={gapKey}
         type="button"
-        disabled={!canExpand}
+        disabled={!canExpand || loadingContext}
         className="wb-cr-hunk-divider"
         title={canExpand ? "点击展开未修改上下文代码" : undefined}
         onClick={() => void toggleGap(gapKey)}
@@ -722,6 +741,7 @@ export default function DiffViewer({
 
   return (
     <div className={"wb-diff-viewer wb-cr-diff mode-" + viewMode}>
+      {contextError && <p role="alert">无法读取未修改上下文。可以再次点击展开重试。</p>}
       <div className="wb-cr-scroll-x">
         {viewMode === "split" ? (
           <div className="wb-cr-split-table">
