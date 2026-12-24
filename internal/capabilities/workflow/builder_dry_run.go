@@ -1,4 +1,4 @@
-// [INPUT]: 审阅过的草案图与明确给出的非人工节点模拟结果。
+// [INPUT]: 审阅过的草案图与成员唯一、明确给出的非人工节点模拟结果。
 // [OUTPUT]: 纯依赖传播及最后人工门观察；不会执行任何节点。
 // [POS]: 无时间、进程、持久库或外部提供方依赖。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -7,10 +7,8 @@
 package workflow
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"unicode/utf8"
 )
 
@@ -38,28 +36,20 @@ func DryRunBuilderDraft(draft BuilderDraft, raw []byte) (BuilderDryRun, error) {
 	if err != nil {
 		return BuilderDryRun{}, err
 	}
-	var fixture struct {
-		Results []struct {
-			NodeID  string `json:"node_id"`
-			Outcome string `json:"outcome"`
-		} `json:"results"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&fixture); err != nil {
+	entries, err := decodeBuilderDataEntries(raw, "results")
+	if err != nil || len(entries) != len(nodes)-1 {
 		return BuilderDryRun{}, invalid
 	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err != io.EOF || len(fixture.Results) != len(nodes)-1 {
-		return BuilderDryRun{}, invalid
-	}
-	outcomes := make(map[string]string, len(fixture.Results))
-	for _, result := range fixture.Results {
-		if !validDefinitionID(result.NodeID) || outcomes[result.NodeID] != "" ||
-			(result.Outcome != "passed" && result.Outcome != "failed") {
+	outcomes := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		var members map[string]json.RawMessage
+		var id, outcome string
+		if json.Unmarshal(entry, &members) != nil || len(members) != 2 ||
+			json.Unmarshal(members["node_id"], &id) != nil || json.Unmarshal(members["outcome"], &outcome) != nil ||
+			!validDefinitionID(id) || outcomes[id] != "" || (outcome != "passed" && outcome != "failed") {
 			return BuilderDryRun{}, invalid
 		}
-		outcomes[result.NodeID] = result.Outcome
+		outcomes[id] = outcome
 	}
 	view := BuilderDryRun{Nodes: make([]BuilderDryRunNode, 0, len(nodes)), Simulated: true}
 	states := make(map[string]string, len(nodes))
