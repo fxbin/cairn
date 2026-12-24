@@ -50,6 +50,16 @@ func (command Command) packageCommand(ctx context.Context, arguments []string) i
 	}
 	switch action {
 	case "inspect":
+		sourceFlagProvided := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "source" {
+				sourceFlagProvided = true
+			}
+		})
+		if flags.NArg() > 1 || (flags.NArg() == 1 && sourceFlagProvided) {
+			fmt.Fprintln(command.Stderr, "package inspect accepts exactly one source directory: positional or --source")
+			return ExitUsage
+		}
 		sourcePath := flags.Arg(0)
 		if sourcePath == "" {
 			sourcePath = strings.TrimSpace(*source)
