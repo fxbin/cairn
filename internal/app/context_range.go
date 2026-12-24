@@ -1,5 +1,5 @@
 // [INPUT]: 已闭合轮次事件、已有检查点和用户选定的首末事件序号。
-// [OUTPUT]: 可复核的两端锚点、区间轮次数与区间外轮次数。
+// [OUTPUT]: 可复核的两端锚点、轮次数与既有待办约束。
 // [POS]: 仅只读范围预览，不写检查点或发送模型请求。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -108,6 +108,13 @@ func (service Service) PreviewManualCompactionRange(ctx context.Context, options
 	}
 	view.CanRequest = acceptsContextMerge(projection) && supportsContextInvocation(events, rangeCompactInvocationPrefix) &&
 		options.Scope.Config.Context.MaxPromptTokens > 0 && projection.ContextRangeCheckpointSeq == 0
+	if projection.PendingManualCompactionSeq != 0 {
+		confirmed := domain.ContextCompactionRange{
+			First: domain.ContextRangeAnchor{CloseSeq: view.First.ClosedSeq, EventHash: view.First.ClosedEventHash},
+			Last:  domain.ContextRangeAnchor{CloseSeq: view.Last.ClosedSeq, EventHash: view.Last.ClosedEventHash},
+		}
+		view.CanRequest = view.CanRequest && projection.PendingContextCompactionRange == confirmed
+	}
 	return view, nil
 }
 
