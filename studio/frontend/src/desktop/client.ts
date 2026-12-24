@@ -132,7 +132,7 @@ import type {
   TaskListPage,
   TaskPlannerCandidateRequest,
   TaskPlannerCandidateView,
-  TaskPlanPreviewRequest,
+  TaskPlanRevisionPreviewRequest,
   TaskPlanPreviewView,
   InitialGoalHandoffRequest,
   InitialGoalHandoffView,
@@ -331,7 +331,7 @@ export const desktop = {
     call(() => DesktopAPI.SaveReviewedTaskPlan(request)),
   previewPlannerCandidate: (request: TaskPlannerCandidateRequest): Promise<TaskPlannerCandidateView> =>
     call(() => DesktopAPI.PreviewPlannerCandidate(request)),
-  previewTaskPlan: (request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView> =>
+  previewTaskPlan: (request: TaskPlanRevisionPreviewRequest): Promise<TaskPlanPreviewView> =>
     call(() => DesktopAPI.PreviewTaskPlan(request)),
   taskCreationAvailable: () => bridgeMode() === "wails" || bridgeMode() === "http",
   createTask: (request: TaskCreateRequest): Promise<TaskCreateReceipt> =>

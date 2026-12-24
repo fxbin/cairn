@@ -1,4 +1,4 @@
-// [INPUT]: 读取任务修订、可选 Issue 来源、冻结验收条件、已确认进度和显式单次模型请求上限。
+// [INPUT]: 读取任务修订、可选 Issue 来源、冻结验收条件、已确认进度、显式单次模型请求上限及 Studio 已观察的预算选择。
 // [OUTPUT]: 生成只读计划，或显式保存经审阅的工作流定义。
 // [POS]: 复用工作流定义验证和存储。不创建绑定、实例或 Run。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -48,9 +48,19 @@ func (service Service) PreviewTaskPlanWithLimit(ctx context.Context, scope TaskS
 	return proposeTaskPlanWithLimit(view, expected, maxRequests)
 }
 
-// SaveTaskPlan 校验用户审阅的任务版本和摘要后保存模板，不更新任务或派发工作流。
+// SaveTaskPlan 保持旧 Studio 普通草案保存入口，但拒绝隐式覆盖已有本地有限预算。
 func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string) (WorkflowDefinition, error) {
-	return service.SaveTaskPlanWithLimit(ctx, scope, id, taskRevision, expected, digest, 0)
+	return service.SaveTaskPlanReview(ctx, scope, id, taskRevision, expected, digest, nil)
+}
+
+// SaveTaskPlanReview 在原工作区锁内重验 Studio 的原限额、选择及计划摘要，只保存新修订。
+func (service Service) SaveTaskPlanReview(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, selection *TaskPlanBudgetSelection) (WorkflowDefinition, error) {
+	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, 0, "", &taskPlanReviewSaveGuard{selection: selection})
+}
+
+// taskPlanReviewSaveGuard 区分 Studio 的预算审阅路径与既有 CLI 显式计划保存。
+type taskPlanReviewSaveGuard struct {
+	selection *TaskPlanBudgetSelection
 }
 
 // SaveTaskPlanWithLimit 在工作区锁内重建原计划，缺失或更改上限都会改变摘要并阻止保存。
@@ -60,6 +70,11 @@ func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScop
 
 // saveTaskPlan 在同一工作区锁内重建审阅范围和计划，随后精确持久化。
 func (service Service) saveTaskPlan(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string) (WorkflowDefinition, error) {
+	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, maxRequests, base, nil)
+}
+
+// saveTaskPlanChecked 在同一锁内应用可选的 Studio 预算护栏，随后复用原摘要与定义追加校验。
+func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string, guard *taskPlanReviewSaveGuard) (WorkflowDefinition, error) {
 	if taskRevision == 0 || digest == "" {
 		return WorkflowDefinition{}, errors.New("task plan save requires a reviewed task revision and plan digest")
 	}
@@ -78,6 +93,17 @@ func (service Service) saveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 	}
 	if view.Revision != taskRevision {
 		return WorkflowDefinition{}, fmt.Errorf("%w: preview the current task plan before saving", ErrTaskConflict)
+	}
+	if guard != nil {
+		budget, latest, err := service.taskPlanReviewBudget(ctx, scope, view, guard.selection)
+		if err != nil {
+			return WorkflowDefinition{}, err
+		}
+		if latest != expected || budget.Editable && guard.selection == nil {
+			return WorkflowDefinition{}, fmt.Errorf("%w: review the current definition and explicitly preserve or change its frozen request limit", ErrTaskConflict)
+		}
+		// 非本地计划不接新增预算选择，保留原保存入口的合同。
+		maxRequests = budget.ProposedMaxModelRequests
 	}
 	plan, err := observeTaskPlan(ctx, scope, view, expected, maxRequests, base)
 	if err != nil {

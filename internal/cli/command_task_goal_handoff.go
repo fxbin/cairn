@@ -1,5 +1,5 @@
 // [INPUT]: 显式本地作用域、目标清单或上次导出的交接文件。
-// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异和经摘要重核的复验清单、可显式设门的标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
+// [OUTPUT]: 可重定向到新文件的初始或刷新交接 JSON，或当前已重核的只读续查结果、逐项进度、单项只读准入及按需前驱记忆对照、单项差异、经摘要重核的复验清单及显式完整旧前缀来源核验、可显式设门的标准覆盖、绑定位置、显式首启参数清单或后续计划锚点观察。
 // [POS]: 不写文件、不创建绑定或运行，拒绝缺少显式作用域或空记忆选择、空重核锚点的调用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -28,12 +28,13 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		signature = "<goal-task-id> <ordered.json> --task-revision <n>" + scopeFlags
 		positions = 2
 	} else if review {
-		signature = "<handoff.json> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>]" + scopeFlags
+		signature = "<handoff.json> [--evaluate-predecessor-memory [--expect-memory-review <sha256:...>] | --show-memory-guidance --expect-memory-review <sha256:...>] [--memory-criterion <id>] [--predecessor-handoff <previous.json>]" + scopeFlags
 	}
 	flags := command.appFlags(label, signature)
 	var revision uint64
 	var locatePrepared, startArguments, progress, criteria, requireCovered, checkRemaining, refreshCheckpoint, evaluateMemory, showGuidance bool
 	var memoryReview, memoryCriterion string
+	var predecessorPath string
 	if export {
 		flags.Uint64Var(&revision, "task-revision", 0, "exact current goal task revision")
 	} else if review {
@@ -41,6 +42,13 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		flags.StringVar(&memoryReview, "expect-memory-review", "", "recheck the exact previous memory review digest")
 		flags.BoolVar(&showGuidance, "show-memory-guidance", false, "show exact matched historical criterion and check IDs after revalidating --expect-memory-review")
 		flags.StringVar(&memoryCriterion, "memory-criterion", "", "inspect why a specific next-plan criterion matches or differs, and limit any shown guidance to that criterion")
+		flags.Func("predecessor-handoff", "revalidate an exact fully accepted previous batch for read-only memory guidance", func(value string) error {
+			if value == "" || predecessorPath != "" {
+				return fmt.Errorf("one nonempty predecessor handoff path is required")
+			}
+			predecessorPath = value
+			return nil
+		})
 	} else {
 		flags.BoolVar(&locatePrepared, "locate-prepared", false, "locate the current reviewed first-start binding, including an attached instance before dispatch; never start it")
 		flags.BoolVar(&startArguments, "start-arguments", false, "print a read-only JSON argument vector for the separately invoked first start; never execute it")
@@ -67,7 +75,7 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 			outputModes++
 		}
 	}
-	if emptyMemoryGuard || flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (requireCovered && !criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) {
+	if emptyMemoryGuard || flags.workspace == "" || flags.stateDir == "" || (export && revision == 0) || outputModes > 1 || (requireCovered && !criteria) || (memoryReview != "" && !evaluateMemory && !showGuidance) || (showGuidance && memoryReview == "") || (memoryCriterion != "" && !evaluateMemory && !showGuidance) || (predecessorPath != "" && !evaluateMemory && !showGuidance) {
 		flags.Usage()
 		return ExitUsage
 	}
@@ -111,7 +119,14 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 	}
 	if review {
 		var result app.GoalNextAdmission
-		if memoryCriterion != "" {
+		if predecessorPath != "" {
+			previous, readErr := readBoundedCandidate(predecessorPath, app.GoalHandoffMaxBytes)
+			if readErr != nil {
+				fmt.Fprintln(command.Stderr, label+" failed:", readErr)
+				return ExitUsage
+			}
+			result, err = command.Service.ReviewGoalNextMemoryFromHandoff(ctx, scope, raw, previous, memoryReview, memoryCriterion, showGuidance)
+		} else if memoryCriterion != "" {
 			result, err = command.Service.ReviewGoalNextMemoryCriterion(ctx, scope, raw, memoryReview, memoryCriterion, showGuidance)
 		} else if showGuidance {
 			result, err = command.Service.ReadGoalNextMemoryGuidance(ctx, scope, raw, memoryReview)
@@ -133,6 +148,9 @@ func (command Command) taskGoalHandoff(ctx context.Context, subcommand string, a
 		command.printReviewedTaskLimit(a.MaxModelRequests)
 		if evaluation := result.MemoryEvaluation; evaluation != nil {
 			fmt.Fprintf(command.Stdout, "前驱记忆评估：%s\n", evaluation.Status)
+			if lineage := evaluation.Lineage; lineage != nil {
+				fmt.Fprintf(command.Stdout, "已重验上一批完整前缀：%d 项；旧清单 %s；当前清单 %s。仅供只读复验，不是准备授权。\n", lineage.AcceptedPrefix, lineage.PreviousSequenceDigest, lineage.CurrentSequenceDigest)
+			}
 			for _, source := range evaluation.MatchedSources {
 				fmt.Fprintf(command.Stdout, "参考标准 %q：来自任务 %q 审查 Run %q，验收证据 %s\n", source.CriterionID, source.TaskID, source.ReviewRunID, source.EvidenceSHA256)
 			}

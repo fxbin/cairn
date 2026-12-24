@@ -56,5 +56,5 @@ func credentialFreeCommand(args []string) bool {
 		return true
 	}
 	return len(args) >= 2 && args[0] == "task" &&
-		(args[1] == "issue-observe" || args[1] == "pr-checkout-inspect" || args[1] == "pr-ci-observe" || args[1] == "draft-goal-next-batch")
+		(args[1] == "issue-observe" || args[1] == "pr-checkout-inspect" || args[1] == "pr-ci-observe" || args[1] == "draft-goal-next-batch" || args[1] == "review-prepared-goal-worker-memory")
 }

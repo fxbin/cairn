@@ -1152,6 +1152,24 @@ export interface TaskPlanPreviewRequest extends WorkspaceRequest {
   task_revision: number;
 }
 
+export interface TaskPlanBudgetSelection {
+  mode: "preserve" | "set" | "remove";
+  expected_definition_revision: number;
+  prior_limit: string;
+  proposed_limit: string;
+}
+
+export interface TaskPlanRevisionPreviewRequest extends TaskPlanPreviewRequest {
+  budget_selection?: TaskPlanBudgetSelection;
+}
+
+export interface TaskPlanBudgetReview {
+  editable: boolean;
+  mode: "" | TaskPlanBudgetSelection["mode"];
+  prior_limit: string;
+  proposed_limit: string;
+}
+
 export interface TaskPlannerCandidateRequest extends TaskPlanPreviewRequest {
   baseline_digest: string;
   proposal: string;
@@ -1169,6 +1187,7 @@ export interface TaskPlannerCandidateView {
 export interface ReviewedTaskPlanSaveRequest extends TaskPlanPreviewRequest {
   expected_definition_revision: number;
   digest: string;
+  budget_selection?: TaskPlanBudgetSelection;
 }
 
 export interface ReviewedTaskPlanSaveReceipt {
@@ -1273,6 +1292,7 @@ export interface ReviewedTaskPlanPrepareReceipt {
 
 export interface SavedTaskPlanReviewView {
   config_fingerprint?: string;
+  frozen_limit?: string;
   plan: TaskPlanPreviewView;
   ready: boolean;
   reason?: string;
@@ -1280,6 +1300,7 @@ export interface SavedTaskPlanReviewView {
 
 export interface TaskPlanPreviewView {
   task_id: string;
+  budget_review?: TaskPlanBudgetReview;
   task_revision: number;
   expected_definition_revision: number;
   acceptance: string[] | null;

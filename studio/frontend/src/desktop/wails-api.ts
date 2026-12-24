@@ -130,7 +130,7 @@ import type {
   TaskListPage,
   TaskPlannerCandidateRequest,
   TaskPlannerCandidateView,
-  TaskPlanPreviewRequest,
+  TaskPlanRevisionPreviewRequest,
   TaskPlanPreviewView,
   InitialGoalHandoffRequest,
   InitialGoalHandoffView,
@@ -277,7 +277,7 @@ interface DesktopBindings {
   ReadSavedTaskPlanReview(request: SavedTaskPlanReviewRequest): Promise<SavedTaskPlanReviewView>;
   SaveReviewedTaskPlan(request: ReviewedTaskPlanSaveRequest): Promise<ReviewedTaskPlanSaveReceipt>;
   PreviewPlannerCandidate(request: TaskPlannerCandidateRequest): Promise<TaskPlannerCandidateView>;
-  PreviewTaskPlan(request: TaskPlanPreviewRequest): Promise<TaskPlanPreviewView>;
+  PreviewTaskPlan(request: TaskPlanRevisionPreviewRequest): Promise<TaskPlanPreviewView>;
   CreateTask(request: TaskCreateRequest): Promise<TaskCreateReceipt>;
   ListTasks(request: TaskListRequest): Promise<TaskListPage>;
   GetTask(request: TaskContextReadRequest): Promise<TaskDetail>;

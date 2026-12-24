@@ -6,6 +6,7 @@
 ## 成员
 
 command_runtime_host.go: 操作者在独立进程中明确首启一个已准备且有硬上限的本机任务；沿用 App 核验、退出状态与信号，不安装服务或自动续跑。
+command_runtime_host_goal.go: 显式目标单任务手动宿主首启，先只读定位原未挂接准备绑定，再复用原控制和 App 目标首启；不接管或重试。
 command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每轮提示独立，不排队、不接管；不确定时停止。
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；先登记原选择再公布控制标识；首启前同步核对已写停止请求，之后由原观察器处理；关闭回执写失败时不返回成功，原非零退出原因优先。
 command_runtime_host_supervise.go: 实际运行与只读预检共用整批检查，已知受阻时不开宿主；单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
@@ -37,10 +38,11 @@ command_task.go: 持久任务分页、分配与自主推进；complete 可用交
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
+command_task_goal_worker_memory.go: 显式审阅已准备目标的单条历史参考摘要及材料摘要；另以原目标首启参数、选定标准和精确参考摘要发起单次首启，不读取正文、不代替原准备或审批。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
 目标下一项复核可显式读取前驱记忆，摘要可选作为既有准备路径的附加护栏；关闭时不读取记忆。 摘要重核后可显式读取精确匹配标准的复验清单。 可显式核对指定标准的差异并限制展示范围。
 command_task_goal_fanout.go: 本地多路目标入口只核验明确列出的配置与已准备交接，不执行 Worker 或取得其他权限。
-command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准、--check-remaining 只读核对尚未轮到的计划锚点，用 --refresh-checkpoint 把原清单与最新核实的检查点输出到新文件（不可重定向至输入文件），或用 --locate-prepared 冷查已准备或已挂接未派发的绑定；--start-arguments 输出同一绑定的首启 argv 和工作目录供人工复查，不执行。
+command_task_goal_handoff.go: 输出或打开单文件目标交接；review-goal-next 从交接复核当前项的准入；可用 --progress 读取逐项进度、--criteria 核对漏列的目标标准、--check-remaining 只读核对尚未轮到的计划锚点，用 --refresh-checkpoint 把原清单与最新核实的检查点输出到新文件（不可重定向至输入文件），或用 --locate-prepared 冷查已准备或已挂接未派发的绑定；--start-arguments 输出同一绑定的首启 argv 和工作目录供人工复查，不执行。 review-goal-next --predecessor-handoff 显式只读复验完整旧批及记忆来源，不授予准备或首启。
 command_task_goal_criteria.go: 展示已验收子项、待处理及未列入的目标标准，区分必需与可选缺项；直接清单与交接 --criteria 均可加 --require-covered，只有必需项未列入才触发该覆盖门槛，报告仍输出，不视为验收。
 command_task_goal_draft.go: 从已验收交接输出下一批本地人工审阅简报，要求单独建议的预算和显式作用域；不创建、不批准、不启动。
 command_task_goal_replan.go: 默认保留范围、重排未完成后缀；显式 --extend-accepted 在整批验收后补入未覆盖标准，输出新交接，不执行。--match-plan 按固定子合同匹配唯一标准，可等位替换已验收前缀后的未启动计划或显式续批；不能混用 --item。
