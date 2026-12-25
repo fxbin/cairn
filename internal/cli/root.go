@@ -710,7 +710,7 @@ Usage:
     With a goal handoff, continue only the already-started current task; never start it for the first time.
   cairn task pause|resume|cancel <task-id> --revision <n> [scope flags] [--json]
   cairn task complete <task-id> --revision <n> --run <run-id> [--goal-handoff <file> --sequence-digest <digest> --workspace <path> --state-dir <path>] [scope flags] [--json]
-  cairn workflow project-verify <local-create|local-plan|local-save-plan|preview|run|review> --stdin  # explicit version 1 typed JSON; no configuration or credential loading
+  cairn workflow project-verify <local-create|local-plan|local-save-plan|preview|run|review|status> --stdin  # explicit version 1 typed JSON; no configuration or credential loading
     Requires a preprovisioned canonical private state directory layout; see the subcommand usage.
   cairn workflow isolated-rehearse --retain --candidate [--json]
   cairn workflow isolated-candidate-status <launch-id>

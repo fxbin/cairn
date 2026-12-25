@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // [INPUT]: 单次显式阶段、规范 stdin 请求、已保存任务及原配置身份。
-// [OUTPUT]: 双检查计划审阅、一次领取及结果回执，或独立冷读检查摘要。
+// [OUTPUT]: 双检查计划审阅、一次领取及结果回执，或独立冷读检查与未知状态摘要。
 // [POS]: 不解析配置文件、凭据或环境，不授予任务完成、记忆写入或其它执行权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -49,6 +49,7 @@ type projectVerificationEnvelope struct {
 	LocalCreate       *projectVerificationLocalCreate           `json:"local_create,omitempty"`
 	LocalPlan         *projectVerificationLocalPlan             `json:"local_plan,omitempty"`
 	LocalSavePlan     *projectVerificationLocalSave             `json:"local_save_plan,omitempty"`
+	Status            *app.ProjectVerificationPairStatusRequest `json:"status,omitempty"`
 }
 
 // projectVerificationLocalCreate 只声明独立本地任务，不含 Issue、Run、计划或审批。
@@ -178,9 +179,9 @@ func projectVerificationConfig(cfg config.Config, expected string) bool {
 		validCheckoutWorkflowDigest(expected) && cfg.Fingerprint() == expected
 }
 
-// projectVerificationPhase 只识别六个独立阶段，未知阶段不读取 stdin。
+// projectVerificationPhase 只识别七个独立阶段，未知阶段不读取 stdin。
 func projectVerificationPhase(phase string) bool {
-	return phase == "preview" || phase == "run" || phase == "review" || phase == "local-create" || phase == "local-plan" || phase == "local-save-plan"
+	return phase == "preview" || phase == "run" || phase == "review" || phase == "status" || phase == "local-create" || phase == "local-plan" || phase == "local-save-plan"
 }
 
 // projectVerificationLocalBase 只接受完整非零小写 Git SHA-1；不把 HEAD、空指针或缩写解释成基线。
@@ -196,7 +197,7 @@ func projectVerificationLocalTaskAnchor(base string, id app.TaskID, revision, ex
 
 // projectVerificationLocalShape 对三条独立准备入口检查互斥输入与精准验收选择；App 在原锁内核对真实身份。
 func projectVerificationLocalShape(e projectVerificationEnvelope) bool {
-	if e.Request != nil || e.Approval != nil || e.Review != nil {
+	if e.Request != nil || e.Approval != nil || e.Review != nil || e.Status != nil {
 		return false
 	}
 	switch e.Phase {
@@ -232,6 +233,13 @@ func projectVerificationRequestShape(e projectVerificationEnvelope) bool {
 		return projectVerificationLocalShape(e)
 	}
 	if e.LocalCreate != nil || e.LocalPlan != nil || e.LocalSavePlan != nil {
+		return false
+	}
+	if e.Phase == "status" {
+		return e.Request == nil && e.Approval == nil && e.Review == nil && e.Status != nil &&
+			projectVerificationText(e.Status.LaunchID) && validCheckoutWorkflowDigest(e.Status.ExpectedPlanDigest)
+	}
+	if e.Status != nil {
 		return false
 	}
 	if e.Phase == "review" {
@@ -293,8 +301,8 @@ func readProjectVerificationEnvelope(phase string, reader io.Reader) (projectVer
 // workflowProjectVerify 仅在操作者明确选择阶段及 --stdin 后接入新的 App 门面，不调用常规配置或执行入口。
 func (command Command) workflowProjectVerify(ctx context.Context, args []string) int {
 	if len(args) != 2 || !projectVerificationPhase(args[0]) || args[1] != "--stdin" {
-		fmt.Fprintln(command.Stderr, "usage: cairn workflow project-verify <local-create|local-plan|local-save-plan|preview|run|review> --stdin")
-		fmt.Fprintln(command.Stderr, "Supply version 1 compact typed JSON with explicit workspace, state_dir, configuration, config_fingerprint and matching phase. Local preparation uses distinct local_create/local_plan/local_save_plan with exact local_base and reviewed Task identity; ordinary plan is not yet a Git-bound verification approval. Preview and run require request with local_base for local Tasks (omit for legacy Issue mode), one exact criterion_id and 1..64 explicit sorted relative file_paths as evidence pins (not a read ACL; full visible projection); run also requires exact approval; review requires review only. NDJSON output; no config files, defaults, credentials, task acceptance or automatic retry.")
+		fmt.Fprintln(command.Stderr, "usage: cairn workflow project-verify <local-create|local-plan|local-save-plan|preview|run|review|status> --stdin")
+		fmt.Fprintln(command.Stderr, "Supply version 1 compact typed JSON with explicit workspace, state_dir, configuration, config_fingerprint and matching phase. Local preparation uses distinct local_create/local_plan/local_save_plan with exact local_base and reviewed Task identity; ordinary plan is not yet a Git-bound verification approval. Preview and run require request with local_base for local Tasks (omit for legacy Issue mode), one exact criterion_id and 1..64 explicit sorted relative file_paths as evidence pins (not a read ACL; full visible projection); run also requires exact approval; review requires review only. Status requires status with exact launch_id and expected_plan_digest only; history is not current acceptance or owner liveness. Status exit success indicates observation, not check success; unavailable is nonzero. NDJSON output; no config files, defaults, credentials, task acceptance or automatic retry.")
 		fmt.Fprintln(command.Stderr, "Preprovision private canonical directories before any phase: state_dir, state_dir/workspaces, and state_dir/workspaces/sha256:<lowercase hex SHA-256 of the exact canonical absolute workspace path bytes, without a trailing newline>. On the supported macOS/Linux platforms the prefix and colon are part of the directory name. All three directories must already exist, be owned by the caller and have mode 0700; state_dir and workspace must be disjoint. Use the symlink-resolved physical workspace path as the explicit input, not a Git commit or content hash. No default state or directory creation; a fresh empty state_dir alone is insufficient.")
 		return ExitUsage
 	}
@@ -369,6 +377,33 @@ func (command Command) workflowProjectVerify(ctx context.Context, args []string)
 		}
 		// 结果已经记录不代表两项检查通过，另行明确执行 review。
 		return ExitOK
+	case "status":
+		value, err := command.Service.InspectWorkflowProjectVerificationPairStatus(ctx, scope, *e.Status)
+		if value.Version != projectVerificationWireVersion || value.LaunchID != e.Status.LaunchID ||
+			value.ExpectedPlanDigest != e.Status.ExpectedPlanDigest || !value.ReadOnly || !value.HistoricalOnly ||
+			value.CurrentTaskVerified || value.CurrentWorkspaceVerified || value.DispatchAuthorized || value.RecoveryAuthorized ||
+			value.AcceptanceGranted || value.TaskCompletionAuthorized || value.MemoryWriteAuthorized ||
+			value.HostLiveness != "not_observed" || value.ContainerLiveness != "not_observed" {
+			return command.projectVerificationFailure(app.ErrStateCorrupt)
+		}
+		switch value.Status {
+		case app.ProjectVerificationPairUnavailableV1:
+			if err == nil || value.ObservationComplete || value.ClaimObserved || value.ResultObserved || len(value.HistoricalChecks) != 0 {
+				return command.projectVerificationFailure(app.ErrStateCorrupt)
+			}
+			if code := command.writeProjectVerificationResult(value); code != ExitOK {
+				return code
+			}
+			fmt.Fprintln(command.Stderr, projectVerificationLabel+": historical status unavailable; no recovery or retry authorized")
+			return exitFor(err)
+		case app.ProjectVerificationPairNotObservedV1, app.ProjectVerificationPairUnconfirmedV1, app.ProjectVerificationPairChecksPassedV1, app.ProjectVerificationPairChecksFailedV1:
+			if err != nil || !value.ObservationComplete {
+				return command.projectVerificationFailure(app.ErrStateCorrupt)
+			}
+			return command.writeProjectVerificationResult(value)
+		default:
+			return command.projectVerificationFailure(app.ErrStateCorrupt)
+		}
 	case "review":
 		value, err := command.Service.ReviewWorkflowProjectVerificationPair(ctx, scope, *e.Review)
 		if err != nil {
