@@ -42,3 +42,5 @@ storage/: 能力内的持久化叶子入口。
 builder_model_data.go: 单一模型汇总节点的有界数据端口；不提供模型来源、工作区或工具权限。
 
 builder_structured_result.go: 固定摘要 schema 的规范编码与边界验证，不执行模型或解释字段为动作。
+worker_decision_handoff_v1.go: 独立只读来源锚、规范问题/非授权提案/追加替代三事实链；不接旧并行事件、不认证实际 Run、不消费或授权。
+worker_decision_handoff_v1_test.go: 合成纯领域三事实、原 D1 保留、跨 epoch 与错摘要拒绝，不证明实际运行。
