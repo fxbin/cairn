@@ -441,6 +441,7 @@ type taskParallelWaveV2 struct {
 	bootsReady, boundReady chan struct{}
 	second                 *taskParallelBatchSecondRootWaveV2
 	pilot                  *taskParallelModelPilotRuntimeV1
+	delivery               *decisionDeliveryWaveV1
 }
 
 // taskParallelRunV2 私有运行桥只由实际 V2 原子领取构造；不作为通用借锁入口。
@@ -459,6 +460,9 @@ func (p *taskParallelRunV2) checkScope(workspace, state, hash string, cfg config
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if workflow.IsTaskParallelDecisionDeliveryWorkflowIDV1(w.id) != (w.delivery != nil) || w.delivery != nil && !p.deliveryRoleV1() {
+		return ErrTaskConflict
+	}
 	if workflow.IsTaskParallelBatchSecondWorkflowIDV2(w.id) != (w.second != nil) ||
 		w.second != nil && (w.second.gate == nil || w.gate != w.second.gate || !p.secondRoleAllowedV2()) || w.second == nil && p.secondApprove != nil {
 		return ErrTaskConflict
@@ -478,6 +482,12 @@ func (p *taskParallelRunV2) validateOptions(o RunOptions) error {
 		o.ForkSource != nil || o.PriorContext != "" || o.PriorContextRef != nil || o.Steering != nil || o.workflowLink != nil ||
 		o.sideAdmissionStateDir != nil || !o.DisableUserInstructions {
 		return ErrTaskConflict
+	}
+	if p.wave.delivery != nil {
+		if !p.deliveryRoleV1() || o.Acceptance != nil || o.workflowScript != nil {
+			return ErrTaskConflict
+		}
+		return p.checkScope(o.Workspace, o.StateDir, p.wave.hash, o.Config)
 	}
 	switch p.node.ID {
 	case "research-a", "research-b", "review":
@@ -527,6 +537,9 @@ func (p *taskParallelRunV2) validateActive(ctx context.Context, boot *Boot, acti
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.delivery != nil {
+		return p.deliveryValidateActiveLockedV1(ctx, boot, active)
+	}
 	read, err := w.read(ctx)
 	if err != nil {
 		return err
@@ -556,6 +569,9 @@ func (p *taskParallelRunV2) storeLink(ctx context.Context, boot *Boot) (contract
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.delivery != nil {
+		return p.deliveryStoreLinkLockedV1(ctx, boot)
+	}
 	r, err := w.read(ctx)
 	if err != nil {
 		return contract.Ref{}, err
@@ -596,6 +612,16 @@ func (p *taskParallelRunV2) bindCreated(ctx context.Context, boot *Boot, first d
 	err := func() error {
 		w.mu.Lock()
 		defer w.mu.Unlock()
+		if w.delivery != nil {
+			if err := p.deliveryBindCreatedLockedV1(ctx, boot, first); err != nil {
+				return err
+			}
+			w.bound++
+			if w.bound == len(w.members) {
+				close(w.boundReady)
+			}
+			return nil
+		}
 		read, err := w.read(ctx)
 		if err != nil {
 			return err
@@ -713,6 +739,9 @@ func (p taskParallelRootProviderV2) Stream(ctx context.Context, request ports.Mo
 // settle 只从真实 Journal 冷读已绑定运行；未知或错证据不猜终态、不补领。
 func (p *taskParallelRunV2) settle(ctx context.Context) (workflow.StepState, error) {
 	w := p.wave
+	if w.delivery != nil {
+		return "", ErrTaskConflict
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	r, err := w.read(ctx)

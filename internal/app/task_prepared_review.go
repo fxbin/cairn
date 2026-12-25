@@ -69,7 +69,7 @@ func (Service) ReadPreparedTaskBinding(ctx context.Context, scope TaskScope, anc
 	if b.WorkflowID != string(anchor.WorkflowID) || b.DefinitionRevision != anchor.DefinitionRevision {
 		return PreparedTaskBindingReview{Status: "stale"}, nil
 	}
-	if b.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(b.WorkflowID)) {
+	if b.HasWorkerDecisionDeliveryV1() || b.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(b.WorkflowID)) {
 		return PreparedTaskBindingReview{}, ErrTaskTransition
 	}
 	if err := validateTaskWorkflowBinding(current); err != nil {

@@ -30,22 +30,23 @@ type GoalParallelBatchBindingV1 struct {
 
 // WorkflowBinding 保留用户授权时的任务版本，以及唯一的实例和定义锚点。
 type WorkflowBinding struct {
-	WorkflowID                 string                      `json:"workflow_id"`
-	PlanMode                   string                      `json:"plan_mode,omitempty"`
-	GoalParallelBatch          *GoalParallelBatchBindingV1 `json:"goal_parallel_batch_v1,omitempty"`
-	PreparedGoalSequenceDigest string                      `json:"prepared_goal_sequence_digest,omitempty"`
-	DefinitionID               string                      `json:"definition_id"`
-	DefinitionRevision         uint64                      `json:"definition_revision"`
-	DefinitionArtifact         contract.Ref                `json:"definition_artifact"`
-	ConfigFingerprint          string                      `json:"config_fingerprint"`
-	AuthorizedRevision         uint64                      `json:"authorized_revision"`
-	ReworkAttempts             int                         `json:"rework_attempts"`
-	MaxModelRequests           uint64                      `json:"max_model_requests,omitempty"`
-	ReviewedPlanDigest         string                      `json:"reviewed_plan_digest,omitempty"`
-	RecurringSeriesID          string                      `json:"recurring_series_id,omitempty"`
-	RecurringSlotIndex         int                         `json:"recurring_slot_index,omitempty"`
-	Attached                   bool                        `json:"attached"`
-	GoalSequenceDigest         string                      `json:"goal_sequence_digest,omitempty"`
+	WorkflowID                 string                           `json:"workflow_id"`
+	PlanMode                   string                           `json:"plan_mode,omitempty"`
+	DecisionDelivery           *WorkerDecisionDeliveryBindingV1 `json:"worker_decision_delivery_v1,omitempty"`
+	GoalParallelBatch          *GoalParallelBatchBindingV1      `json:"goal_parallel_batch_v1,omitempty"`
+	PreparedGoalSequenceDigest string                           `json:"prepared_goal_sequence_digest,omitempty"`
+	DefinitionID               string                           `json:"definition_id"`
+	DefinitionRevision         uint64                           `json:"definition_revision"`
+	DefinitionArtifact         contract.Ref                     `json:"definition_artifact"`
+	ConfigFingerprint          string                           `json:"config_fingerprint"`
+	AuthorizedRevision         uint64                           `json:"authorized_revision"`
+	ReworkAttempts             int                              `json:"rework_attempts"`
+	MaxModelRequests           uint64                           `json:"max_model_requests,omitempty"`
+	ReviewedPlanDigest         string                           `json:"reviewed_plan_digest,omitempty"`
+	RecurringSeriesID          string                           `json:"recurring_series_id,omitempty"`
+	RecurringSlotIndex         int                              `json:"recurring_slot_index,omitempty"`
+	Attached                   bool                             `json:"attached"`
+	GoalSequenceDigest         string                           `json:"goal_sequence_digest,omitempty"`
 }
 
 // HasGoalParallelBatchV1 保留原批族识别（用于拒绝旧普通路径），包括第二项保留身份和不完整的新信封。
@@ -99,6 +100,9 @@ func ValidateGoalParallelBatchTransitionV1(previous, current Task, assigned bool
 
 // ValidateGoalParallelBatchTransitionForV1 只允许各专属动作的精确字段变化，不从绑定推导实际执行或验收。
 func ValidateGoalParallelBatchTransitionForV1(previous, current Task, assigned bool, action GoalParallelBatchCASActionV1) error {
+	if previous.SchemaVersion == WorkerDecisionDeliverySchemaVersionV1 || current.SchemaVersion == WorkerDecisionDeliverySchemaVersionV1 || previous.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || action == WorkerDecisionDeliveryCASPrepareV1 || action == WorkerDecisionDeliveryCASAttachV1 {
+		return validateWorkerDecisionDeliveryTransitionV1(previous, current, assigned, action)
+	}
 	if previous.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasGoalParallelBatchSecondV2() ||
 		action == GoalParallelBatchCASPrepareSecondV2 || action == GoalParallelBatchCASAttachSecondV2 || action == GoalParallelBatchCASCompleteSecondV2 {
 		return validateGoalParallelBatchSecondTransitionV2(previous, current, assigned, action)
@@ -173,6 +177,9 @@ func (current *Task) AttachGoalParallelBatchWorkflowV1(expectedWorkflowID, expec
 
 // PrepareWorkflow 固定实例身份。应用层先持久化此状态再创建工作流。
 func (current *Task) PrepareWorkflow(binding WorkflowBinding) error {
+	if binding.HasWorkerDecisionDeliveryV1() {
+		return ErrTransition
+	}
 	if current.State != Active || current.WorkflowBinding != nil || current.Definition.AcceptanceDigest == "" {
 		return ErrTransition
 	}
@@ -191,7 +198,7 @@ func (current *Task) PrepareWorkflow(binding WorkflowBinding) error {
 // AttachWorkflow 结束准备阶段。调用方必须先核验对应的创建事件。
 func (current *Task) AttachWorkflow() error {
 	if current.State != Active || current.WorkflowBinding == nil || current.WorkflowBinding.Attached ||
-		current.WorkflowBinding.AuthorizedRevision >= current.Revision || current.WorkflowBinding.HasGoalParallelBatchV1() {
+		current.WorkflowBinding.AuthorizedRevision >= current.Revision || current.WorkflowBinding.HasGoalParallelBatchV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() {
 		return ErrTransition
 	}
 	binding := *current.WorkflowBinding

@@ -50,9 +50,25 @@ func (service Service) RunVerifier(ctx context.Context, request VerifierRequest)
 	if err := requireIsolatedVerificationState(request.Workspace, request.StateDir); err != nil {
 		return VerifierResult{}, err
 	}
+	// 普通委派审查不能借决策交付的研究/Writer 领取。先检查父、目标两种角色，尚无 Journal 也拒绝。
+	for _, id := range []domain.RunID{request.ParentRunID, request.TargetRunID} {
+		if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, request.StateDir, hash, id); err != nil {
+			return VerifierResult{}, err
+		}
+	}
 	targetJournal, err := openReadOnlyJournal(request.StateDir, hash)
 	if err != nil {
 		return VerifierResult{}, fmt.Errorf("%w: %w", ErrVerifierTarget, err)
+	}
+	// 从既有只读 Journal 检查专属创建媒体；不允许仅丢失工作流库就恢复普通委派。
+	for _, id := range []domain.RunID{request.ParentRunID, request.TargetRunID} {
+		events, loadErr := targetJournal.Load(ctx, id)
+		if loadErr == nil {
+			loadErr = rejectTaskParallelDecisionDeliveryMediaV1(events)
+		}
+		if loadErr != nil {
+			return VerifierResult{}, errors.Join(loadErr, targetJournal.Close())
+		}
 	}
 	observation := workspace.ObservationView(request.Config.Verification.VolatilePaths)
 	before, err := observation.Observation()

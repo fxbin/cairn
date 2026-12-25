@@ -56,10 +56,11 @@ func (service Service) ReadAcceptedTaskCriterion(ctx context.Context, scope Task
 }
 
 // legacyTaskMemorySourceExcluded 封闭旧通用任务记忆资格；并行 V2 来源与新 Batch 来源不相互转换。
-// 即使遗失 mode，专属 Batch 字段或保留实例命名空间也不能回退旧资格。
+// 即使遗失 mode，专属 Batch/决策交付字段或保留实例命名空间也不能回退旧资格。
 func legacyTaskMemorySourceExcluded(binding *task.WorkflowBinding) bool {
 	return binding != nil && (binding.PlanMode == workflow.TaskParallelPlanMode ||
-		binding.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(binding.WorkflowID)))
+		binding.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(binding.WorkflowID)) ||
+		binding.PlanMode == workflow.TaskParallelDecisionDeliveryModeV1 || binding.DecisionDelivery != nil || isDecisionDeliveryGenericExcludedWorkflowV1(workflow.ID(binding.WorkflowID)))
 }
 
 // projectAcceptedTaskCriterion 复用从 GetTask 读到的已核验快照，挑选独立审查已通过的一条标准。

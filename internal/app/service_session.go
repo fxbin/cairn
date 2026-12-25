@@ -69,7 +69,7 @@ func listRunHistory(ctx context.Context, journal sessionHistoryReader, workspace
 		}
 		batchReadOnly := json.Unmarshal(events[0].Payload, &marker) == nil &&
 			(marker.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || marker.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 ||
-				isTaskParallelBatchSecondRunMediaV2(marker.TaskRef.MediaType))
+				isTaskParallelBatchSecondRunMediaV2(marker.TaskRef.MediaType) || marker.TaskRef.MediaType == taskParallelDecisionDeliveryRunMediaTypeV1)
 		item := RunHistoryItem{
 			BatchWorkflowReadOnly: batchReadOnly,
 			ID:                    projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource,
@@ -102,6 +102,9 @@ func validateSessionLink(ctx context.Context, journal sessionHistoryReader, stat
 		return validateSessionForkSource(ctx, journal, stateDir, workspaceHash, options)
 	}
 	if options.PrevRunID != "" {
+		if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, stateDir, workspaceHash, options.PrevRunID); err != nil {
+			return err
+		}
 		events, err := journal.Load(ctx, options.PrevRunID)
 		if err != nil {
 			return err
@@ -168,6 +171,9 @@ func validateSessionAncestors(ctx context.Context, journal sessionHistoryReader,
 		if len(events) == 0 {
 			return fmt.Errorf("%w: session %s references missing run %s", ErrStateCorrupt, direct.SessionID, ancestorID)
 		}
+		if err := rejectTaskParallelDecisionDeliverySourceV1(ctx, stateDir, workspaceHash, ancestorID, events); err != nil {
+			return err
+		}
 		if err := checkSessionRunContract(events, stateDir, workspaceHash, ancestorID); err != nil {
 			return err
 		}
@@ -189,7 +195,7 @@ func validateSessionAncestors(ctx context.Context, journal sessionHistoryReader,
 	return nil
 }
 
-// rejectTaskParallelBatchSecondForkV2 仅识别第二项专属 Run/Program 创建媒体。
+// rejectTaskParallelBatchSecondForkV2 仅识别第二项及决策交付专属 Run 创建媒体。
 // 不打开来源或提示制品；旧模式的显式跨会话分支保持原合同。
 func rejectTaskParallelBatchSecondForkV2(events []domain.Event) error {
 	if len(events) == 0 || events[0].Type != domain.EventRunCreated {
@@ -201,7 +207,7 @@ func rejectTaskParallelBatchSecondForkV2(events []domain.Event) error {
 	if err := json.Unmarshal(events[0].Payload, &created); err != nil {
 		return fmt.Errorf("%w: invalid fork source media: %v", ErrStateCorrupt, err)
 	}
-	if created.TaskRef != nil && isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) {
+	if created.TaskRef != nil && (isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) || created.TaskRef.MediaType == taskParallelDecisionDeliveryRunMediaTypeV1) {
 		return ErrWorkflowRunControlled
 	}
 	return nil
@@ -220,6 +226,9 @@ func validateSessionForkSource(ctx context.Context, journal sessionHistoryReader
 	}
 	if source.WorkspaceHash != workspaceHash {
 		return fmt.Errorf("%w: fork source %s belongs to another workspace", ErrSessionContinuation, source.RunID)
+	}
+	if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, stateDir, workspaceHash, source.RunID); err != nil {
+		return err
 	}
 	events, err := journal.Load(ctx, source.RunID)
 	if err != nil {
@@ -291,6 +300,9 @@ func validateSessionAncestryAcyclic(ctx context.Context, journal sessionHistoryR
 		if len(events) == 0 {
 			return fmt.Errorf("%w: ancestry references missing run %s", ErrStateCorrupt, current)
 		}
+		if err := rejectTaskParallelDecisionDeliverySourceV1(ctx, stateDir, workspaceHash, current, events); err != nil {
+			return err
+		}
 		if err := checkSessionRunContract(events, stateDir, workspaceHash, current); err != nil {
 			return err
 		}
@@ -328,6 +340,9 @@ func (service Service) ResolveSessionContinuation(ctx context.Context, workspace
 	}
 	_, workspaceHash, err := workspaceFor(workspacePath, configuration)
 	if err != nil {
+		return SessionContinuation{}, err
+	}
+	if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, stateDir, workspaceHash, runID); err != nil {
 		return SessionContinuation{}, err
 	}
 	journal, err := openReadOnlyJournalContext(ctx, stateDir, workspaceHash)
@@ -388,6 +403,9 @@ func resolveSessionContinuation(ctx context.Context, journal sessionHistoryReade
 		events, err := journal.Load(ctx, memberID)
 		if err != nil {
 			return SessionContinuation{}, fmt.Errorf("%w: load session run %s: %v", ErrStateCorrupt, memberID, err)
+		}
+		if err := rejectTaskParallelDecisionDeliverySourceV1(ctx, stateDir, workspaceHash, memberID, events); err != nil {
+			return SessionContinuation{}, err
 		}
 		if err := checkSessionRunContract(events, stateDir, workspaceHash, memberID); err != nil {
 			return SessionContinuation{}, err
@@ -464,6 +482,9 @@ func resolveSessionFork(ctx context.Context, workspacePath, stateDir string, con
 	}
 	_, workspaceHash, err := workspaceFor(workspacePath, configuration)
 	if err != nil {
+		return SessionForkAnchor{}, nil, err
+	}
+	if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, stateDir, workspaceHash, runID); err != nil {
 		return SessionForkAnchor{}, nil, err
 	}
 	journal, err := openReadOnlyJournalContext(ctx, stateDir, workspaceHash)
@@ -625,6 +646,9 @@ func checkSessionRunContract(events []domain.Event, stateDir, workspaceHash stri
 
 // readSessionRunContract 校验制品并返回当前版本冻结合同。
 func readSessionRunContract(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID) (json.RawMessage, error) {
+	if err := rejectTaskParallelDecisionDeliveryMediaV1(events); err != nil {
+		return nil, err
+	}
 	if err := checkRunArtifactReferences(events, stateDir, workspaceHash); err != nil {
 		return nil, fmt.Errorf("%w: validate session run %s artifacts: %v", ErrStateCorrupt, runID, err)
 	}
