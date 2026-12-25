@@ -1,5 +1,5 @@
 // [INPUT]: 冻结验收合同、已绑定的程序与独立验证事实。
-// [OUTPUT]: 可持久化的验证范围、覆盖清单、发现与验收结论。
+// [OUTPUT]: 可持久化的验证范围、覆盖清单、发现与验收结论；V2 可另绑定真实双根来源。
 // [POS]: 从已核验的 Run 证据纯投影报告，不写 Journal 或授予权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -27,13 +27,17 @@ const (
 
 // WorkflowVerificationReport 汇总同一工作区版本的验证证据和验收结论。
 type WorkflowVerificationReport struct {
-	WorkerRunID  domain.RunID                  `json:"worker_run_id"`
-	ProgramRunID domain.RunID                  `json:"program_run_id,omitempty"`
-	ReviewRunID  domain.RunID                  `json:"review_run_id,omitempty"`
-	Scope        contract.VerificationScope    `json:"scope"`
-	Coverage     contract.CoverageManifest     `json:"coverage"`
-	Findings     ValidatedFindings             `json:"findings"`
-	Evaluation   contract.AcceptanceEvaluation `json:"evaluation"`
+	WorkerRunID             domain.RunID                           `json:"worker_run_id"`
+	ProgramRunID            domain.RunID                           `json:"program_run_id,omitempty"`
+	ReviewRunID             domain.RunID                           `json:"review_run_id,omitempty"`
+	Scope                   contract.VerificationScope             `json:"scope"`
+	Coverage                contract.CoverageManifest              `json:"coverage"`
+	Findings                ValidatedFindings                      `json:"findings"`
+	Evaluation              contract.AcceptanceEvaluation          `json:"evaluation"`
+	ResearchProvenance      *TaskParallelResearchProvenanceV2      `json:"research_provenance,omitempty"`
+	BatchResearchProvenance *TaskParallelBatchResearchProvenanceV1 `json:"batch_research_provenance_v1,omitempty"`
+
+	BatchSecondResearchProvenance *TaskParallelBatchSecondResearchProvenanceV2 `json:"batch_second_research_provenance_v2,omitempty"`
 }
 
 // workflowVerificationInputs 只接收应用层已核对来源的事实及制品引用。

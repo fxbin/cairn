@@ -26,6 +26,8 @@ import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
+import { isParallelV2Binding, isParallelV2Workflow, ParallelV2StatusPanel, readParallelV2Status } from "./ParallelV2StatusPanel";
+import ParallelBatchV1StatusPanel, { isParallelBatchV1Binding, isParallelBatchV1Workflow, parallelBatchV1PhaseLabel } from "./ParallelBatchV1StatusPanel";
 import { workflowPhaseLabel } from "./workflowConversation";
 import "./taskWorkbench.css";
 
@@ -102,6 +104,12 @@ function isClosedTask(state: TaskListItem["state"]): state is "completed" | "can
 function taskAttention(item: TaskListItem, instance?: WorkflowInstanceView, run?: RunHistoryView): string {
   if (item.source_state !== "known") return "任务来源待核验";
   if (isClosedTask(item.state)) return "";
+  if (isParallelBatchV1Workflow(item) || isParallelBatchV1Workflow(instance)) return instance ? parallelBatchV1PhaseLabel(instance) : "批次绑定待核验";
+  if (isParallelV2Workflow(item) || isParallelV2Workflow(instance)) {
+    const status = readParallelV2Status(instance);
+    if (!status) return "V2 状态待核验";
+    if (status.active_nodes.length) return "存在未结算 V2 节点";
+  }
   const stop = stopLabel(instance ?? (item.workflow_id ? undefined : run));
   if (stop === "正在执行") return "";
   if (stop) return stop;
@@ -185,6 +193,8 @@ export default function TaskCenter(props: TaskCenterProps) {
       instance?.task_state === "active" && instance.phase === "waiting_human" &&
       Boolean(instance.sequence) && !instance.finished && !instance.paused &&
       !instance.pending_approval && !instance.pending_reconcile &&
+      !isParallelBatchV1Workflow(instance) && !isParallelBatchV1Workflow(item) &&
+      !isParallelV2Workflow(instance) && !isParallelV2Workflow(item) &&
       instance.steps[instance.resume_index]?.kind === "accept";
     const attention = taskAttention(item, instance, run);
     const failure = !attention && item.source_state === "known" && item.state === "active"
@@ -389,14 +399,16 @@ export default function TaskCenter(props: TaskCenterProps) {
               <h2>任务来源待核验</h2>
               <p role="alert">{selected.item.reason || "没有可信的任务来源。"}</p>
               <code>{selected.item.id}</code>
-              <TaskTimeline
-                key={workspace + ":" + selected.item.id}
-                workspace={workspace}
-                taskId={selected.item.id}
-                onOpenRun={props.onOpenRun}
-                onOpenEvidence={props.onOpenEvidence}
-              />
-              <TaskContextPanel workspace={workspace} taskId={selected.item.id} onOpenRun={props.onOpenRun} />
+              {(isParallelBatchV1Workflow(selected.item) || isParallelV2Workflow(selected.item)) ? <p>并行来源待核验；不读取普通时间线或上下文。</p> : <>
+                <TaskTimeline
+                  key={workspace + ":" + selected.item.id}
+                  workspace={workspace}
+                  taskId={selected.item.id}
+                  onOpenRun={props.onOpenRun}
+                  onOpenEvidence={props.onOpenEvidence}
+                />
+                <TaskContextPanel workspace={workspace} taskId={selected.item.id} onOpenRun={props.onOpenRun} />
+              </>}
             </article>
           )}
         </div>
@@ -689,22 +701,25 @@ function TaskCenterDetail({
 
   const instance = detail.workflow_binding?.workflow_id === liveInstance?.workflow_id ? liveInstance : undefined;
   const workflow = instance ?? detail.workflow;
+  const parallelBatch = isParallelBatchV1Binding(detail.workflow_binding) || isParallelBatchV1Workflow(workflow) || isParallelBatchV1Workflow(item);
+  const parallelV2 = parallelBatch || isParallelV2Binding(detail.workflow_binding) || isParallelV2Workflow(workflow) || isParallelV2Workflow(item);
+  const parallelMismatch = item.id !== detail.id || item.workflow_id !== detail.workflow_binding?.workflow_id;
   const fresh = !refreshing && !busy && detail.revision === item.revision;
-  const latest = detail.assignments[detail.assignments.length - 1];
-  const settled = detail.assignments.every((assignment) => terminal.has(assignment.run_state ?? ""));
+  const latest = parallelBatch ? undefined : detail.assignments[detail.assignments.length - 1];
+  const settled = !parallelBatch && detail.assignments.every((assignment) => terminal.has(assignment.run_state ?? ""));
   const active = detail.state === "active";
-  const reviewRun = workflow?.finished && workflow.finish_state === "completed" &&
+  const reviewRun = !parallelBatch && workflow?.finished && workflow.finish_state === "completed" &&
     workflow.verification?.evaluation.verdict === "passed" ? workflow.verification.review_run_id : undefined;
-  const manualRun = settled && latest?.verification.trusted ? latest.evidence?.run_id : undefined;
-  const acceptanceRun = detail.workflow_binding ? instance && !historyError && reviewRun : manualRun;
+  const manualRun = !parallelBatch && settled && latest?.verification.trusted ? latest.evidence?.run_id : undefined;
+  const acceptanceRun = parallelV2 ? undefined : detail.workflow_binding ? instance && !historyError && reviewRun : manualRun;
   const approvalInFlight = approvalsInFlight.some((request) =>
     request.workflow_id === instance?.workflow_id && request.operation_id === instance?.pending_approval?.operation_id);
 
   const binding = detail.workflow_binding;
-  const recurringReviewSeries = desktop.nativeTaskRecurringReviewAvailable?.() && binding?.attached &&
+  const recurringReviewSeries = !parallelBatch && desktop.nativeTaskRecurringReviewAvailable?.() && binding?.attached &&
     binding.recurring_slot_index && binding.recurring_series_id ? binding.recurring_series_id : undefined;
   const recurringReviewBasis = recurringReviewSeries && !historyError ? taskRecurringReviewBasis(item, detail, instance, acceptanceRun || undefined) : undefined;
-  const firstStartKey = active && binding && !binding.attached && binding.reviewed_plan_digest &&
+  const firstStartKey = !parallelV2 && active && binding && !binding.attached && binding.reviewed_plan_digest &&
     binding.definition_revision && !binding.workflow_id.startsWith("wf_schedule_")
     ? `${binding.workflow_id}:${detail.revision}:${binding.definition_revision}` : "";
   const startPrepared = async () => {
@@ -732,7 +747,7 @@ function TaskCenterDetail({
   };
 
   const submit = async (action: TaskControlRequest["action"], run_id?: string, reviewSeriesId?: string) => {
-    if (submitting.current || !fresh) return;
+    if (parallelV2 || submitting.current || !fresh) return;
     setActionError("");
     const request: TaskControlRequest = { workspace, task_id: detail.id, revision: detail.revision, action, run_id };
     if (action === "complete" && recurringReviewBasis?.active && reviewSeriesId && reviewSeriesId === recurringReviewSeries) {
@@ -769,8 +784,12 @@ function TaskCenterDetail({
         <h2 ref={heading} tabIndex={-1}>{detail.definition.goal}</h2>
         <span className="wb-badge">{taskLabels[detail.state]}</span>
       </div>
-      <TaskProgressSummary task={detail} item={item} workflow={workflow} liveWorkflow={instance} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
-        verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />
+      {parallelBatch ? <ParallelBatchV1StatusPanel task={detail} instance={workflow}
+        stale={Boolean(historyError) || refreshing || detail.revision !== item.revision || parallelMismatch} />
+      : parallelV2 ? <ParallelV2StatusPanel instance={workflow} binding={binding} taskState={detail.state} taskId={detail.id} workspaceHash={detail.workspace_hash}
+        stale={Boolean(historyError) || refreshing || detail.revision !== item.revision || parallelMismatch} onOpenRun={onOpenRun} />
+      : <TaskProgressSummary task={detail} item={item} workflow={workflow} liveWorkflow={instance} run={liveRun} current={!refreshing && detail.revision === item.revision} missingHistory={Boolean(historyError)}
+        verificationFailed={Boolean(item.latest_run?.verification_failed && latest?.run_id === item.latest_run.run_id)} />}
       <details className="wb-task-disclosure">
         <summary>验收条件与任务标识</summary>
         <div className="wb-task-disclosure-body">
@@ -780,10 +799,10 @@ function TaskCenterDetail({
           <p>任务 <code>{detail.id}</code> · 修订 {detail.revision}</p>
         </div>
       </details>
-      {fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
+      {!parallelV2 && fresh && active && !detail.workflow_binding && detail.assignments.length === 0 && (
         <TaskPlanReview key={`${workspace}|${detail.id}|${detail.revision}`} workspace={workspace} taskId={detail.id} revision={detail.revision} onOpenRecurringTask={onOpenRecurringTask} />
       )}
-      {detail.workflow_binding && (
+      {!parallelV2 && detail.workflow_binding && (
         <section aria-label="关联工作流">
           <h3>关联工作流</h3>
           {isClosedTask(detail.state) ? (
@@ -836,7 +855,7 @@ function TaskCenterDetail({
           )}
         </section>
       )}
-      {detail.assignments.length > 0 && (
+      {!parallelV2 && detail.assignments.length > 0 && (
         <details className="wb-task-disclosure">
           <summary>手工运行记录 · {detail.assignments.length}</summary>
           <div className="wb-task-disclosure-body">
@@ -856,7 +875,9 @@ function TaskCenterDetail({
           </div>
         </details>
       )}
-      {detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(detail.completion!.run_id, event.detail === 0)}>查看原运行证据</button></p>}
+      {!parallelV2 && detail.completion && <p>已验收证据 <button type="button" className="wb-ghost" onClick={(event) => onOpenEvidence(detail.completion!.run_id, event.detail === 0)}>查看原运行证据</button></p>}
+      {parallelBatch ? <p>批次专属时间线与上下文尚未接线；不回落普通读取或控制。</p>
+      : parallelV2 ? <p>普通任务时间线与上下文尚未接入 V2；请使用上方逐节点来源锚点。</p> : <>
       <TaskTimeline
         key={workspace + ":" + detail.id}
         workspace={workspace}
@@ -885,7 +906,7 @@ function TaskCenterDetail({
         ) : active && acceptanceRun && (
           <button type="button" disabled={!fresh} onClick={() => void submit("complete", acceptanceRun)}>确认任务验收</button>
         )}
-      </div>
+      </div></>}
       {actionError && <p role="alert">{actionError}</p>}
       {busy && <p role="status">正在提交任务操作</p>}
     </article>

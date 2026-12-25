@@ -28,6 +28,9 @@ var ErrReconcileBusy = errors.New("reconciliation cannot proceed while its execu
 // Resume 按冻结合同恢复既有运行，沿用同一 Boot 装配并合并资源关闭错误。
 // 最小组合先校验能力冲突，不在校验前创建可选观测资源。
 func (service Service) Resume(ctx context.Context, options ResumeOptions) (outcome RunResult, err error) {
+	if err := requireNotTaskParallelRunV2(ctx, options.Workspace, options.StateDir, options.Config, options.RunID); err != nil {
+		return RunResult{}, err
+	}
 	admissionStateDir, err := runAdmissionStateDir(options.Config, options.StateDir, options.sideAdmissionStateDir)
 	if err != nil {
 		return RunResult{}, err
@@ -56,6 +59,9 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 	attachTelemetryStatsRecorder(runtime, options.StateDir, boot.WorkspaceHash)
 	events, err := boot.Journal.Load(ctx, options.RunID)
 	if err != nil {
+		return RunResult{}, err
+	}
+	if err := rejectTaskParallelControlEventsV2(options.StateDir, boot.WorkspaceHash, events); err != nil {
 		return RunResult{}, err
 	}
 	projection, err := domain.Replay(events)
@@ -137,6 +143,9 @@ func (service Service) Resume(ctx context.Context, options ResumeOptions) (outco
 // Reconcile 为已开始但未持久化终态的外部操作写入人工判定；它绝不重新执行原命令或 patch。
 // 返回前关闭 Boot，关闭错误与执行错误一并合并上报，绝不静默丢弃。
 func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) (outcome RunResult, err error) {
+	if err := requireNotTaskParallelRunV2(ctx, options.Workspace, options.StateDir, options.Config, options.RunID); err != nil {
+		return RunResult{}, err
+	}
 	if options.ExpectedStartedEventHash != "" && options.Verdict != "abort_run" {
 		return RunResult{}, errors.New("expected start hash is only supported for abort_run")
 	}
@@ -174,6 +183,9 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 	attachTelemetryStatsRecorder(runtime, options.StateDir, boot.WorkspaceHash)
 	events, err := boot.Journal.Load(ctx, options.RunID)
 	if err != nil {
+		return RunResult{}, err
+	}
+	if err := rejectTaskParallelControlEventsV2(options.StateDir, boot.WorkspaceHash, events); err != nil {
 		return RunResult{}, err
 	}
 	projection, err := domain.Replay(events)
@@ -359,6 +371,9 @@ func (service Service) Reconcile(ctx context.Context, options ReconcileOptions) 
 // cancelling 运行的唯一恢复出口：进程在 run_created/run_started 之间或取消序列中途
 // 崩溃后，工作区会被非终态 run 永久阻塞，此处按状态机允许的起点补写终态。
 func (service Service) Abort(ctx context.Context, options AbortOptions) (outcome RunResult, err error) {
+	if err := requireNotTaskParallelRunV2(ctx, options.Workspace, options.StateDir, options.Config, options.RunID); err != nil {
+		return RunResult{}, err
+	}
 	if err := validateMinimalRunConfiguration(options.Config); err != nil {
 		return RunResult{}, err
 	}
@@ -383,6 +398,9 @@ func (service Service) Abort(ctx context.Context, options AbortOptions) (outcome
 	attachTelemetryStatsRecorder(runtime, options.StateDir, boot.WorkspaceHash)
 	events, err := boot.Journal.Load(ctx, options.RunID)
 	if err != nil {
+		return RunResult{}, err
+	}
+	if err := rejectTaskParallelControlEventsV2(options.StateDir, boot.WorkspaceHash, events); err != nil {
 		return RunResult{}, err
 	}
 	projection, err := domain.Replay(events)

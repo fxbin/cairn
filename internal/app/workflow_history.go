@@ -42,6 +42,14 @@ func (service Service) WorkflowHistory(ctx context.Context, scope WorkflowScope)
 	execution := workflowExecution{service: service, stateDir: scope.StateDir, workspaceHash: hash, store: store}
 	views := make([]WorkflowStatusView, 0, len(ids))
 	for _, id := range ids {
+		if workflow.IsTaskParallelWorkflowIDV2(id) {
+			view, err := service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, id)
+			if err != nil {
+				return nil, err
+			}
+			views = append(views, view)
+			continue
+		}
 		snapshot, err := execution.reload(ctx, id)
 		if err != nil {
 			return nil, err
@@ -265,7 +273,7 @@ func (execution workflowExecution) checkWorkflowAttemptOutput(ctx context.Contex
 	if report == nil {
 		return nil, nil
 	}
-	if definition.Verification == nil || (kind != workflow.StepKindVerify && kind != workflow.StepKindReview) ||
+	if report.ResearchProvenance != nil || report.BatchResearchProvenance != nil || report.BatchSecondResearchProvenance != nil || definition.Verification == nil || (kind != workflow.StepKindVerify && kind != workflow.StepKindReview) ||
 		report.Coverage.ValidateAgainst(report.Scope) != nil || report.Evaluation.Validate() != nil ||
 		report.Evaluation.AcceptanceDigest != report.Scope.AcceptanceDigest || report.Scope.AcceptanceDigest != definition.Verification.Digest {
 		return nil, fmt.Errorf("%w: workflow attempt verification report does not match its anchors", ErrStateCorrupt)

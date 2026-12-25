@@ -9,6 +9,8 @@ App 仅通过显式命令连接运行；Scheduler 尚未接线。
 AGENTS.md: 模块职责地图与成员入口。
 projected_plan.go: 可选投影基线制品只保存可见范围与受保护元数据摘要，不授予执行。
 definition.go: 冻结线性节点、验收合同、制品依赖、可选任务来源摘要、请求限额与返工区间。
+task_parallel_plan_v2.go: 独立 schema2 六阶段计划，固定双只读研究及唯一写入节点，严格核验冻结预算与依赖；不执行。
+task_parallel_identity_v2.go: 从精确审阅摘要、定义制品、配置指纹与总限额派生独立 V2 实例身份；不授权。
 definition_test.go: 回归验收合同快照、审查边界和版本化回放。
 events.go: 冻结事件编码、哈希链与顺序投影。独立于运行 Journal。
 control.go: 重放暂停、继续及冻结策略容许的重试。尝试或整任务请求额度耗尽、放弃对账后禁止重派。
@@ -17,6 +19,12 @@ events_test.go: 顺序执行、未决对账、非法事件与链损坏回归。
 schedule.go: 内存调度合同与触发记录；Preview 与 Tick 共用判定，预览不预留并发槽、不写记录。无运行接线，不执行宿主 cron。
 schedule_registration.go: 定时规则和已审阅任务锚点的草案合同。没有启用状态，不授予执行权限。
 schedule_recurring.go: 有限周期合同和精确槽位键；纯观察、不授权或执行。
+task_parallel_batch_identity_v1.go: 原第一项批计划制品、目标指纹、配置和额度派生专属实例身份；不授予执行。
+task_parallel_batch_v1.go: 第一项批计划原制品、schema3独立事件与精确模式/目标/合成额度/空前序声明；复用节点状态核，不授予执行。
+task_parallel_batch_second_source_v2.go: 第二项独立身份、原 B1 来源/材料规范字节、原批次/目标/预算/单一 research-a 坐标与专属原定义制品统一校验；准备/入场/重放共用纯声明门，不证明实际来源或授权。
+task_parallel_batch_second_v2.go: schema4 独立重放，第二项原子双根领取、首波专属来源、单次自身结算/人门；原 A 已知覆盖证据不充 B 自身产出；不读实际状态或派发，不拓宽旧解码器。
+task_parallel_v2.go: 版本化 Task/Goal/Host 归属声明、原子领取、Run 创建/收束及人工门的严格纯领域重放；不授予实际运行权限。
+task_parallel_validation.go: schema2/3/4 共用纯摘要、Run 锚点及有界输出引用形状核验；不认证正文或授权。
 builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，直接前序阻塞附同一快照持久化状态，不派发。
 builder_draft.go: 有界动态工作流依赖图提议，只读、不作为可执行定义。
 builder_data_plan.go: 共享有界绑定解码，拒绝非约定成员名与重复成员；冻结依赖图只运算明确数据，复用同一只读有界文本拼接，不触及外部资源。

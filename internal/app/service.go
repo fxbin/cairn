@@ -90,6 +90,8 @@ type RunOptions struct {
 	// workflowScript 只由工作流应用入口指定，并随创建事件冻结。
 	workflowScript *workflowScriptPlan
 	workflowLink   *workflowRunLink
+	// taskParallelV2 只由实际 V2 原子领取的私有协调器装配。
+	taskParallelV2 *taskParallelRunV2
 	// sideAdmissionStateDir 定位已准入 Provider 的来源根，不改变本次写入根。
 	sideAdmissionStateDir *string
 }
@@ -161,9 +163,11 @@ type InspectResult struct {
 // RunHistoryItem 是会话选择器使用的只读运行摘要，不暴露工作区路径、审批
 // 指纹或操作细节；时间与会话关系均来自事件回放。
 type RunHistoryItem struct {
-	ID        domain.RunID `json:"run_id"`
-	SessionID string       `json:"session_id,omitempty"`
-	PrevRunID domain.RunID `json:"prev_run_id,omitempty"`
+	// BatchWorkflowReadOnly 仅用于禁止普通运行操作；不是正向批次身份或授权。
+	BatchWorkflowReadOnly bool         `json:"batch_workflow_read_only,omitempty"`
+	ID                    domain.RunID `json:"run_id"`
+	SessionID             string       `json:"session_id,omitempty"`
+	PrevRunID             domain.RunID `json:"prev_run_id,omitempty"`
 	// ForkSource 是新会话分支根指向的历史终态 run 锚点；仅根运行可携带。
 	ForkSource        *domain.SessionForkSource `json:"fork_source,omitempty"`
 	Task              string                    `json:"task"`
@@ -220,6 +224,25 @@ func (service Service) Run(ctx context.Context, options RunOptions) (RunResult, 
 
 // run 复用正常运行入口，在持有工作区锁且全部创建前置校验通过后允许应用能力绑定创建事件。
 func (service Service) run(ctx context.Context, options RunOptions, bind func(*Boot, *domain.EventDraft) error) (outcome RunResult, err error) {
+	if options.taskParallelV2 != nil {
+		if err := options.taskParallelV2.validateOptions(options); err != nil {
+			return RunResult{}, err
+		}
+	}
+	if options.taskParallelV2 == nil && options.PreassignedRunID != "" {
+		_, hash, err := workspaceFor(options.Workspace, options.Config)
+		if err != nil {
+			return RunResult{}, err
+		}
+		if err := rejectTaskParallelReservationV2(ctx, options.StateDir, hash, options.PreassignedRunID); err != nil {
+			return RunResult{}, err
+		}
+	}
+	if options.ParentRunID != "" {
+		if err := requireNotTaskParallelRunV2(ctx, options.Workspace, options.StateDir, options.Config, options.ParentRunID); err != nil {
+			return RunResult{}, err
+		}
+	}
 	if err := validateMinimalRunConfiguration(options.Config); err != nil {
 		return RunResult{}, err
 	}
@@ -260,7 +283,9 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	defer flushTelemetry(runtime)
 	options.OnEvent = composeTelemetrySink(options.OnEvent, runtime)
 	var boot *Boot
-	if options.ParentRunID != "" {
+	if options.taskParallelV2 != nil {
+		boot, err = options.taskParallelV2.assembleBoot(service, options)
+	} else if options.ParentRunID != "" {
 		// 子运行：家族共享锁路径，父 Boot 在同进程持锁时不再占第二把排他锁。
 		boot, err = service.assembleBootWithLock(options.Workspace, options.StateDir, options.Config, options.OnEvent, true)
 	} else {
@@ -270,6 +295,19 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		return RunResult{}, err
 	}
 	defer func() { err = errors.Join(err, boot.Close()) }()
+	if options.taskParallelV2 == nil && options.PreassignedRunID != "" {
+		if err := rejectTaskParallelReservationV2(ctx, options.StateDir, boot.WorkspaceHash, options.PreassignedRunID); err != nil {
+			return RunResult{}, err
+		}
+	}
+	if options.taskParallelV2 != nil {
+		if err = options.taskParallelV2.awaitBoot(ctx); err != nil {
+			return RunResult{}, err
+		}
+		allowance := options.taskParallelV2.node.Claim.Allowance
+		boot.Loop.WorkflowModelRequestAllowance = &allowance
+		boot.Loop.Delegator = nil
+	}
 	if options.Acceptance != nil {
 		cloned := options.Acceptance.Clone()
 		boot.Loop.Acceptance = &cloned
@@ -284,7 +322,11 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		return RunResult{}, err
 	}
 	if len(active) != 0 {
-		if options.ParentRunID != "" {
+		if options.taskParallelV2 != nil {
+			if err := options.taskParallelV2.validateActive(ctx, boot, active); err != nil {
+				return RunResult{}, err
+			}
+		} else if options.ParentRunID != "" {
 			// 子运行家族豁免：活跃运行必须是本子运行的祖先或同父兄弟；
 			// 无关运行仍按排他合同拒绝。
 			if err := tolerateFamilyActiveRuns(ctx, boot.Journal, boot.WorkspaceHash, active, options.ParentRunID); err != nil {
@@ -344,7 +386,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		if err := enforceSubagentToolNarrowing(ctx, boot.Journal, boot.Artifacts, boot.WorkspaceHash, boot.Registry, options); err != nil {
 			return RunResult{}, err
 		}
-	} else if options.Config.Preset != config.PresetMinimal && options.Config.Preset != config.PresetSideSession && options.workflowScript == nil {
+	} else if options.taskParallelV2 == nil && options.Config.Preset != config.PresetMinimal && options.Config.Preset != config.PresetSideSession && options.workflowScript == nil {
 		// 模型侧委派仅绑定根运行（子运行不嵌套委派）；回调复用本次装配的
 		// Journal 与配置，父 Loop 在工具执行期间阻塞等待子终态或审批暂停。
 		// 异步委派显式启用时装配进程内运行时：子完成信号登记表接入父 Loop，
@@ -382,7 +424,14 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	}
 	var taskRef *contract.Ref
 	var workflowLimit uint64
-	if options.workflowScript != nil {
+	if options.taskParallelV2 != nil {
+		workflowLimit = options.taskParallelV2.node.Claim.Allowance
+		reference, err := options.taskParallelV2.storeLink(ctx, boot)
+		if err != nil {
+			return RunResult{}, err
+		}
+		taskRef = &reference
+	} else if options.workflowScript != nil {
 		reference, err := storeWorkflowScriptPlan(boot, *options.workflowScript)
 		if err != nil {
 			return RunResult{}, err
@@ -411,6 +460,12 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		PriorContextRef          *contract.Ref `json:"prior_context_ref,omitempty"`
 		ProjectInstructionsRef   *contract.Ref `json:"project_instructions_ref,omitempty"`
 	}{RunCreatedPayload: domain.RunCreatedPayload{Task: options.Task, Workspace: boot.Workspace.Root, ConfigFingerprint: configFingerprint, Build: build, SessionID: sessionID, PrevRunID: options.PrevRunID, ForkSource: options.ForkSource, ParentRunID: options.ParentRunID}, ConfigRef: configRef, TaskRef: taskRef, WorkflowMaxModelRequests: workflowLimit, PriorContextRef: priorContextRef, ProjectInstructionsRef: projectInstructionsRef})}
+	if options.taskParallelV2 != nil {
+		if err := options.taskParallelV2.wave.gate.check(ctx); err != nil {
+			return RunResult{}, err
+		}
+		created.EventID = options.taskParallelV2.node.Claim.CreationEventID
+	}
 	if bind != nil {
 		if err := bind(boot, &created); err != nil {
 			return RunResult{}, err
@@ -419,6 +474,11 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	first, err := boot.Journal.Append(ctx, 0, created)
 	if err != nil {
 		return RunResult{}, err
+	}
+	if options.taskParallelV2 != nil {
+		if err = options.taskParallelV2.bindCreated(ctx, boot, first); err != nil {
+			return RunResult{ID: runID}, err
+		}
 	}
 	if options.OnEvent != nil {
 		options.OnEvent(first)
@@ -443,7 +503,11 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		options.OnEvent(second)
 	}
 	if options.workflowScript != nil {
-		return service.driveWorkflowScriptRun(ctx, boot, first, ResumeOptions{StateDir: options.StateDir, Config: options.Config}, workflowCalls)
+		result, err := service.driveWorkflowScriptRun(ctx, boot, first, ResumeOptions{StateDir: options.StateDir, Config: options.Config}, workflowCalls)
+		if options.taskParallelV2 != nil {
+			return options.taskParallelV2.resumeTaskParallelProgramApprovalV2(ctx, service, boot, first, result, err, workflowCalls)
+		}
+		return result, err
 	}
 	runContext, cancelRun, err := runBudgetContext(ctx, first.OccurredAt, options.Config)
 	if err != nil {
@@ -452,6 +516,9 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 	defer cancelRun()
 	boot.Loop.AdoptSteering(options.Steering)
 	result, err := boot.Loop.Run(runContext, agent.RunInput{RunID: runID, Task: options.Task, WorkspaceHash: boot.WorkspaceHash, SessionID: sessionID, PrevRunID: options.PrevRunID, PriorContext: priorContext, PriorContextRef: priorContextRef})
+	if options.taskParallelV2 != nil {
+		result, err = options.taskParallelV2.resumeTaskParallelModelApprovalV2(runContext, boot, result, err)
+	}
 	if wallBudgetExpired(runContext) && !runReachedTerminal(boot.Journal, runID) {
 		expiredContext, cancelExpired := expiredWallBudgetContext(ctx)
 		defer cancelExpired()

@@ -74,6 +74,7 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 // PreparedGoalTaskLocation 返回同一工作区原绑定的首启参数。TaskRevision 总是准备后的修订，不是挂接后的修订。
 type PreparedGoalTaskLocation struct {
 	TaskID                 TaskID               `json:"task_id"`
+	PlanMode               string               `json:"plan_mode,omitempty"`
 	TaskRevision           uint64               `json:"task_revision"`
 	WorkflowID             string               `json:"workflow_id"`
 	SequenceDigest         string               `json:"sequence_digest"`
@@ -133,7 +134,7 @@ func preparedGoalTaskLocation(scope TaskScope, hash string, scan goalSequenceSca
 func checkUnattachedGoalBinding(scope TaskScope, hash string, current TaskView, plan TaskPlanReviewAnchor) error {
 	b := current.WorkflowBinding
 	if current.Definition.IssueSource != nil || current.State != task.Active || len(current.Assignments) != 0 ||
-		current.Workflow != nil || b == nil || b.Attached || b.RecurringSeriesID != "" ||
+		current.Workflow != nil || b == nil || b.PlanMode != "" || b.PreparedGoalSequenceDigest != "" || b.Attached || b.RecurringSeriesID != "" ||
 		b.DefinitionID != string(taskPlanDefinitionID(current.ID)) || b.AuthorizedRevision != plan.TaskRevision ||
 		current.Revision-1 != b.AuthorizedRevision || b.DefinitionRevision != plan.DefinitionRevision || b.ReviewedPlanDigest != plan.Digest {
 		return fmt.Errorf("%w: next goal item has no matching unattached reviewed binding", ErrTaskConflict)

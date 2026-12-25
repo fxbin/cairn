@@ -1,6 +1,6 @@
 // [INPUT]: 依赖任务版本存储、冻结验收和版本化工作流。
 // [OUTPUT]: 提供自主任务启动、冷恢复、验收与绑定工作流历史。
-// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。目标首派发可绑定精确工作流链头；手动目标宿主只接受未挂接实例；创建时可附前台来源；工作流和 Run Journal 分别保存推进与运行事实。
+// [POS]: 限额或绑定 Issue 的单次计划核对已审摘要，限额周期核对原领取。目标首派发可绑定精确工作流链头；手动目标宿主只接受未挂接实例；创建时可附前台来源；工作流和 Run Journal 分别保存推进与运行事实。新批第一项专属冷投影独立 schema3 原链，不使用旧线性或单任务 V2。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接持久任务与自主验证工作流。
@@ -87,6 +87,9 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	view, err := readTaskView(ctx, store, scope.StateDir, hash, id)
 	if err != nil {
 		return TaskView{}, false, err
+	}
+	if binding := view.WorkflowBinding; binding != nil && binding.PlanMode != "" {
+		return view, false, fmt.Errorf("%w: task parallel V2 requires its dedicated first start and continuation", ErrTaskTransition)
 	}
 	if binding := view.WorkflowBinding; binding != nil && !binding.Attached && strings.HasPrefix(binding.WorkflowID, limitedRecurringPrefix) {
 		if prepared == nil || prepared.recurringClaim == nil || prepared.recurringClaim.TaskID != id || prepared.recurringClaim.PlanDigest != binding.ReviewedPlanDigest {
@@ -366,12 +369,19 @@ func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current
 func validateTaskWorkflowBinding(current task.Task) error {
 	binding := current.WorkflowBinding
 	if binding == nil || !WorkflowDefinitionID(binding.WorkflowID).Valid() ||
-		!validTaskWorkflowDefinitionIdentity(current.ID, *binding) ||
+		!validTaskWorkflowDefinitionIdentityForTask(current) ||
 		binding.AuthorizedRevision == 0 || binding.AuthorizedRevision >= current.Revision ||
 		binding.Attached && current.Revision-binding.AuthorizedRevision < 2 ||
 		binding.ReworkAttempts < 0 || binding.ReworkAttempts > MaxTaskWorkflowReworkAttempts ||
 		binding.ConfigFingerprint == "" || current.Definition.AcceptanceDigest == "" {
 		return fmt.Errorf("%w: invalid task workflow binding", ErrStateCorrupt)
+	}
+	if binding.PlanMode == workflow.TaskParallelPlanMode {
+		if current.Definition.IssueSource != nil || !validIssueDigest(binding.PreparedGoalSequenceDigest) ||
+			(binding.Attached && binding.GoalSequenceDigest != binding.PreparedGoalSequenceDigest) ||
+			(!binding.Attached && binding.GoalSequenceDigest != "") {
+			return fmt.Errorf("%w: invalid V2 prepared goal binding", ErrStateCorrupt)
+		}
 	}
 	if d := binding.GoalSequenceDigest; d != "" &&
 		(!validIssueDigest(d) || !binding.Attached || binding.ReviewedPlanDigest == "" || binding.RecurringSeriesID != "" ||
@@ -394,9 +404,37 @@ func limitedReviewedWorkflowID(binding task.WorkflowBinding) string {
 	return fmt.Sprintf("%s%x", limitedReviewedPrefix, sha256.Sum256([]byte(material)))
 }
 
+// validTaskWorkflowDefinitionIdentityForTask 在完整任务坐标下核第二项专属身份；旧模式复用原校验。
+func validTaskWorkflowDefinitionIdentityForTask(current task.Task) bool {
+	b := current.WorkflowBinding
+	if b == nil {
+		return false
+	}
+	if b.HasGoalParallelBatchSecondV2() || workflow.IsTaskParallelBatchSecondWorkflowIDV2(workflow.ID(b.WorkflowID)) {
+		return validTaskParallelBatchSecondIdentityV2(current)
+	}
+	return validTaskWorkflowDefinitionIdentity(current.ID, *b)
+}
+
 // validTaskWorkflowDefinitionIdentity 区分任务私有自动定义和显式审阅定义。
 func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding) bool {
 	definitionID := WorkflowDefinitionID(binding.DefinitionID)
+	if binding.HasGoalParallelBatchSecondV2() || workflow.IsTaskParallelBatchSecondWorkflowIDV2(workflow.ID(binding.WorkflowID)) {
+		return false
+	}
+	if binding.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(binding.WorkflowID)) {
+		if binding.ValidateGoalParallelBatchV1() != nil || !binding.HasGoalParallelBatchV1() || binding.GoalParallelBatch == nil {
+			return false
+		}
+		batch := binding.GoalParallelBatch
+		identity, err := workflow.TaskParallelBatchWorkflowIDV1(string(id), batch.BatchPlanDomainDigest, batch.BatchPlanRef.SHA256, batch.Ordinal, binding.ReviewedPlanDigest, binding.DefinitionArtifact.SHA256, binding.ConfigFingerprint, batch.TargetPinDigest, binding.MaxModelRequests)
+		return err == nil && binding.WorkflowID == string(identity) && definitionID == taskParallelPlanDefinitionID(id)
+	}
+	if binding.PlanMode != "" || binding.PreparedGoalSequenceDigest != "" || workflow.IsTaskParallelPlanDefinition(definitionID) || workflow.IsTaskParallelWorkflowIDV2(workflow.ID(binding.WorkflowID)) {
+		identity, err := workflow.TaskParallelWorkflowIDV2(binding.ReviewedPlanDigest, binding.DefinitionArtifact.SHA256, binding.ConfigFingerprint, binding.MaxModelRequests)
+		return err == nil && binding.PlanMode == workflow.TaskParallelPlanMode && binding.WorkflowID == string(identity) &&
+			definitionID == taskParallelPlanDefinitionID(id) && binding.RecurringSeriesID == "" && binding.RecurringSlotIndex == 0 && binding.ReworkAttempts == 0 && validIssueDigest(binding.PreparedGoalSequenceDigest)
+	}
 	limited := strings.HasPrefix(binding.WorkflowID, limitedRecurringPrefix)
 	if limited || binding.RecurringSeriesID != "" || binding.RecurringSlotIndex != 0 {
 		if binding.WorkflowID != limitedRecurringWorkflowID(binding.ReviewedPlanDigest) || !WorkflowDefinitionID(binding.RecurringSeriesID).Valid() || binding.RecurringSlotIndex < 1 || binding.ReviewedPlanDigest == "" || binding.MaxModelRequests == 0 || binding.AuthorizedRevision != 1 || binding.DefinitionRevision != 1 {
@@ -433,6 +471,16 @@ func validateTaskWorkflowSnapshot(current task.Task, snapshot *workflow.Snapshot
 func validateTaskWorkflowDefinition(current task.Task, definition *WorkflowDefinition) error {
 	if current.WorkflowBinding == nil || definition == nil || definition.MaxModelRequests != current.WorkflowBinding.MaxModelRequests {
 		return fmt.Errorf("%w: task workflow model request limit mismatch", ErrStateCorrupt)
+	}
+	if b := current.WorkflowBinding; b.PlanMode == workflow.TaskParallelPlanMode || b.PlanMode == task.GoalParallelBatchBindingModeV1 || b.PlanMode == task.GoalParallelBatchSecondBindingModeV2 {
+		if err := validateTaskParallelPlanDefinitionV2(current, *definition); err != nil {
+			return fmt.Errorf("%w: task parallel V2 definition mismatch: %v", ErrStateCorrupt, err)
+		}
+		plan, err := reviewedTaskPlan(current, b.AuthorizedRevision, *definition)
+		if err != nil || plan.Digest != b.ReviewedPlanDigest {
+			return fmt.Errorf("%w: task parallel V2 review digest mismatch", ErrStateCorrupt)
+		}
+		return nil
 	}
 	if current.WorkflowBinding.ReviewedPlanDigest != "" {
 		if err := validateReviewedTaskExecutionDefinition(current, *definition); err != nil {
@@ -495,12 +543,44 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 	if err := verifyLimitedRecurringBinding(ctx, stateDir, current, nil); err != nil {
 		return nil, err
 	}
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() || workflow.IsTaskParallelBatchSecondWorkflowIDV2(workflow.ID(current.WorkflowBinding.WorkflowID)) {
+		if current.WorkflowBinding.Attached {
+			// 活动与完成只进入第二项实际投影；完成证据另由 projectTaskView 重核。
+			if current.ValidateSchema() != nil || (current.Revision != 3 && current.Revision != 4) {
+				return nil, ErrTaskUnverified
+			}
+			return projectTaskParallelBatchSecondWorkflowV2(ctx, stateDir, hash, current)
+		}
+		if _, err := readGoalParallelBatchSecondPreparedArtifactsV2(ctx, stateDir, hash, current); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if current.WorkflowBinding.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(current.WorkflowBinding.WorkflowID)) {
+		if err := validateTaskWorkflowBinding(current); err != nil {
+			return nil, err
+		}
+		if _, err := readGoalParallelBatchPreparedPlanV1(stateDir, hash, current); err != nil {
+			return nil, err
+		}
+		definition, err := readWorkflowDefinitionArtifact(stateDir, hash, taskWorkflowDefinitionRef(*current.WorkflowBinding))
+		if err != nil {
+			return nil, err
+		}
+		if err := validateTaskWorkflowDefinition(current, &definition); err != nil {
+			return nil, err
+		}
+		if current.WorkflowBinding.Attached {
+			return projectTaskParallelBatchWorkflowV1(ctx, stateDir, hash, current)
+		}
+		return nil, nil
+	}
 	if !current.WorkflowBinding.Attached {
 		// 准备投影不跨两个库读取。其他进程可以在本次读取后确认并推进实例。
 		if err := validateTaskWorkflowBinding(current); err != nil {
 			return nil, err
 		}
-		if binding := current.WorkflowBinding; strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) ||
+		if binding := current.WorkflowBinding; binding.PlanMode == workflow.TaskParallelPlanMode || strings.HasPrefix(binding.WorkflowID, limitedReviewedPrefix) ||
 			binding.ReviewedPlanDigest != "" && current.Definition.IssueSource != nil {
 			definition, err := readWorkflowDefinitionArtifact(stateDir, hash, taskWorkflowDefinitionRef(*binding))
 			if err != nil {
@@ -509,6 +589,12 @@ func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current tas
 			return nil, validateTaskWorkflowDefinition(current, &definition)
 		}
 		return nil, nil
+	}
+	if current.WorkflowBinding.PlanMode == workflow.TaskParallelPlanMode {
+		if err := validateTaskWorkflowBinding(current); err != nil {
+			return nil, err
+		}
+		return projectTaskParallelWorkflowV2(ctx, stateDir, hash, current)
 	}
 	snapshot, err := readTaskWorkflowSnapshot(ctx, stateDir, hash, current)
 	if errors.Is(err, ErrWorkflowNotFound) {

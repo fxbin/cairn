@@ -1,7 +1,7 @@
 /**
  * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
  * [OUTPUT]: 工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享；祖先正文缓存限定于工作区代际。
- * [POS]: Studio 主工作台入口。流程状态由 App 提供。
+ * [POS]: Studio 主工作台入口。流程状态由 App 提供；并行记录仅读，不调用独立证据试点。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
@@ -51,6 +51,8 @@ import WorkflowBuilderReview from "./workbench/WorkflowBuilderReview";
 import BuilderModelAttemptStatus from "./workbench/BuilderModelAttemptStatus";
 import BuilderDataSeriesStatus from "./workbench/BuilderDataSeriesStatus";
 import { WorkflowInstanceControls } from "./workbench/WorkflowInstanceControls";
+import { isParallelV2Workflow, knownParallelV2RunIds } from "./workbench/ParallelV2StatusPanel";
+import { isParallelBatchV1Workflow, knownParallelBatchRunIds } from "./workbench/ParallelBatchV1StatusPanel";
 import {
   WorkflowBlueprintCard,
   WorkflowExecutionCard,
@@ -721,6 +723,8 @@ function Transcript({
   blocks,
   flashedAnchorId,
   workflowEditTargets,
+  readOnlyApprovalRunIds,
+  batchReadOnly = false,
   onApproval,
   onInspectFile,
   onSaveWorkflow,
@@ -731,6 +735,8 @@ function Transcript({
   blocks: SourcedChatBlock[];
   flashedAnchorId?: string | null;
   workflowEditTargets: ReadonlyMap<string, WorkflowDefinitionItem>;
+  readOnlyApprovalRunIds?: ReadonlySet<string>;
+  batchReadOnly?: boolean;
   onApproval: (approve: boolean, fingerprint: string, runId: string) => void;
   onInspectFile: (targetPath: string) => void;
   onSaveWorkflow: (spec: WorkflowBlueprintSpec, sourceRunId?: string) => Promise<void>;
@@ -817,7 +823,7 @@ function Transcript({
                   pre({ children }) {
                     const { lang, code } = inspectMarkdownPreBlock(children);
                     const normalizedLang = lang.toLowerCase();
-                    if (normalizedLang === "cairn-workflow" || normalizedLang === "workflow") {
+                    if (!batchReadOnly && (normalizedLang === "cairn-workflow" || normalizedLang === "workflow")) {
                       const wfSpec = parseCairnWorkflowBlock(code);
                       if (wfSpec) {
                         const sourceRunId = sourceRuns.get(block.id);
@@ -988,6 +994,8 @@ function Transcript({
                     {block.resolved === "approved" ? "已允许并继续" : "已拒绝执行"}
                   </span>
                 </div>
+              ) : readOnlyApprovalRunIds?.has(block.runId) ? (
+                <p role="status">并行 V2 原 Host 工具决定。本页只读，不提交批准或拒绝。</p>
               ) : (
                 <div className="wb-actions">
                   <button
@@ -1657,13 +1665,23 @@ export default function App() {
 
   const selected = runs.find((run) => run.run_id === runId);
 
+  const batchRunIds = useMemo(() => new Set([
+    ...runs.filter((run) => run.batch_workflow_read_only === true && typeof run.run_id === "string").map((run) => run.run_id),
+    ...workflowInstances.flatMap(knownParallelBatchRunIds),
+  ]), [runs, workflowInstances]);
   const activeWorkflowExecution = useMemo(() => {
     if (!runId) return null;
     const instance = workflowInstances.find((item) =>
-      item.steps.some((step) => step.run_id === runId || (step.attempts ?? []).some((attempt) => attempt.run_id === runId)),
+      isParallelBatchV1Workflow(item) ? knownParallelBatchRunIds(item).includes(runId) :
+        isParallelV2Workflow(item) ? knownParallelV2RunIds(item).includes(runId) :
+        (Array.isArray(item.steps) ? item.steps : []).some((step) => step?.run_id === runId || (Array.isArray(step?.attempts) ? step.attempts : []).some((attempt) => attempt?.run_id === runId)),
     );
     return instance ? resolveWorkflowExecution(instance) : null;
   }, [runId, workflowInstances]);
+  // 保留标识只能拒绝普通操作；无完整来源时不推断状态或授权。
+  const parallelV2RunIds = useMemo(() => new Set([...batchRunIds, ...workflowInstances.flatMap(knownParallelV2RunIds)]), [workflowInstances, batchRunIds]);
+  const selectedBatchRun = Boolean(runId && batchRunIds.has(runId));
+  const selectedParallelV2 = Boolean(runId && parallelV2RunIds.has(runId));
 
   useEffect(() => {
     if (!followWorkflowId.current) return;
@@ -1676,7 +1694,7 @@ export default function App() {
 
   // 当选中运行已进入 completed 终态时后台静默读取一次 Verifier 证据，支撑对话末尾结案路标卡真实渲染。
   useEffect(() => {
-    if (panel === "evidence" || !workspace || !runId || selected?.state !== "completed") return;
+    if (selectedParallelV2 || panel === "evidence" || !workspace || !runId || selected?.state !== "completed") return;
     if (typeof desktop.evidence !== "function") return;
     const currentWorkspace = workspace;
     const currentRunId = runId;
@@ -1956,6 +1974,7 @@ export default function App() {
   const startTask = async () => {
     const content = draft.trim();
     if (
+      selectedParallelV2 || (forkSource !== null && parallelV2RunIds.has(forkSource)) ||
       !workspace ||
       !content ||
       sending ||
@@ -2036,7 +2055,7 @@ export default function App() {
 
   const submitQueued = async () => {
     const text = draft.trim();
-    if (!workspace || !text || sending) return;
+    if (selectedParallelV2 || !workspace || !text || sending) return;
     const generation = generationRef.current;
     setSending(true);
     setDraft("");
@@ -2058,7 +2077,7 @@ export default function App() {
 
   const submitSteeringFromDraft = async () => {
     const text = draft.trim();
-    if (!text || !runId || !running || sending) return;
+    if (selectedParallelV2 || !text || !runId || !running || sending) return;
     const generation = generationRef.current;
     setSending(true);
     setDraft("");
@@ -2077,6 +2096,10 @@ export default function App() {
   };
 
   const controlWorkflow = async (request: WorkflowControlRequest) => {
+    if (request.workflow_id.startsWith("wf_task_parallel_v2_") || workflowInstances.some((item) => item.workflow_id === request.workflow_id && (isParallelBatchV1Workflow(item) || isParallelV2Workflow(item)))) {
+      setNotice("并行 V2 本页只读，普通工作流控制不可用。");
+      return;
+    }
     const generation = generationRef.current;
     const toolApproval = Boolean(request.operation_id) && (request.action === "approve" || request.action === "reject");
     if (toolApproval) setWorkflowApprovalsInFlight((current) => [...current, request]);
@@ -2106,8 +2129,12 @@ export default function App() {
   };
 
   const decide = async (approve: boolean, fingerprint: string, requestedRunId: string) => {
+    if (parallelV2RunIds.has(requestedRunId)) {
+      setNotice("并行 V2 原 Host 工具决定，本页不提交审批。");
+      return;
+    }
     const instance = workflowInstances.find((item) =>
-      item.steps.some((step) => step.run_id === requestedRunId || (step.attempts ?? []).some((attempt) => attempt.run_id === requestedRunId)),
+      (Array.isArray(item.steps) ? item.steps : []).some((step) => step?.run_id === requestedRunId || (Array.isArray(step?.attempts) ? step.attempts : []).some((attempt) => attempt?.run_id === requestedRunId)),
     );
     if (instance?.sequence) {
       const pending = instance.pending_approval;
@@ -2139,7 +2166,7 @@ export default function App() {
   };
 
   const loadSidecarDataForKind = async (kind: SidecarTabKind) => {
-    if (!workspace) return;
+    if (selectedParallelV2 || !workspace) return;
     const request = ++changesRequestRef.current;
     try {
       if ((kind === "changes" || kind === "workbench") && typeof desktop.listChanges === "function") {
@@ -2162,6 +2189,7 @@ export default function App() {
   };
 
   const activateBuiltinTab = async (kind: Exclude<SidecarTabKind, "file">) => {
+    if (selectedParallelV2) return;
     const tab = buildBuiltinSidecarTab(kind);
     setSidecarTabs((prev) => (prev.some((item) => item.id === tab.id) ? prev : [...prev, tab]));
     setActiveSidecarTabId(tab.id);
@@ -2179,7 +2207,7 @@ export default function App() {
   };
 
   const toggleSidecar = () => {
-    if (!projectRef.current) return;
+    if (selectedParallelV2 || !projectRef.current) return;
     if (panel !== "closed") {
       setPanel("closed");
       setExpandedDiff(false);
@@ -2200,6 +2228,7 @@ export default function App() {
   };
 
   const openFileTab = (relativePath: string) => {
+    if (selectedParallelV2) return;
     const clean = relativePath.trim();
     if (!clean) return;
     const tab = buildFileSidecarTab(clean);
@@ -2247,7 +2276,7 @@ export default function App() {
   };
 
   const inspectChangedFile = async (targetPath: string) => {
-    if (!workspace) return;
+    if (selectedParallelV2 || !workspace) return;
     const changesTab = buildBuiltinSidecarTab("changes");
     setSidecarTabs((prev) =>
       prev.some((item) => item.id === changesTab.id) ? prev : [...prev, changesTab],
@@ -2452,6 +2481,7 @@ export default function App() {
   const handleSaveWorkflowSpec = async (
     spec: WorkflowBlueprintSpec, sourceRunId?: string,
   ): Promise<WorkflowDefinitionItem> => {
+    if (selectedParallelV2 || (sourceRunId && parallelV2RunIds.has(sourceRunId))) throw new Error("并行原 Run 只读。");
     if (!workspace || projectRef.current !== workspace || typeof desktop.saveWorkflow !== "function") throw new Error("工作流保存入口不可用。");
     const generation = generationRef.current;
     const target = sourceRunId ? workflowEditTargets.current.get(sourceRunId) : undefined;
@@ -2494,6 +2524,7 @@ export default function App() {
   };
 
   const handleRefineWorkflowSpec = (spec: WorkflowBlueprintSpec, sourceRunId?: string) => {
+    if (selectedParallelV2 || (sourceRunId && parallelV2RunIds.has(sourceRunId))) return;
     const target = sourceRunId ? workflowEditTargets.current.get(sourceRunId) : undefined;
     setWorkflowComposeCtx({
       mode: "edit",
@@ -2509,6 +2540,7 @@ export default function App() {
   };
 
   const stopWorkflowStageRun = (targetRunId: string) => {
+    if (parallelV2RunIds.has(targetRunId)) return;
     void desktop
       .cancelRun({ run_id: targetRunId, reason: "user stop" })
       .catch((err) => setNotice(textError(err)));
@@ -2519,6 +2551,7 @@ export default function App() {
     title?: string,
     flags?: { pinned: boolean; archived: boolean },
   ) => {
+    if (parallelV2RunIds.has(run.run_id)) return;
     if (!run.session_id) throw new Error("运行缺少会话 ID，不能修改会话元数据。");
     const generation = generationRef.current;
     try {
@@ -2532,6 +2565,7 @@ export default function App() {
   };
 
   const forkRun = (id: string) => {
+    if (parallelV2RunIds.has(id)) return;
     selectRun(null);
     setForkSource(id);
     setDraft("");
@@ -2566,7 +2600,7 @@ export default function App() {
       });
       return;
     }
-    if (page === "home" && workspace && !commandPaletteOpen) {
+    if (page === "home" && workspace && !commandPaletteOpen && !selectedParallelV2) {
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && (keyLower === "b" || event.key === "\\")) {
         event.preventDefault();
         toggleSidecar();
@@ -2613,7 +2647,9 @@ export default function App() {
   };
 
   const stickyGate =
-    runId && selected && (selected.waiting_approval || selected.waiting_reconcile) ? (
+    runId && selected && selectedParallelV2 && (selected.waiting_approval || selected.waiting_reconcile) ? (
+      <div className="wb-sticky-gate" role="status">{selectedBatchRun ? "原批次 Host" : "原 V2 Host"} 的待决定或未结算事实。本页只读，不提交审批、对账或重试。</div>
+    ) : runId && selected && (selected.waiting_approval || selected.waiting_reconcile) ? (
       <div className="wb-sticky-gate" role="status">
         <span>
           {selected.waiting_reconcile
@@ -2852,7 +2888,9 @@ export default function App() {
     }, 0);
   };
 
-  const compose = (
+  const compose = selectedParallelV2 ? (
+    <p role="status" className="wb-hint">{selectedBatchRun ? "并行批次 V1" : "并行 V2"} 原 Run 只读检视。此处不提交补充指令、启动、停止或审批。</p>
+  ) : (
     <div style={{ width: "100%", maxWidth: 780, margin: "0 auto" }}>
       {changes && changes.entries.length > 0 && (
         <div className="wb-composer-change-bar">
@@ -4108,6 +4146,7 @@ export default function App() {
                   onFlags={(pinned, archived) =>
                     updateSession(run, undefined, { pinned, archived })
                   }
+                  batchReadOnly={parallelV2RunIds.has(run.run_id)}
                   onFork={() => forkRun(run.run_id)}
                 />
               ))
@@ -4502,8 +4541,7 @@ export default function App() {
                     {activeWorkflowExecution.workflowName}
                   </span>
                   <span className="wb-toolbar-wf-stage">
-                    {activeWorkflowExecution.stages[activeWorkflowExecution.activeStepIndex]
-                      ?.label || ""}
+                    {selectedBatchRun ? "批次 V1 多节点" : selectedParallelV2 ? "V2 多节点" : activeWorkflowExecution.stages[activeWorkflowExecution.activeStepIndex]?.label || ""}
                   </span>
                 </button>
               )}
@@ -4822,7 +4860,7 @@ export default function App() {
                         ← 返回父运行 {parentRun}
                       </button>
                     )}
-                    {selected?.waiting_reconcile && runId && activeWorkflowExecution && (
+                    {!selectedParallelV2 && selected?.waiting_reconcile && runId && activeWorkflowExecution && (
                       <WorkflowInstanceControls
                         key={activeWorkflowExecution.instance.pending_reconcile?.operation_id ?? activeWorkflowExecution.instance.workflow_id}
                         workspace={workspace}
@@ -4830,7 +4868,7 @@ export default function App() {
                         onControl={controlWorkflow}
                       />
                     )}
-                    {selected?.waiting_reconcile && runId && !activeWorkflowExecution && (
+                    {!selectedParallelV2 && selected?.waiting_reconcile && runId && !activeWorkflowExecution && (
                       <>
                         <ReconciliationPanel
                           key={runId}
@@ -4860,6 +4898,8 @@ export default function App() {
                         blocks={blocks}
                         flashedAnchorId={flashedRecallId}
                         workflowEditTargets={workflowEditTargets.current}
+                        readOnlyApprovalRunIds={parallelV2RunIds}
+                        batchReadOnly={selectedParallelV2}
                         onApproval={decide}
                         onInspectFile={(targetPath) => void inspectChangedFile(targetPath)}
                         onSaveWorkflow={(spec, sourceRun) => handleSaveWorkflowSpec(spec, sourceRun).then(() => {})}
@@ -4876,6 +4916,7 @@ export default function App() {
                     {activeWorkflowExecution && (
                       <WorkflowExecutionCard
                         execution={activeWorkflowExecution}
+                        stale={Boolean(workflowHistoryError)}
                         activeRunId={runId}
                         onSelectStageRun={(stageRunId) => {
                           followWorkflowId.current = null;
@@ -4911,7 +4952,7 @@ export default function App() {
                         onStopRun={stopWorkflowStageRun}
                       />
                     )}
-                    {running &&
+                    {!selectedParallelV2 && running &&
                       !selected?.waiting_approval &&
                       !selected?.waiting_reconcile && (
                         <div className="wb-live-vital" role="status" aria-live="polite">
@@ -4926,7 +4967,7 @@ export default function App() {
                           </span>
                         </div>
                       )}
-                    {runId && selected?.state === "completed" && (
+                    {!selectedParallelV2 && runId && selected?.state === "completed" && (
                       <section className="wb-stone-milestone" aria-label="运行完成里程碑">
                         <div className="wb-stone-milestone-head">
                           <div className="wb-stone-milestone-title">
@@ -5005,6 +5046,10 @@ export default function App() {
           {page === "tasks" && (
             <section className="wb-content-page">
               <div className="wb-page-head"><h1>任务中心</h1></div>
+              <details>
+                <summary>独立并行证据（暂不可用）</summary>
+                <p>当前产品尚未接通独立证据的通用只读核验入口；不读取独立路径或提交任何宿主操作。</p>
+              </details>
               {workspace ? (
                 <TaskCenter
                   key={workspace}
@@ -5077,7 +5122,7 @@ export default function App() {
             </section>
           )}
         </main>
-      {page === "home" && Boolean(workspace) && panel !== "closed" && (
+      {!selectedParallelV2 && page === "home" && Boolean(workspace) && panel !== "closed" && (
         <SidecarWorkbench
           workspace={workspace}
           runId={runId}
@@ -5127,7 +5172,7 @@ export default function App() {
           notify={onQueueError}
         />
       )}
-      {page === "home" && Boolean(workspace) && (
+      {!selectedParallelV2 && page === "home" && Boolean(workspace) && (
         <nav className="wb-right-dock" aria-label="工作台面板导航">
           <button
             type="button"
@@ -5325,6 +5370,7 @@ export default function App() {
         open={commandPaletteOpen}
         workspace={workspace}
         runId={runId}
+        batchRunReadOnly={selectedParallelV2}
         runs={runs}
         providerPresets={providerPresets}
         changesCount={changes?.entries?.length ?? 0}
@@ -5350,6 +5396,7 @@ export default function App() {
           void activateBuiltinTab(kind);
         }}
         onOpenFileTab={(rel) => {
+          if (selectedParallelV2) return;
           setPage("home");
           openFileTab(rel);
         }}

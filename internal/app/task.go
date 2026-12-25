@@ -161,6 +161,9 @@ func (service Service) CompleteTask(ctx context.Context, scope TaskScope, id Tas
 			return err
 		}
 		if view.WorkflowBinding != nil {
+			if view.WorkflowBinding.PlanMode != "" {
+				return fmt.Errorf("%w: task parallel V2 requires its dedicated goal acceptance", ErrTaskTransition)
+			}
 			return completeTaskFromWorkflow(scope, view, runID)
 		}
 		if len(view.Assignments) == 0 {
