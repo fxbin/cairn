@@ -376,3 +376,73 @@ func TestProjectVerificationLocalBasePreservesLegacyCanonicalRequest(t *testing.
 		t.Fatal(err)
 	}
 }
+
+// TestProjectVerificationStatusExplicitWireV1 verifies the new independent selection and rejects
+// mixed approval/preparation, default identity, duplicate keys, and mismatched phase.
+func TestProjectVerificationStatusExplicitWireV1(t *testing.T) {
+	makeStatus := func() projectVerificationEnvelope {
+		e := projectVerificationTestEnvelope()
+		e.Phase = "status"
+		e.Request = nil
+		e.Status = &app.ProjectVerificationPairStatusRequest{LaunchID: "pair-example", ExpectedPlanDigest: "sha256:" + strings.Repeat("5", 64)}
+		return e
+	}
+	e := makeStatus()
+	if _, err := readProjectVerificationEnvelope("status", bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*projectVerificationEnvelope)
+	}{
+		{"missing selection", func(e *projectVerificationEnvelope) { e.Status = nil }},
+		{"missing launch", func(e *projectVerificationEnvelope) { e.Status.LaunchID = "" }},
+		{"missing plan digest", func(e *projectVerificationEnvelope) { e.Status.ExpectedPlanDigest = "" }},
+		{"mixed approval", func(e *projectVerificationEnvelope) { e.Approval = &app.ProjectVerificationPairApproval{} }},
+		{"mixed request", func(e *projectVerificationEnvelope) { e.Request = projectVerificationTestEnvelope().Request }},
+		{"mixed review", func(e *projectVerificationEnvelope) { e.Review = &app.ProjectVerificationPairReviewRequest{} }},
+		{"mixed local", func(e *projectVerificationEnvelope) { e.LocalCreate = &projectVerificationLocalCreate{} }},
+		{"wrong phase", func(e *projectVerificationEnvelope) { e.Phase = "review" }},
+		{"wrong explicit config", func(e *projectVerificationEnvelope) { e.ConfigFingerprint = "sha256:" + strings.Repeat("6", 64) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := makeStatus()
+			tc.change(&e)
+			if _, err := readProjectVerificationEnvelope("status", bytes.NewReader(projectVerificationTestBytes(t, e))); err == nil {
+				t.Fatal("unsafe status wire accepted")
+			}
+		})
+	}
+	// New optional status field must never enter other phase routes.
+	preview := projectVerificationTestEnvelope()
+	preview.Status = e.Status
+	if _, err := readProjectVerificationEnvelope("preview", bytes.NewReader(projectVerificationTestBytes(t, preview))); err == nil {
+		t.Fatal("mixed status on preview accepted")
+	}
+	local := makeStatus()
+	local.Phase = "local-create"
+	local.LocalCreate = &projectVerificationLocalCreate{LocalBase: strings.Repeat("a", 40), Goal: "synthetic", Criterion: contract.AcceptanceCriterion{ID: "check", Statement: "synthetic", Required: true, Checks: []string{"check-a", "check-b"}}}
+	if _, err := readProjectVerificationEnvelope("local-create", bytes.NewReader(projectVerificationTestBytes(t, local))); err == nil {
+		t.Fatal("status selection entered local preparation")
+	}
+	raw := string(projectVerificationTestBytes(t, makeStatus()))
+	for _, bad := range []string{
+		strings.Replace(raw, `"status":{`, `"status":{"launch_id":"duplicate",`, 1),
+		strings.Replace(raw, `"status":{`, `"status":{"approval":{},`, 1),
+		strings.Replace(raw, `"expected_plan_digest":`, `"expectedPlanDigest":`, 1),
+	} {
+		if _, err := readProjectVerificationEnvelope("status", strings.NewReader(bad)); err == nil {
+			t.Fatal("noncanonical status accepted")
+		}
+	}
+}
+
+func TestProjectVerificationStatusRejectsExtraFlagsV1(t *testing.T) {
+	for _, tail := range [][]string{{"status"}, {"status", "--stdin", "--force"}, {"status", "--config", "outside"}, {"status", "--stdin=true"}} {
+		var out, stderr bytes.Buffer
+		args := append([]string{"workflow", "project-verify"}, tail...)
+		if code := Run(context.Background(), args, &out, &stderr); code != ExitUsage || out.Len() != 0 || !strings.Contains(stderr.String(), "project-verify") || strings.Contains(stderr.String(), "outside") {
+			t.Fatalf("unsafe status invocation: %v", tail)
+		}
+	}
+}

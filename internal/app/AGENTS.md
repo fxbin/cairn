@@ -316,6 +316,8 @@ workflow_project_verification_pair_reservation.go: 同一工作区租约内完�
 workflow_project_verification_pair_reservation_test.go: 以隔离合成领取和原始制品验证未决、错误历史、合法结算与容量边界；不执行真实项目。
 workflow_project_verification_pair_test.go: 合成领域、审批、独占领取、证据边界及不确定结果的回归，不证明实际 Docker 运行。
 workflow_project_verification_pair_review.go: 只读核对原领取、独立两结果/原始输出制品、原任务标准与只读计划，不创建权限或完成任务。
+workflow_project_verification_pair_status.go: 显式选择领取和原计划摘要，完整双读原私有索引及历史领取/结算制品；区分未观察、未决、已结算或不可用，不核当前项目或判断进程/容器活性，不产生权限。
+workflow_project_verification_pair_status_test.go: 新独立合成 SQLite/制品与实际 CLI 状态入口回归，无 Docker、Provider 或真实项目执行。
 workflow_project_verification_pair_review_test.go: 纯合成证据回归，未知/缺失/错锚/截断/失败关闭，不证明实际运行。
 workflow_project_verification_pair_e2e_test.go: 显式 opt-in 既有本地精确镜像中的合成 Git 工作区双命令实际验收与反例；不拉镜像、访问生产或完成 Task。
 workflow_local_project_verification_pair_e2e_test.go: 显式 opt-in 普通无 Issue 合成任务、精确本地 Git 基线的实际双命令验收与错误运行时身份在领取前拒绝；不拉镜像、不访问生产或完成 Task。
