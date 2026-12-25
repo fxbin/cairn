@@ -376,6 +376,10 @@ func scanWorkflowEvent(rows workflowEventRow) (workflow.Event, error) {
 	if event.SchemaVersion == workflow.TaskParallelDecisionDeliveryEventSchemaV1 && occurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) {
 		return workflow.Event{}, fmt.Errorf("%w: noncanonical task parallel decision delivery event time", ErrPersistedContent)
 	}
+	// schema6 同样只接受规范 UTC 字面值，不修改旧行。
+	if event.SchemaVersion == workflow.TaskParallelDecisionDeliveryEventSchemaV2 && occurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) {
+		return workflow.Event{}, fmt.Errorf("%w: noncanonical task parallel decision through review event time", ErrPersistedContent)
+	}
 	event.Payload = append(event.Payload[:0], payload...)
 	return event, nil
 }
