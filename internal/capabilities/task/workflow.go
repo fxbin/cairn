@@ -101,6 +101,9 @@ func ValidateGoalParallelBatchTransitionV1(previous, current Task, assigned bool
 
 // ValidateGoalParallelBatchTransitionForV1 只允许各专属动作的精确字段变化，不从绑定推导实际执行或验收。
 func ValidateGoalParallelBatchTransitionForV1(previous, current Task, assigned bool, action GoalParallelBatchCASActionV1) error {
+	if previous.hasWorkerDecisionThroughReviewAcceptanceV1() || current.hasWorkerDecisionThroughReviewAcceptanceV1() || action == WorkerDecisionThroughReviewCASCompleteV1 {
+		return validateWorkerDecisionThroughReviewTransitionV1(previous, current, assigned, action)
+	}
 	if previous.SchemaVersion == WorkerDecisionDeliverySchemaVersionV2 || current.SchemaVersion == WorkerDecisionDeliverySchemaVersionV2 || previous.WorkflowBinding.HasWorkerDecisionDeliveryV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() || action == WorkerDecisionDeliveryCASPrepareV2 || action == WorkerDecisionDeliveryCASAttachV2 {
 		return validateWorkerDecisionDeliveryTransitionV2(previous, current, assigned, action)
 	}
@@ -181,7 +184,7 @@ func (current *Task) AttachGoalParallelBatchWorkflowV1(expectedWorkflowID, expec
 
 // PrepareWorkflow 固定实例身份。应用层先持久化此状态再创建工作流。
 func (current *Task) PrepareWorkflow(binding WorkflowBinding) error {
-	if binding.HasWorkerDecisionDeliveryV1() || binding.HasWorkerDecisionDeliveryV2() {
+	if current.hasWorkerDecisionThroughReviewAcceptanceV1() || binding.HasWorkerDecisionDeliveryV1() || binding.HasWorkerDecisionDeliveryV2() {
 		return ErrTransition
 	}
 	if current.State != Active || current.WorkflowBinding != nil || current.Definition.AcceptanceDigest == "" {
@@ -201,7 +204,7 @@ func (current *Task) PrepareWorkflow(binding WorkflowBinding) error {
 
 // AttachWorkflow 结束准备阶段。调用方必须先核验对应的创建事件。
 func (current *Task) AttachWorkflow() error {
-	if current.State != Active || current.WorkflowBinding == nil || current.WorkflowBinding.Attached ||
+	if current.hasWorkerDecisionThroughReviewAcceptanceV1() || current.State != Active || current.WorkflowBinding == nil || current.WorkflowBinding.Attached ||
 		current.WorkflowBinding.AuthorizedRevision >= current.Revision || current.WorkflowBinding.HasGoalParallelBatchV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
 		return ErrTransition
 	}

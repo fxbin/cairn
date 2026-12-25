@@ -76,6 +76,9 @@ func (source *IssueSource) taskSchemaVersion() int {
 
 // ValidateSchema 严格检查任务版本及来源，拒绝新版本缺锚、旧版本夹带锚和未知版本。
 func (current Task) ValidateSchema() error {
+	if current.hasWorkerDecisionThroughReviewAcceptanceV1() {
+		return validateWorkerDecisionThroughReviewCompletedV1(current)
+	}
 	if current.SchemaVersion == WorkerDecisionDeliverySchemaVersionV2 || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
 		return validateWorkerDecisionDeliveryTaskV2(current)
 	}
@@ -170,17 +173,18 @@ type Evidence struct {
 
 // Task 保存工作区作用域、冻结定义和当前任务事实。
 type Task struct {
-	SchemaVersion   int              `json:"schema_version"`
-	ID              ID               `json:"id"`
-	WorkspaceHash   string           `json:"workspace_hash"`
-	Definition      Definition       `json:"definition"`
-	Revision        uint64           `json:"revision"`
-	State           State            `json:"state"`
-	Progress        Progress         `json:"progress"`
-	Completion      *Evidence        `json:"completion,omitempty"`
-	WorkflowBinding *WorkflowBinding `json:"workflow_binding,omitempty"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	SchemaVersion                         int                                      `json:"schema_version"`
+	ID                                    ID                                       `json:"id"`
+	WorkspaceHash                         string                                   `json:"workspace_hash"`
+	Definition                            Definition                               `json:"definition"`
+	Revision                              uint64                                   `json:"revision"`
+	State                                 State                                    `json:"state"`
+	Progress                              Progress                                 `json:"progress"`
+	Completion                            *Evidence                                `json:"completion,omitempty"`
+	WorkflowBinding                       *WorkflowBinding                         `json:"workflow_binding,omitempty"`
+	CreatedAt                             time.Time                                `json:"created_at"`
+	UpdatedAt                             time.Time                                `json:"updated_at"`
+	WorkerDecisionThroughReviewAcceptance *WorkerDecisionThroughReviewAcceptanceV1 `json:"worker_decision_through_review_acceptance_v1,omitempty"`
 }
 
 // Assignment 冻结一次请求到会话与 Run 创建事件的绑定，早于 Run Journal 提交。
@@ -277,7 +281,7 @@ func (current Definition) Contract() (contract.AcceptanceContract, bool, error) 
 
 // RecordProgress 更新用户确认的进度。终态任务保留已验收的快照。
 func (current *Task) RecordProgress(input Progress) error {
-	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
+	if current.hasWorkerDecisionThroughReviewAcceptanceV1() || current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
 		return ErrTransition
 	}
 	if current.State != Active && current.State != Paused {
@@ -297,7 +301,7 @@ func (current *Task) RecordProgress(input Progress) error {
 
 // Transition 执行显式生命周期迁移。完成需要应用层核验的证据。
 func (current *Task) Transition(next State, evidence *Evidence) error {
-	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
+	if current.hasWorkerDecisionThroughReviewAcceptanceV1() || current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() {
 		return ErrTransition
 	}
 	switch next {

@@ -1,5 +1,5 @@
 // [INPUT]: 显式独立合成任务/目标、原已审计划与单项交接、确切 Provider 审阅及新 Host。
-// [OUTPUT]: 新世代独立准备及真实 Created 后的唯一 Task 挂接；只读冻结坐标。
+// [OUTPUT]: 专属准备、真实 Created 后挂接，以及真实已完成任务的独立冻结坐标冷读。
 // [POS]: 禁止通用旧执行路由，禁止模型、派发、尾部、审批和验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
@@ -166,13 +166,26 @@ func deriveWorkerDecisionDeliveryTaskV2(ctx context.Context, input TaskScope, id
 		return x, errors.Join(ErrTaskConflict, err)
 	}
 	current, assign, _, h, err := readTaskContextRecord(ctx, scope, row.TaskID)
-	if err != nil || h != hash || len(assign) != 0 || !decisionDeliverySyntheticTaskExactV2(current, WorkerDecisionDeliverySyntheticTaskDefinitionV2()) {
+	if err != nil || h != hash || len(assign) != 0 {
 		return x, errors.Join(ErrTaskConflict, err)
 	}
-	if phase < 0 || phase > 2 || afterWrite && phase != 2 || current.Revision != row.Plan.TaskRevision+uint64(phase) {
+	if phase < 0 || phase > 3 || afterWrite && phase < 2 || phase == 3 && !afterWrite || current.Revision != row.Plan.TaskRevision+uint64(phase) {
 		return x, ErrTaskConflict
 	}
-	if phase == 0 && (current.SchemaVersion != task.SchemaVersion || current.WorkflowBinding != nil) || phase != 0 && (current.SchemaVersion != task.WorkerDecisionDeliverySchemaVersionV2 || !current.WorkflowBinding.HasWorkerDecisionDeliveryV2()) {
+	// 完成阶段仍冷读真实 Task4；原任务语义仅用于独立复核最初冻结提示，不用于运行或当前状态。
+	planTask := current
+	if phase == 3 {
+		if current.SchemaVersion != task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.State != task.Completed {
+			return x, ErrTaskConflict
+		}
+		planTask, err = task.WorkerDecisionThroughReviewPriorTaskV1(current)
+		if err != nil {
+			return x, err
+		}
+	} else if phase == 0 && (current.SchemaVersion != task.SchemaVersion || current.WorkflowBinding != nil) || phase != 0 && (current.SchemaVersion != task.WorkerDecisionDeliverySchemaVersionV2 || !current.WorkflowBinding.HasWorkerDecisionDeliveryV2()) {
+		return x, ErrTaskConflict
+	}
+	if !decisionDeliverySyntheticTaskExactV2(planTask, WorkerDecisionDeliverySyntheticTaskDefinitionV2()) {
 		return x, ErrTaskConflict
 	}
 	store, err := openWorkflowStoreReadOnly(scope.StateDir, hash)
@@ -187,7 +200,7 @@ func deriveWorkerDecisionDeliveryTaskV2(ctx context.Context, input TaskScope, id
 	if err != nil {
 		return x, err
 	}
-	if err = decisionDeliveryDefinitionExactV2(current, def, row.Plan); err != nil {
+	if err = decisionDeliveryDefinitionExactV2(planTask, def, row.Plan); err != nil {
 		return x, err
 	}
 	i := workflow.TaskParallelDecisionDeliveryIdentityV2{WorkspaceHash: hash, StateScopeHash: stateHash, TaskID: string(current.ID), AuthorizedRevision: row.Plan.TaskRevision, GoalID: string(goal.ID), GoalRevision: goal.Revision, GoalSequenceDigest: seq, ReviewedPlanDigest: row.Plan.Digest, Definition: ref, AcceptanceDigest: current.Definition.AcceptanceDigest, BaseConfigFingerprint: scope.Config.Fingerprint(), ProviderReviewDigest: pr.Digest, DispatchCap: workflow.TaskParallelDecisionDeliveryDispatchCapV2}
@@ -201,7 +214,7 @@ func deriveWorkerDecisionDeliveryTaskV2(ctx context.Context, input TaskScope, id
 		return x, err
 	}
 	if phase != 0 {
-		expected := decisionDeliveryTaskBindingV2(review, phase == 2)
+		expected := decisionDeliveryTaskBindingV2(review, phase >= 2)
 		if !reflect.DeepEqual(current.WorkflowBinding, &expected) {
 			return x, ErrTaskConflict
 		}
@@ -300,6 +313,11 @@ func readWorkerDecisionDeliveryTaskV2(ctx context.Context, scope TaskScope, id T
 		phase = 2
 	}
 	return deriveWorkerDecisionDeliveryTaskV2(ctx, scope, id, handoff, providerReview, phase, afterWrite)
+}
+
+// readAcceptedWorkerDecisionDeliveryTaskV3 专属只读已完成的真实 Task4 与未变原计划；不进入旧挂接或运行路径。
+func readAcceptedWorkerDecisionDeliveryTaskV3(ctx context.Context, scope TaskScope, id TaskID, handoff []byte, providerReview TaskParallelModelPilotProviderReviewV1) (workerDecisionDeliveryTaskArtifactsV2, error) {
+	return deriveWorkerDecisionDeliveryTaskV2(ctx, scope, id, handoff, providerReview, 3, true)
 }
 
 // attachWorkerDecisionDeliveryTaskLockedV2 调用方持原 instance→workspace lease 并确认唯一 Created；仅一次专属 Task CAS。
