@@ -8,6 +8,7 @@ func TestCredentialFreeProjectVerificationNamespace(t *testing.T) {
 		{"workflow", "project-verify", "preview", "--stdin"},
 		{"workflow", "project-verify", "run", "--stdin"},
 		{"workflow", "project-verify", "review", "--stdin"},
+		{"workflow", "project-verify", "status", "--stdin"},
 		{"workflow", "project-verify", "unknown", "--config", "outside"},
 	} {
 		if !credentialFreeCommand(args) {
