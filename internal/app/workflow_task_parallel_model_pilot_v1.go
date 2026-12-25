@@ -1,5 +1,5 @@
 // [INPUT]: 明确 MiniMax 路由、空白私有合成工作区、当前准入与已审 V2 首波。
-// [OUTPUT]: 独立准入探测、单次真实双根入口以及无正文的 transport/Journal 复核。
+// [OUTPUT]: 独立准入探测、单次真实双根入口、独立通过审阅高输出试点的准入以及无正文 transport/Journal 复核。
 // [POS]: 不替代普通 Provider、原 V2 fixture、Task 验收或通用生产执行权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -43,6 +43,11 @@ const (
 	taskParallelModelPilotProbeCapV1  = uint64(2)
 	taskParallelModelPilotMaxOutputV1 = 2048
 	taskParallelModelPilotMaxBodyV1   = 256 << 10
+
+	// TaskParallelDecisionThroughReviewDirectV2 是通过审阅模式唯一显式高输出路由，不属于旧 pilot。
+	TaskParallelDecisionThroughReviewDirectV2          = "direct-anthropic-through-review-v2"
+	taskParallelDecisionThroughReviewMaxOutputV2       = 16384
+	taskParallelDecisionThroughReviewAggregateOutputV2 = 2 * taskParallelDecisionThroughReviewMaxOutputV2
 )
 
 // TaskParallelModelPilotProviderReviewV1 只描述所选配置，不认证服务端模型身份。
@@ -73,13 +78,42 @@ func taskParallelModelPilotProviderDigestV1(review TaskParallelModelPilotProvide
 
 // taskParallelModelPilotProviderFactsV1 不读取凭据、网络或默认配置。
 func taskParallelModelPilotProviderFactsV1(cfg config.Config, route string) (TaskParallelModelPilotProviderReviewV1, error) {
+	return taskParallelModelPilotProviderFactsSelectedV1(cfg, route, false)
+}
+
+// taskParallelDecisionThroughReviewProviderFactsV2 保留旧通过审阅低输出证据，仅新精确路由可进入本轮高输出档。
+func taskParallelDecisionThroughReviewProviderFactsV2(cfg config.Config, route string) (TaskParallelModelPilotProviderReviewV1, error) {
+	switch route {
+	case TaskParallelModelPilotDirectV1:
+		return taskParallelModelPilotProviderFactsV1(cfg, route)
+	case TaskParallelDecisionThroughReviewDirectV2:
+		return taskParallelModelPilotProviderFactsSelectedV1(cfg, route, true)
+	default:
+		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
+	}
+}
+
+// 仅显式选择的专属路由可进入固定高输出；所有旧调用保持原 route 和 2048 合同。
+func taskParallelModelPilotProviderFactsSelectedV1(cfg config.Config, route string, high bool) (TaskParallelModelPilotProviderReviewV1, error) {
 	p := cfg.Provider
+	maxOutput := taskParallelModelPilotMaxOutputV1
+	if high != (route == TaskParallelDecisionThroughReviewDirectV2) {
+		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
+	}
+	if high {
+		maxOutput = taskParallelDecisionThroughReviewMaxOutputV2
+		if p.Generation == nil || p.Generation.MaxOutputTokens == nil ||
+			*p.Generation.MaxOutputTokens != maxOutput || cfg.Budget.MaxOutputTokens != taskParallelDecisionThroughReviewAggregateOutputV2 ||
+			(p.Capability != nil && p.Capability.MaxOutputTokens != 0 && p.Capability.MaxOutputTokens < taskParallelDecisionThroughReviewAggregateOutputV2) {
+			return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
+		}
+	}
 	u, err := url.Parse(p.BaseURL)
 	if err != nil || u == nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.RawPath != "" || u.Opaque != "" || p.ID == "" || p.Use != "" || len(p.Presets) != 0 || p.Model != taskParallelModelPilotModelV1 || p.Admission != config.ProviderAdmissionRequired {
 		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
 	}
 	switch route {
-	case TaskParallelModelPilotDirectV1:
+	case TaskParallelModelPilotDirectV1, TaskParallelDecisionThroughReviewDirectV2:
 		if u.Scheme != "https" || net.ParseIP(u.Hostname()) != nil || !strings.Contains(u.Hostname(), ".") || strings.HasSuffix(strings.ToLower(u.Hostname()), ".local") || p.Protocol != config.ProtocolAnthropicMessages || p.APIKeyEnv == taskParallelNoCredentialV2 || credential.ValidateEnvReference(p.APIKeyEnv) != nil {
 			return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
 		}
@@ -91,7 +125,7 @@ func taskParallelModelPilotProviderFactsV1(cfg config.Config, route string) (Tas
 		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
 	}
 	timeout, err := cfg.RequestTimeout()
-	if err != nil || timeout <= 0 || timeout > 120*time.Second || p.Generation == nil || p.Generation.MaxOutputTokens == nil || *p.Generation.MaxOutputTokens <= 0 || *p.Generation.MaxOutputTokens > taskParallelModelPilotMaxOutputV1 || p.Generation.ToolChoice != "" {
+	if err != nil || timeout <= 0 || timeout > 120*time.Second || p.Generation == nil || p.Generation.MaxOutputTokens == nil || *p.Generation.MaxOutputTokens <= 0 || *p.Generation.MaxOutputTokens > maxOutput || p.Generation.ToolChoice != "" {
 		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
 	}
 	if err := config.Validate(cfg); err != nil {
@@ -110,7 +144,15 @@ func taskParallelModelPilotProviderFactsV1(cfg config.Config, route string) (Tas
 
 // validateTaskParallelModelPilotProviderV1 用同一事实校验派生只读配置，不借用基准配置替代角色配置。
 func validateTaskParallelModelPilotProviderV1(cfg config.Config, review TaskParallelModelPilotProviderReviewV1) error {
-	facts, err := taskParallelModelPilotProviderFactsV1(cfg, review.Route)
+	return validateTaskParallelModelPilotProviderFactsV1(cfg, review, taskParallelModelPilotProviderFactsV1)
+}
+
+func validateTaskParallelDecisionThroughReviewProviderV2(cfg config.Config, review TaskParallelModelPilotProviderReviewV1) error {
+	return validateTaskParallelModelPilotProviderFactsV1(cfg, review, taskParallelDecisionThroughReviewProviderFactsV2)
+}
+
+func validateTaskParallelModelPilotProviderFactsV1(cfg config.Config, review TaskParallelModelPilotProviderReviewV1, factsFor func(config.Config, string) (TaskParallelModelPilotProviderReviewV1, error)) error {
+	facts, err := factsFor(cfg, review.Route)
 	if err != nil {
 		return err
 	}
@@ -124,11 +166,26 @@ func validateTaskParallelModelPilotProviderV1(cfg config.Config, review TaskPara
 
 // ReviewTaskParallelModelPilotProviderV1 仅审阅固定显式路由及空白合成范围；不调用 Provider。
 func ReviewTaskParallelModelPilotProviderV1(input TaskScope, route string) (TaskParallelModelPilotProviderReviewV1, error) {
+	return reviewTaskParallelModelPilotProviderSelectedV1(input, route, false)
+}
+
+// ReviewTaskParallelDecisionThroughReviewProviderV2 只审阅本轮精确高输出、原 native Program 和空白隔离范围；不读取密钥或发请求。
+func ReviewTaskParallelDecisionThroughReviewProviderV2(input TaskScope) (TaskParallelModelPilotProviderReviewV1, error) {
+	if err := requireDecisionDeliveryThroughReviewProgramConfinementV2(input); err != nil {
+		return TaskParallelModelPilotProviderReviewV1{}, err
+	}
+	if input.Config.Verification.Commands[0].Env != nil {
+		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
+	}
+	return reviewTaskParallelModelPilotProviderSelectedV1(input, TaskParallelDecisionThroughReviewDirectV2, true)
+}
+
+func reviewTaskParallelModelPilotProviderSelectedV1(input TaskScope, route string, high bool) (TaskParallelModelPilotProviderReviewV1, error) {
 	cfg := input.Config
 	if cfg.Preset != config.PresetCoding || cfg.Policy.Write != "ask" || cfg.Policy.Exec != "ask" || cfg.Tools != (config.ToolsConfig{}) || cfg.MCP != nil || cfg.Skills != nil || len(cfg.Hooks) != 0 || cfg.Telemetry.Enabled || cfg.Context.TaskHandoff != nil || cfg.Prompt != (config.PromptConfig{}) || cfg.Verification.AutoAfterPatch || len(cfg.Verification.VolatilePaths) != 0 {
 		return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
 	}
-	review, err := taskParallelModelPilotProviderFactsV1(cfg, route)
+	review, err := taskParallelModelPilotProviderFactsSelectedV1(cfg, route, high)
 	if err != nil {
 		return review, err
 	}
@@ -501,6 +558,32 @@ func taskParallelPilotCredentialV1(cfg config.Config, review TaskParallelModelPi
 	return secret, nil
 }
 
+// 新通过审阅仅解析已经过精确事实校验的一个显式进程环境引用，不进入旧 loopback 或凭据回退。
+func taskParallelDecisionThroughReviewCredentialV2(cfg config.Config, review TaskParallelModelPilotProviderReviewV1) (string, error) {
+	if err := validateTaskParallelDecisionThroughReviewProviderV2(cfg, review); err != nil {
+		return "", err
+	}
+	secret, err := credential.ResolveEnv(cfg.Provider.APIKeyEnv)
+	if err != nil || secret == "" {
+		return "", errors.New("reviewed model pilot credential is unavailable")
+	}
+	return secret, nil
+}
+
+// 高输出准入仍使用同一原传输计数与双请求物理上限，不能借此构造其他角色或旧路由。
+func taskParallelDecisionThroughReviewProbeProviderV2(cfg config.Config, review TaskParallelModelPilotProviderReviewV1, role string, cap uint64, audit *taskParallelPilotAuditV1, secret string) (ports.Provider, error) {
+	if review.Route != TaskParallelDecisionThroughReviewDirectV2 || role != "probe" || cap != taskParallelModelPilotProbeCapV1 || audit == nil || validateTaskParallelDecisionThroughReviewProviderV2(cfg, review) != nil {
+		return nil, ErrTaskConflict
+	}
+	endpoint := strings.TrimRight(cfg.Provider.BaseURL, "/") + "/v1/messages"
+	transport := &taskParallelPilotTransportV1{next: &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSHandshakeTimeout: 30 * time.Second}, endpoint: endpoint, role: role, cap: cap, audit: audit}
+	client, err := (Service{}).providerWithDecisionThroughReviewRequestPolicyV2(cfg, review, transport, secret)
+	if err != nil {
+		return nil, errors.New("reviewed model pilot provider unavailable")
+	}
+	return taskParallelPilotProviderV1{Provider: client, audit: audit, role: role, maxOutputTokens: review.MaxOutputTokens}, nil
+}
+
 const (
 	modelPilotProbeClaimFileV1      = "model-pilot-probe-v1.claim.json"
 	modelPilotProbeCompletionFileV1 = "model-pilot-probe-v1.completed.json"
@@ -596,7 +679,12 @@ func taskParallelPilotWriteReceiptV1(root *os.Root, name string, raw []byte) err
 	return nil
 }
 func reserveTaskParallelPilotProbeV1(scope TaskScope, r TaskParallelModelPilotProviderReviewV1) (*os.Root, []byte, error) {
-	actual, err := ReviewTaskParallelModelPilotProviderV1(scope, r.Route)
+	return reserveTaskParallelPilotProbeSelectedV1(scope, r, false)
+}
+
+// 两种显式审阅模式共享原唯一 O_EXCL 探测槽，不能跨路由重复领取。
+func reserveTaskParallelPilotProbeSelectedV1(scope TaskScope, r TaskParallelModelPilotProviderReviewV1, high bool) (*os.Root, []byte, error) {
+	actual, err := selectedTaskParallelPilotProviderReviewV1(scope, r.Route, high)
 	if err != nil || actual != r {
 		return nil, nil, ErrTaskConflict
 	}
@@ -680,22 +768,46 @@ type TaskParallelModelPilotProbeV1 struct {
 }
 
 func (service Service) CheckTaskParallelModelPilotProviderV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string) (TaskParallelModelPilotProbeV1, error) {
-	actual, err := ReviewTaskParallelModelPilotProviderV1(scope, review.Route)
+	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, false)
+}
+
+// CheckTaskParallelDecisionThroughReviewProviderV2 仅新显式高输出路由执行一次原双程准入探测。
+// 完成后仍需独立 ConfirmProviderAdmission，探测不授权工作流或工具。
+func (service Service) CheckTaskParallelDecisionThroughReviewProviderV2(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string) (TaskParallelModelPilotProbeV1, error) {
+	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, true)
+}
+
+func selectedTaskParallelPilotProviderReviewV1(scope TaskScope, route string, high bool) (TaskParallelModelPilotProviderReviewV1, error) {
+	if high {
+		if route != TaskParallelDecisionThroughReviewDirectV2 {
+			return TaskParallelModelPilotProviderReviewV1{}, ErrTaskConflict
+		}
+		return ReviewTaskParallelDecisionThroughReviewProviderV2(scope)
+	}
+	return ReviewTaskParallelModelPilotProviderV1(scope, route)
+}
+
+func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string, high bool) (TaskParallelModelPilotProbeV1, error) {
+	actual, err := selectedTaskParallelPilotProviderReviewV1(scope, review.Route, high)
 	if err != nil || actual != review || expectedDigest != review.Digest || !validIssueDigest(expectedDigest) || service.NewProvider != nil || ctx.Err() != nil {
 		return TaskParallelModelPilotProbeV1{}, ErrTaskConflict
 	}
-	secret, err := taskParallelPilotCredentialV1(scope.Config, review)
+	credentialFor, providerFor := taskParallelPilotCredentialV1, taskParallelPilotProviderForV1
+	if high {
+		credentialFor, providerFor = taskParallelDecisionThroughReviewCredentialV2, taskParallelDecisionThroughReviewProbeProviderV2
+	}
+	secret, err := credentialFor(scope.Config, review)
 	if err != nil {
 		return TaskParallelModelPilotProbeV1{}, err
 	}
-	reserved, claim, err := reserveTaskParallelPilotProbeV1(scope, review)
+	reserved, claim, err := reserveTaskParallelPilotProbeSelectedV1(scope, review, high)
 	if err != nil {
 		return TaskParallelModelPilotProbeV1{}, err
 	}
 	defer reserved.Close()
 	audit := &taskParallelPilotAuditV1{}
 	result, err := service.checkProviderWithFactory(ctx, CheckProviderOptions{Config: scope.Config, Workspace: scope.Workspace, StateDir: scope.StateDir, ProbeTools: true}, func(cfg config.Config, _ string) (ports.Provider, error) {
-		return taskParallelPilotProviderForV1(cfg, review, "probe", taskParallelModelPilotProbeCapV1, audit, secret)
+		return providerFor(cfg, review, "probe", taskParallelModelPilotProbeCapV1, audit, secret)
 	})
 	if result.Error != "" {
 		result.Error = "reviewed model pilot probe failed"

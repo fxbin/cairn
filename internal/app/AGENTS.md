@@ -78,7 +78,7 @@ mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用�
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。 决策交付专属领取（含无 Journal）与创建媒体不得进入普通捕获或全库来源核验。
 memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准可只核对历史参考摘要，另行显式选择才显示该项正文，不创建或续期。 并行 V2 与专属 Batch 固定为旧模式不可捕获。
-memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。 并行 V2 与专属 Batch 旧通用来源均拒绝，各自保留独立资格审阅边界。 决策交付 mode、专属指针或保留前缀也拒旧资格。
+memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。 并行 V2 与专属 Batch 旧通用来源均拒绝，各自保留独立资格审阅边界。 决策交付 mode、专属指针或保留前缀也拒旧资格。 两个决策交付版本的保留模式、专属指针及前缀均不具备历史经验资格；待人工验收不等于已验收。
 memory_task_parallel_v2.go: 专属只读 V2 来源审阅须原目标已验收前缀、真实人门与报告及 Review 终态一致；只推导拟议候选和期限摘要，不读写记忆库或授权。
 memory_task_parallel_v2_material.go: 有界只读目录及单条显式材料审阅；默认仅摘要，精确复核才显示原冻结通过标准，不持久化、授权或注入。
 memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
@@ -97,7 +97,7 @@ provider_admission.go: ProviderAdmission 将确认绑定到证据与请求画像
 provider_credential.go: ProviderCredential 按受限来源装载密钥。输出不回显凭据值。
 provider_credential_test.go: 回归 ProviderCredential 按受限来源装载密钥。输出不回显凭据值。
 provider_probe.go: ProviderProbe 保存协议探测证据。目录建议不构成能力验证。
-providerfactory.go: ProviderFactory 根据有效协议构造适配器。生成参数保持显式配置。
+providerfactory.go: ProviderFactory 根据有效协议构造适配器。生成参数保持显式配置。 旧 pilot 的 2048 上限及入口不变；经原审阅的新专属直连高预算工厂仅接受显式固定档，不退回旧路径或扩大执行权限。
 queue.go: Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 queue_test.go: 回归 Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
@@ -108,7 +108,7 @@ service_artifacts.go: 核验制品引用、摘要与任务验收合同；终止�
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
 service_control.go: 恢复与继续对账先核验冻结合同。对账锁占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。Inspect 在同一读视图复用目标事件，同时核对工作区全部制品。缺失账本不生成虚构记录。
-service_session.go: 运行目录仅用已重放创建事件的第一/第二项批次专属媒体附负向只读标记，不另读制品或授予权限。SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。第二项专属 Run/Program 创建媒体在实际分支和分支前情预览前均拒绝，不打开来源制品或隐式传播材料；旧模式显式分支不变。 校验普通运行与旁路隔离。 决策交付媒体仅附负向只读标记；通用会话来源及祖先同时拒专属领取和媒体。
+service_session.go: 运行目录仅用已重放创建事件的第一/第二项批次专属媒体附负向只读标记，不另读制品或授予权限。SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。第二项专属 Run/Program 创建媒体在实际分支和分支前情预览前均拒绝，不打开来源制品或隐式传播材料；旧模式显式分支不变。 校验普通运行与旁路隔离。 决策交付媒体仅附负向只读标记；通用会话来源及祖先同时拒专属领取和媒体。 两版本专属 Run/Program 媒体和未创建 Journal 的专属领取均拒普通续链、会话恢复和历史来源。
 service_session_validation_reader.go: 在一次持锁续链校验内有界复用已终态事件，维持原验证与只读边界。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
 service_wall_budget_test.go: 验证服务层墙钟预算与取消收尾。
@@ -164,6 +164,9 @@ task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用�
 task_parallel_plan_v2.go: 单独预览、审阅保存及冷读 V2 六阶段计划，精确冻结四个模型步骤与总请求限额；不准备、不启动。
 task_goal_parallel_v2.go: 显式 V2 目标清单、交接、进度与下一项准备绑定；不创建实例或 Run。
 task_goal_decision_delivery_v1.go: 仅显式固定合成 Goal/Task、完整原单项计划/交接、空白私有状态 inode 与已审 Provider，准备新 Task schema3；真实 schema5 Created 同锁专属挂接。普通路拒绝；无 Run 或验收。
+task_goal_decision_delivery_v2.go: 新独立 schema6 固定合成目标、六请求冻结预算、Task schema4 专属准备和真实 Created 后唯一挂接；不批准、执行或验收。
+task_goal_decision_delivery_scope_v2_unix.go: 仅原 Darwin Seatbelt 明确范围；私有状态和工作区身份，写前空与写后唯一15字节标记。 仅新 schema6 显式独立高预算 Provider 路由；保留旧低预算审阅、同一精确状态、阶段和标记约束。
+task_goal_decision_delivery_scope_v2_unsupported.go: 非 Darwin 平台明确拒绝，不访问状态、凭据或启动执行。
 task_goal_decision_delivery_v1_test.go: 全新临时合成目录的真实新 Task 准备和错选择/旧通用路/原交接拒绝，无 Provider 或网络。
 task_goal_decision_delivery_scope_unix.go / _unsupported.go: 原私有 scope/inode 校验仅既有 Darwin/Linux 实现；其它平台明确拒绝，不解析路径、不读取状态/凭据、不启动或授予权限。
 task_goal_decision_delivery_scope_unsupported_test.go: 仅非 Darwin/Linux 编译的拒绝测试，核明确不可用和不访问状态、不装配 Provider；不授权或启动。
@@ -175,7 +178,7 @@ task_delivery.go: 一次性已审任务及有独立领取证据的请求限额�
 
 task_context.go: TaskContext 只读加载任务、工作流链、Journal 与制品事实并交给合同层投影。完整性失败按来源落 blocked。验收决定复用权威工作流和手工分配的证据核验；当前没有绑定到步骤的验证报告时取最近一份已收束尝试的报告并重新核验，已知不回退；不写任何文件，不携带模型输出。
 runtime_host_task_start.go: 仅在独立手动 Host 首启已有精确准备绑定、有限请求和原准入的一次性任务；显式目标首启还核对原清单且拒绝已挂接实例，不接管或重试。
-task_prepared_review.go: 按任务和工作流锚点只读核验冻结定义、原审阅摘要及实例状态，不授予执行权。 新决策交付仅由专属准备冷读。
+task_prepared_review.go: 按任务和工作流锚点只读核验冻结定义、原审阅摘要及实例状态，不授予执行权。 新决策交付仅由专属准备冷读。 独立新版本绑定仍仅允许专属准备冷读，无普通授权。
 task_plan_first_start.go: 可在挂接锁内重核目标交接及当前子项，显式首启不代替续跑；复核挂接时落盘的原目标摘要，精确重发只可接回已挂接但未派发的原实例；仅有创建事件时提供只读状态命令，不兼作继续、定时派发或重跑。
 task_plan_review_saved.go: 复核指定的已保存计划与当前执行前置条件，不绑定、不启动。
 task_plan_review_preview.go: 锁定观测的任务修订并读取模板基线，仅生成审阅预览。
@@ -225,7 +228,7 @@ workflow_task_parallel_batch_second_v2_roots.go: 第二项仅同一未来完整 
 workflow_task_parallel_batch_second_v2_verification.go: 独立 B 实际任务、双根来源、唯一写入及冻结程序、独立审查报告的严格冷核；不以 A 验收代替 B。
 workflow_task_parallel_batch_second_v2_tail.go: 同一真实 B Host 的私有五 Run 完整链，独立工具决定及真实归属；停人工门，不注册入口、批准或恢复。
 workflow_task_parallel_v2.go: 原 V2 Goal/Task/Host 授权下的专用双根及显式同宿主尾链驱动、真实工作区租约、全装配与全绑定门、Journal 冷读状态；仅固定响应隔离范围。 原入口不接受外部 Provider；专属显式模型实测复用私有双根核。 新 schema5 仅经专属新 App 控制的私有 Run 桥复用原装配/全绑定内核；旧调用不获新模式授权。
-workflow_task_parallel_model_pilot_v1.go: 明确 MiniMax 路由与空白合成工作区、原准入链头、专用单次持久探测保留/完成回执及已审双根1+1物理预算；原 V2 绑定屏障、无工具/尾链、独立 Journal 和脱敏传输观测；每次物理请求记录有界匿名 httptrace 阶段事实与实际错误类型/上下文，不推断失败阶段或增加执行权限。 专属 TLS 握手上限为 30 秒，仍服从已审原 HTTP 总请求上限（最多 120 秒）及更短上下文，不增加尝试次数。
+workflow_task_parallel_model_pilot_v1.go: 明确 MiniMax 路由与空白合成工作区、原准入链头、专用单次持久探测保留/完成回执及已审双根1+1物理预算；原 V2 绑定屏障、无工具/尾链、独立 Journal 和脱敏传输观测；每次物理请求记录有界匿名 httptrace 阶段事实与实际错误类型/上下文，不推断失败阶段或增加执行权限。 专属 TLS 握手上限为 30 秒，仍服从已审原 HTTP 总请求上限（最多 120 秒）及更短上下文，不增加尝试次数。 旧 pilot 保留 2048 单请求上限；新专属 direct-anthropic-through-review-v2 明确 16384 单请求／32768 每 Run 累计、独立审阅与准入，复用原同一探测排他文件，不增加物理请求数。
 workflow_task_parallel_model_pilot_v1_test.go: 无网络合成验证明确路由、单次物理预算、拒绝普通/V2 混用和诚实间隔观测。
 workflow_task_parallel_v2_tail.go: 同宿主唯一写入者、冻结 Program 及独立审查，实际 pending 请求、原工具审批和显式报告人门逐一核对；不自动批准或接续。 Program 前置与真实待审批共享原工作区根语义与冻结命令字节。 create-only 标记在显式 through-review 的预览、挂接写锁及首领取锁内均确认缺失，不读已有内容。 新 schema5 Writer 在原 Ask 停止且不进入原审批、Program、Reviewer 或人门。
 workflow_task_parallel_v2_writer_evidence.go: 唯一固定 Writer 的真实提议、原 Ask、同操作指纹审批、实际成功事件及内容寻址结果共用冷核验；结算前比对实际标记与工作区观察。
@@ -261,7 +264,7 @@ task_timeline.go: 只读聚合 Task、Workflow 及关联 Run 的事件锚点。�
 task_handoff.go: 显式开启任务交接时生成交接文本。任一字段 blocked 则拒绝启动；复用会话前情通道，交接文本按内容寻址制品化以便回放。
 task_handoff_test.go: 回归交接摘要进入新会话的手工分配与返工 Worker 的模型输入，默认关闭与调用方自带前驱时不注入。
 task_run.go: 在创建 Run 前持久化分配与验收制品。恢复复用历史制品或经锚点核验的旧分配。
-task_workflow.go: 先固定实例身份，再确认创建。单次限额或绑定 Issue 的计划按冻结定义重算原审阅摘要；显式验收绑定审查报告。 新决策交付绑定的普通投影/迁移拒绝。
+task_workflow.go: 先固定实例身份，再确认创建。单次限额或绑定 Issue 的计划按冻结定义重算原审阅摘要；显式验收绑定审查报告。 新决策交付绑定的普通投影/迁移拒绝。 两个版本保留绑定拒普通投影、驱动、迁移和完成。
 task_workflow_test.go: 回归冷恢复、重复授权、显式验收与有界返工。
 workflow_task_rework.go: 从已确认的程序检查失败推进冻结额度内的返工。
 workflow_program_finding.go: 核对冻结检查与实际退出制品。无法核验时保留待定。
@@ -279,7 +282,7 @@ workflow_instance_run.go: 阻断普通入口首启调度实例；在既有 Run �
 workflow_control.go: 按实例链头追加暂停、继续、取消及有界返工授权。
 workflow_operation.go: 复用绑定 Run 的指纹审批和对账。身份过期直接拒绝。验证目标漂移保留待决审批。
 workflow_request_budget.go: 持锁核验任务、工作流与历史尝试；限定前台自主任务 Worker 和审查的逻辑请求准入次数。
-workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。 决策交付专属媒体及 mode 进入原通用控制负向检查；专属领取检查不授予执行权。
+workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。 决策交付专属媒体及 mode 进入原通用控制负向检查；专属领取检查不授予执行权。 两个版本保留身份、专属 Run/Program 媒体和原子领取归属仅作为拒绝依据；不得回退普通查找。
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
 workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告；第二项独立 schema4 直接查询先核原链与实际 Task，复用专属投影，未知或损坏不猜测。 决策交付保留实例拒绝旧通用状态投影。
 workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链。查询不启动调度器。
@@ -314,7 +317,7 @@ workflow_schedule_registration.go: 锁内核验审阅锚点，只写独立调度
 workflow_schedule_preview.go: 纯计算演练定时规则；不装配执行、写入计划或证明实际授权。
 
 workflow_store.go: 连接能力 SQLite 叶子与制品。任务时间线复用同批原事件与链投影核验。
-workflow_verify.go: 冻结脚本、验收合同与目标版本。程序验证复用原授权、沙箱及恢复入口。 决策交付专属创建媒体拒绝旧脚本/模型恢复。
+workflow_verify.go: 冻结脚本、验收合同与目标版本。程序验证复用原授权、沙箱及恢复入口。 决策交付专属创建媒体拒绝旧脚本/模型恢复。 两个版本专属创建媒体拒旧脚本和模型恢复。
 workflow_project_verification_pair.go: 显式原已审 Task、冻结 Git 投影与双命令审批；旧 Issue 模式与普通本地项目模式分离，持久化领取后独立执行两个受限验证命令，精确收束和清理，不自动授权、完成 Task 或启动模型。
 workflow_project_verification_pair_local.go: 普通本地项目显式准备、审阅与保存普通任务计划；冷读源类型和原 Task 修订并重验完整 Git 基线，不伪造 Issue、不赋予通用投影执行权限。
 workflow_project_verification_pair_local_test.go: 普通任务的本地来源、计划审阅及角色、修订、Git 基线错配回归，含索引缺失但制品留存拒绝；不启动实际程序。
@@ -346,5 +349,11 @@ workflow_worker_decision_handoff_v1.go: 明确原 V2 成功研究 Journal/输出
 workflow_worker_decision_delivery_v1.go: 独立 schema5 合成 MiniMax 审阅、同一 active Host 两根及唯一原 Ask，冷验真实来源；不批准或恢复。 创建、派发及冷查固定完整 LaunchReviewDigest（明确原准入决定/证据、D1/D2 和额度），不借当前其它审阅。
 workflow_worker_decision_delivery_provider_v1.go: 专属真实逻辑/物理请求摘要、唯一发送及角色语义，复用原无重试传输；不授权。 仅新模式闭合拒绝分类，未接受响应不保留正文/摘要/工具ID；旧 pilot 不变。 新模式标准非角色 Anthropic 停止原因闭合固定码，未知仍通用；不改变正常 end_turn/tool_use、预算与重试限制。
 workflow_worker_decision_delivery_run_v1.go: 新 RunLink、原全绑定/派发屏障、真实 Journal 及物理制品/Ask 证据；不复用旧 codec。
+runtime_host_decision_through_review_v2.go: 新模式独立 Host 授权与完整绑定，复用既有宿主和锁；不放宽原模式。
+workflow_worker_decision_through_review_approval_v2.go: 同一活动宿主上的两次真实原 Ask 独立精确审批，重新核验原始事实并提交意图；只调用原执行入口一次，拒错配、停止和重试。
+workflow_worker_decision_through_review_v2.go: 新独立 schema6 同宿主两根、决策交付、原 Writer/Program 两次独立审批及独立 Reviewer，专属冷读核验；止于待人工验收，不完成 Task 或推进 Goal。
+workflow_worker_decision_through_review_run_v2.go: 新版本专属领取、绑定、真实派发和原始 Run Journal 证据，按角色和请求序号核验。 新高预算或旧低预算按实际独立冻结 Provider 审阅和创建摘要校验原物理响应累计额度，不把字节上限与生成 token 混同。
+workflow_worker_decision_through_review_provider_v2.go: 原无重试真实请求路径的角色和序号约束；第二次请求仅使用同一 Run 实际工具结果，不授权。 高预算只放宽新显式生成 token 限额，原可见正文、工具参数和固定验证字节边界、角色及停止条件保持原样。
+workflow_worker_decision_through_review_evidence_v2.go: 实际唯一标记、固定程序验证、独立审查和冷读证据；以原日志与制品核验，不以报告替代事实。
 workflow_worker_decision_delivery_v1_test.go: 合成无网络角色/物理顺序/语义反例。 纯合成稳定拒绝码、不可重试及零语义结果。 512/1024 原有效边界、超限与标准/未知停止原因固定码，不输出未接受语义。
 workflow_worker_decision_delivery_isolation_test.go: 纯合成声明验证决策交付专属归属、负向历史、通用控制及旧记忆资格隔离，不执行实际 Run。
