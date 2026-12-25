@@ -79,6 +79,11 @@ type CheckProviderOptions struct {
 // 将观测落盘为内容寻址证据。装配与协议细节不出应用层；落盘失败只报告在
 // Evidence 错误里，不改变探测结论。
 func (service Service) CheckProvider(ctx context.Context, options CheckProviderOptions) (ProviderProbeResult, error) {
+	return service.checkProviderWithFactory(ctx, options, service.provider)
+}
+
+// checkProviderWithFactory 复用原探测及证据合同；专属入口可收紧真实传输而不改变普通入口。
+func (service Service) checkProviderWithFactory(ctx context.Context, options CheckProviderOptions, factory func(config.Config, string) (ports.Provider, error)) (ProviderProbeResult, error) {
 	configuration := options.Config
 	providerKind := providerKindForProtocol(configuration.Provider.Protocol)
 	if providerKind == "" {
@@ -121,7 +126,7 @@ func (service Service) CheckProvider(ctx context.Context, options CheckProviderO
 	result.CapabilityFingerprint = profile.CapabilityFingerprint
 	result.Generation = summarizeProviderGeneration(profile.GenerationOptions)
 
-	client, err := service.provider(configuration, options.Workspace)
+	client, err := factory(configuration, options.Workspace)
 	if err != nil {
 		result.Error = err.Error()
 		return result, nil

@@ -20,6 +20,8 @@ schedule_continuation.go: 独立库保存首步后确认回执，冷读不建库
 schedule_continuation_pair_reservations.go: 双验证专属库在同一只读 SQLite 事务核全部历史回执；撤销、未知 schema、损坏及超出2048条完整容量均拒绝且不丢记录。
 schedule_continuation_pair_reservations_test.go: 独立临时 SQLite 回归容量不截断、撤销、损坏行与未知 schema 的只读拒绝。
 schedule_start.go: 在同一调度库对首个执行尝试唯一保留，不生成运行。
+worker_decision_handoff_v1.go: 独立私库版本与规范来源、完整有界事件链 CAS、独立提交冷确认；不消费、不派发、不迁移旧库。
+worker_decision_handoff_v1_test.go: 独立临时 SQLite 精确链、并发冲突、坏库/边车保护与真实提交 ACK 丢失后的冷进程拒重放回归。
 store.go: 单连接 SQLite、迁移校验、CAS 追加、实例列表、Run 归属查找与完整性检查。已观察取消先于解码，不代表内容损坏。
 scan_cancellation_test.go: 真实查询和已观察取消窗口回归。字段损坏仍拒绝。
 store_test.go: 持久化、只读不建库、链头冲突与损坏拒绝回归。

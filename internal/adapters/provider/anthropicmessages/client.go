@@ -39,6 +39,8 @@ type Client struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	// DisableRetry 用于显式复核且不允许自动重送的调用；默认重试语义不变。
+	DisableRetry bool
 	// MaxTokens 是请求必填的输出上限；0 表示使用 defaultMaxTokens。
 	MaxTokens int
 	// TemperatureMilli/TopPMilli 为显式采样参数（千分位整数）；nil 表示不发送。
@@ -162,7 +164,7 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 			return nil
 		}
 		var providerError *ProviderError
-		if semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
+		if client.DisableRetry || semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
 			return err
 		}
 		timer := time.NewTimer(retryDelay(providerError.RetryAfter, attempt))

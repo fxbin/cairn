@@ -72,6 +72,11 @@ func taskParallelExecutionScopeV2(input TaskScope) (TaskScope, string, error) {
 		len(cfg.Verification.VolatilePaths) != 0 {
 		return TaskScope{}, "", fmt.Errorf("%w: task parallel V2 requires a credential-free admitted loopback fixture, without optional capabilities", ErrTaskTransition)
 	}
+	return taskParallelDisposableScopeV2(input)
+}
+
+// taskParallelDisposableScopeV2 共用旧固定私有目录边界；不会单独授予任何 Provider 权限。
+func taskParallelDisposableScopeV2(input TaskScope) (TaskScope, string, error) {
 	workspace, state := input.Workspace, input.StateDir
 	parent := filepath.Dir(workspace)
 	if !filepath.IsAbs(workspace) || !filepath.IsAbs(state) || filepath.Clean(workspace) != workspace || filepath.Clean(state) != state ||
@@ -180,7 +185,11 @@ func appendTaskParallelV2(ctx context.Context, store *workflowsqlite.Store, id w
 
 // createTaskParallelInstanceV2 仅供原 Task 挂接锁内核验后调用；创建事实本身不能启动根。
 func createTaskParallelInstanceV2(ctx context.Context, scope TaskScope, current task.Task, definition WorkflowDefinition, ref WorkflowDefinitionRef, goalID TaskID, goalRevision uint64, goalSeq string, gate *RuntimeHostParallelV2ClaimGate) error {
-	scope, hash, err := taskParallelExecutionScopeV2(scope)
+	return createTaskParallelInstanceWithPilotV1(ctx, scope, current, definition, ref, goalID, goalRevision, goalSeq, gate, nil)
+}
+
+func createTaskParallelInstanceWithPilotV1(ctx context.Context, scope TaskScope, current task.Task, definition WorkflowDefinition, ref WorkflowDefinitionRef, goalID TaskID, goalRevision uint64, goalSeq string, gate *RuntimeHostParallelV2ClaimGate, pilot *taskParallelModelPilotRuntimeV1) error {
+	scope, hash, err := taskParallelScopeWithPilotV1(scope, pilot)
 	if err != nil {
 		return err
 	}
@@ -431,6 +440,7 @@ type taskParallelWaveV2 struct {
 	assembled, bound       int
 	bootsReady, boundReady chan struct{}
 	second                 *taskParallelBatchSecondRootWaveV2
+	pilot                  *taskParallelModelPilotRuntimeV1
 }
 
 // taskParallelRunV2 私有运行桥只由实际 V2 原子领取构造；不作为通用借锁入口。
@@ -668,6 +678,9 @@ func (p taskParallelRootProviderV2) Stream(ctx context.Context, request ports.Mo
 	if p.run.node.ID == "program" {
 		return ErrTaskConflict
 	}
+	if p.run.wave.pilot != nil {
+		return p.run.wave.pilot.streamRoot(ctx, p.run, p.Provider, request, emit)
+	}
 	writer := p.run.node.ID == "worker"
 	allowed := func(name string) bool { return goalFanoutReadTool(name) || writer && name == "apply_patch" }
 	if writer {
@@ -899,10 +912,14 @@ func (service Service) driveTaskParallelV2(ctx context.Context, scope TaskScope,
 }
 
 func (service Service) driveTaskParallelV2WithQuiescence(ctx context.Context, scope TaskScope, view TaskView, gate *RuntimeHostParallelV2ClaimGate, handoff []byte, goalSeq string, onEvent EventSink, approve TaskParallelToolApproverV2, recorder **RuntimeHostV2ClosureRecorderV1) (TaskView, error) {
-	if recorder != nil && approve != nil {
+	return service.driveTaskParallelV2WithPilot(ctx, scope, view, gate, handoff, goalSeq, onEvent, approve, recorder, nil)
+}
+
+func (service Service) driveTaskParallelV2WithPilot(ctx context.Context, scope TaskScope, view TaskView, gate *RuntimeHostParallelV2ClaimGate, handoff []byte, goalSeq string, onEvent EventSink, approve TaskParallelToolApproverV2, recorder **RuntimeHostV2ClosureRecorderV1, pilot *taskParallelModelPilotRuntimeV1) (TaskView, error) {
+	if (recorder != nil && approve != nil) || (pilot != nil && (approve != nil || recorder != nil)) {
 		return view, ErrTaskConflict
 	}
-	scope, hash, err := taskParallelExecutionScopeV2(scope)
+	scope, hash, err := taskParallelScopeWithPilotV1(scope, pilot)
 	if err != nil || gate == nil || view.WorkflowBinding == nil {
 		return view, errors.Join(ErrTaskConflict, err)
 	}
@@ -993,6 +1010,11 @@ func (service Service) driveTaskParallelV2WithQuiescence(ctx context.Context, sc
 	}
 	defer store.Close()
 	err = gate.WithHostClaimGate(ctx, func() error {
+		if pilot != nil {
+			if err := pilot.checkLocked(scope, hash, current.Task, def, s.Created.Definition, goalSeq, handoff, true); err != nil || observation != pilot.review.WorkspaceObservation {
+				return errors.Join(ErrTaskConflict, err)
+			}
+		}
 		if approve != nil {
 			if err := requireTaskParallelFixtureMarkerAbsentV2(scope); err != nil {
 				return err
@@ -1007,7 +1029,7 @@ func (service Service) driveTaskParallelV2WithQuiescence(ctx context.Context, sc
 	if err != nil {
 		return view, err
 	}
-	w := &taskParallelWaveV2{scope: scope, hash: hash, id: id, body: body, store: store, gate: gate, lease: lease, active: true, members: map[domain.RunID]*taskParallelRunV2{}, bootsReady: make(chan struct{}), boundReady: make(chan struct{})}
+	w := &taskParallelWaveV2{scope: scope, hash: hash, id: id, body: body, store: store, gate: gate, lease: lease, active: true, members: map[domain.RunID]*taskParallelRunV2{}, bootsReady: make(chan struct{}), boundReady: make(chan struct{}), pilot: pilot}
 	sink, runErr, setupErr := service.runTaskParallelClaimedRootsV1(ctx, w, taskParallelExecutionStateFromV2(claimed.Snapshot), claim, def, configs, onEvent)
 	if setupErr != nil {
 		return view, setupErr
@@ -1093,7 +1115,13 @@ func (service Service) runTaskParallelRootMembersV2(ctx context.Context, w *task
 				if cfg.Fingerprint() != p.config.Fingerprint() {
 					return nil, ErrConfigDrift
 				}
-				provider, err := (Service{}).providerWithRequestPolicy(cfg, w.scope.Workspace, refuseBuilderRedirect, true, true)
+				var provider ports.Provider
+				var err error
+				if w.pilot != nil {
+					provider, err = w.pilot.rootProvider(cfg, p)
+				} else {
+					provider, err = (Service{}).providerWithRequestPolicy(cfg, w.scope.Workspace, refuseBuilderRedirect, true, true)
+				}
 				if err != nil {
 					return nil, err
 				}
