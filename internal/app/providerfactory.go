@@ -1,4 +1,4 @@
-// Provider 构造工厂：按协议装配适配器与能力卡。
+// Provider 构造工厂：按协议装配适配器与能力卡；新通过审阅高输出由独立显式工厂校验。
 // Author: fxbin
 package app
 
@@ -39,8 +39,24 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 
 // providerWithReviewedRequestPolicy 仅专属 pilot 可采用无重试 Anthropic 和精确单一凭据来源。
 func (service Service) providerWithReviewedRequestPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool, pilot *TaskParallelModelPilotProviderReviewV1, transport http.RoundTripper, pilotSecret string) (ports.Provider, error) {
+	return service.providerWithSelectedReviewedRequestPolicyV1(configuration, workspacePath, checkRedirect, singleAttempt, noCredential, pilot, transport, pilotSecret, false)
+}
+
+// providerWithDecisionThroughReviewRequestPolicyV2 仅新通过审阅显式入口可选此校验，固定真实直连、单次、无重定向和唯一凭据。
+func (service Service) providerWithDecisionThroughReviewRequestPolicyV2(cfg config.Config, review TaskParallelModelPilotProviderReviewV1, transport http.RoundTripper, secret string) (ports.Provider, error) {
+	return service.providerWithSelectedReviewedRequestPolicyV1(cfg, "", refuseBuilderRedirect, true, false, &review, transport, secret, true)
+}
+
+func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool, pilot *TaskParallelModelPilotProviderReviewV1, transport http.RoundTripper, pilotSecret string, throughReview bool) (ports.Provider, error) {
+	validate := validateTaskParallelModelPilotProviderV1
+	if throughReview {
+		if pilot == nil || noCredential || configuration.Provider.Protocol != config.ProtocolAnthropicMessages {
+			return nil, ErrTaskConflict
+		}
+		validate = validateTaskParallelDecisionThroughReviewProviderV2
+	}
 	if pilot != nil {
-		if err := validateTaskParallelModelPilotProviderV1(configuration, *pilot); err != nil || !singleAttempt || transport == nil || checkRedirect == nil || service.NewProvider != nil || noCredential != (pilot.Route == TaskParallelModelPilotLoopbackV1) || noCredential != (pilotSecret == "") {
+		if err := validate(configuration, *pilot); err != nil || !singleAttempt || transport == nil || checkRedirect == nil || service.NewProvider != nil || noCredential != (pilot.Route == TaskParallelModelPilotLoopbackV1) || noCredential != (pilotSecret == "") {
 			return nil, ErrTaskConflict
 		}
 	}

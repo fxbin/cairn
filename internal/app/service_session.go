@@ -69,7 +69,7 @@ func listRunHistory(ctx context.Context, journal sessionHistoryReader, workspace
 		}
 		batchReadOnly := json.Unmarshal(events[0].Payload, &marker) == nil &&
 			(marker.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || marker.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 ||
-				isTaskParallelBatchSecondRunMediaV2(marker.TaskRef.MediaType) || marker.TaskRef.MediaType == taskParallelDecisionDeliveryRunMediaTypeV1)
+				isTaskParallelBatchSecondRunMediaV2(marker.TaskRef.MediaType) || isDecisionDeliveryGenericExcludedMedia(marker.TaskRef.MediaType))
 		item := RunHistoryItem{
 			BatchWorkflowReadOnly: batchReadOnly,
 			ID:                    projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource,
@@ -207,7 +207,7 @@ func rejectTaskParallelBatchSecondForkV2(events []domain.Event) error {
 	if err := json.Unmarshal(events[0].Payload, &created); err != nil {
 		return fmt.Errorf("%w: invalid fork source media: %v", ErrStateCorrupt, err)
 	}
-	if created.TaskRef != nil && (isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) || created.TaskRef.MediaType == taskParallelDecisionDeliveryRunMediaTypeV1) {
+	if created.TaskRef != nil && (isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) || isDecisionDeliveryGenericExcludedMedia(created.TaskRef.MediaType)) {
 		return ErrWorkflowRunControlled
 	}
 	return nil
