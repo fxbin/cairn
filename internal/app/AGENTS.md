@@ -220,7 +220,9 @@ workflow_task_parallel_batch_second_v2.go: 第二项仅原锁内实际准备/历
 workflow_task_parallel_batch_second_v2_roots.go: 第二项仅同一未来完整 Host 链的私有首波，原实例/工作区租约和专属 Host CAS，准确来源只进入 research-a 原 Task、独立 Run 身份及全波绑定后真实只读请求；不提供根单独入口或恢复。
 workflow_task_parallel_batch_second_v2_verification.go: 独立 B 实际任务、双根来源、唯一写入及冻结程序、独立审查报告的严格冷核；不以 A 验收代替 B。
 workflow_task_parallel_batch_second_v2_tail.go: 同一真实 B Host 的私有五 Run 完整链，独立工具决定及真实归属；停人工门，不注册入口、批准或恢复。
-workflow_task_parallel_v2.go: 原 V2 Goal/Task/Host 授权下的专用双根及显式同宿主尾链驱动、真实工作区租约、全装配与全绑定门、Journal 冷读状态；仅固定响应隔离范围。
+workflow_task_parallel_v2.go: 原 V2 Goal/Task/Host 授权下的专用双根及显式同宿主尾链驱动、真实工作区租约、全装配与全绑定门、Journal 冷读状态；仅固定响应隔离范围。 原入口不接受外部 Provider；专属显式模型实测复用私有双根核。
+workflow_task_parallel_model_pilot_v1.go: 明确 MiniMax 路由与空白合成工作区、原准入链头、专用单次持久探测保留/完成回执及已审双根1+1物理预算；原 V2 绑定屏障、无工具/尾链、独立 Journal 和脱敏传输观测；每次物理请求记录有界匿名 httptrace 阶段事实与实际错误类型/上下文，不推断失败阶段或增加执行权限。 专属 TLS 握手上限为 30 秒，仍服从已审原 HTTP 总请求上限（最多 120 秒）及更短上下文，不增加尝试次数。
+workflow_task_parallel_model_pilot_v1_test.go: 无网络合成验证明确路由、单次物理预算、拒绝普通/V2 混用和诚实间隔观测。
 workflow_task_parallel_v2_tail.go: 同宿主唯一写入者、冻结 Program 及独立审查，实际 pending 请求、原工具审批和显式报告人门逐一核对；不自动批准或接续。 Program 前置与真实待审批共享原工作区根语义与冻结命令字节。 create-only 标记在显式 through-review 的预览、挂接写锁及首领取锁内均确认缺失，不读已有内容。
 workflow_task_parallel_v2_writer_evidence.go: 唯一固定 Writer 的真实提议、原 Ask、同操作指纹审批、实际成功事件及内容寻址结果共用冷核验；结算前比对实际标记与工作区观察。
 workflow_task_parallel_v2_run_evidence.go: 冷核实真实 Run 的 V2 领取、反向归属、冻结配置和额度；Program 使用独立媒体并逐字节核对冻结脚本和原领取，旧脚本媒体不变；不派发。
@@ -336,3 +338,4 @@ task_projected_receipts.go: 核对投影阶段的独立前后观测及冻结锚�
 
 task_projected_event_ref.go: 仅离线核对绑定独立事件位置及视图的六份投影回执引用，不注册或写入事件。
 task_projected_receipt_artifact.go: 核对六份规范投影回执制品与预先确认的链，不证明来源或授权。
+workflow_worker_decision_handoff_v1.go: 明确原 V2 成功研究 Journal/输出与待 Writer，审阅并持久问题、非授权提案及追加替代，冷核原三事实；不接收、消费、派发、验收或改变旧模式。

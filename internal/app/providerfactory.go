@@ -34,7 +34,17 @@ func (service Service) providerWithSendPolicy(configuration config.Config, works
 
 // providerWithRequestPolicy 使已复核的本机扇出可以明确跳过凭据解析；其他调用的原行为完全不变。
 func (service Service) providerWithRequestPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool) (ports.Provider, error) {
-	if singleAttempt && configuration.Provider.Protocol != config.ProtocolOpenAIChatCompletions {
+	return service.providerWithReviewedRequestPolicy(configuration, workspacePath, checkRedirect, singleAttempt, noCredential, nil, nil, "")
+}
+
+// providerWithReviewedRequestPolicy 仅专属 pilot 可采用无重试 Anthropic 和精确单一凭据来源。
+func (service Service) providerWithReviewedRequestPolicy(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool, pilot *TaskParallelModelPilotProviderReviewV1, transport http.RoundTripper, pilotSecret string) (ports.Provider, error) {
+	if pilot != nil {
+		if err := validateTaskParallelModelPilotProviderV1(configuration, *pilot); err != nil || !singleAttempt || transport == nil || checkRedirect == nil || service.NewProvider != nil || noCredential != (pilot.Route == TaskParallelModelPilotLoopbackV1) || noCredential != (pilotSecret == "") {
+			return nil, ErrTaskConflict
+		}
+	}
+	if singleAttempt && configuration.Provider.Protocol != config.ProtocolOpenAIChatCompletions && !(pilot != nil && configuration.Provider.Protocol == config.ProtocolAnthropicMessages) {
 		return nil, errors.New("single-attempt builder data requires chat completions")
 	}
 	if service.NewProvider != nil {
@@ -46,7 +56,12 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 	var apiKey string
 	if !noCredential {
 		var err error
-		apiKey, err = providerCredential(workspacePath, configuration.Provider.APIKeyEnv)
+		if pilot != nil {
+			// 已由当前显式授权入口解析唯一进程环境引用，不回退并不重复解析。
+			apiKey = pilotSecret
+		} else {
+			apiKey, err = providerCredential(workspacePath, configuration.Provider.APIKeyEnv)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -68,7 +83,7 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 	case config.ProtocolOpenAIChatCompletions:
 		client := openaicompat.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: singleAttempt,
-			HTTPClient: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
+			HTTPClient: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: openaicompat.Requirements{
 				RequireUsage:       card.StreamingUsage,
 				AllowedStopReasons: append([]string(nil), card.StopReasons...),
@@ -86,8 +101,8 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 		return client, nil
 	case config.ProtocolAnthropicMessages:
 		client := anthropicmessages.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: pilot != nil && singleAttempt,
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: anthropicmessages.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {
@@ -102,7 +117,7 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 	case config.ProtocolOpenAIResponses:
 		client := openairesponses.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: openairesponses.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {
@@ -117,7 +132,7 @@ func (service Service) providerWithRequestPolicy(configuration config.Config, wo
 	case config.ProtocolGeminiGenerate:
 		client := geminigen.Client{
 			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
-			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect},
+			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: geminigen.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
 		if generation := configuration.Provider.Generation; generation != nil {

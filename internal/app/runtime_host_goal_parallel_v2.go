@@ -22,6 +22,10 @@ func (service Service) PreviewManualHostPreparedGoalParallelV2(ctx context.Conte
 
 // checkManualHostPreparedGoalParallelV2 不让普通计划、历史记忆首启配置或已有链借用 V2 入场。
 func (service Service) checkManualHostPreparedGoalParallelV2(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff []byte, goalSeq string) (TaskScope, error) {
+	return service.checkManualHostPreparedGoalParallelWithPilotV1(ctx, scope, id, options, handoff, goalSeq, nil)
+}
+
+func (service Service) checkManualHostPreparedGoalParallelWithPilotV1(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff []byte, goalSeq string, pilot *taskParallelModelPilotRuntimeV1) (TaskScope, error) {
 	if err := ctx.Err(); err != nil {
 		return TaskScope{}, err
 	}
@@ -31,7 +35,7 @@ func (service Service) checkManualHostPreparedGoalParallelV2(ctx context.Context
 		!workflow.IsTaskParallelWorkflowIDV2(options.WorkflowID) {
 		return TaskScope{}, ErrTaskConflict
 	}
-	scope, hash, err := taskParallelExecutionScopeV2(scope)
+	scope, hash, err := taskParallelScopeWithPilotV1(scope, pilot)
 	if err != nil {
 		return TaskScope{}, err
 	}
