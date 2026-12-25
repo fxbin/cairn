@@ -27,6 +27,8 @@ task_parallel_batch_second_source_v2.go: 第二项独立身份、原 B1 来源/�
 task_parallel_batch_second_v2.go: schema4 独立重放，第二项原子双根领取、首波专属来源、单次自身结算/人门；原 A 已知覆盖证据不充 B 自身产出；不读实际状态或派发，不拓宽旧解码器。
 task_parallel_v2.go: 版本化 Task/Goal/Host 归属声明、原子领取、Run 创建/收束及人工门的严格纯领域重放；不授予实际运行权限。
 task_parallel_validation.go: schema2/3/4 共用纯摘要、Run 锚点及有界输出引用形状核验；不认证正文或授权。
+task_parallel_decision_delivery_v1.go: 独立 schema5 声明重放，双根原子领取/绑定与各一次实际派发前锚、根事实、Q/D1/D2 同链、唯一 Writer 领取/派发至 pending Ask；复用节点纯核，不支持尾部、验收或任何实际执行权。 新 Created 独立固定实际完整 launch review 指纹并纳入 ExecutionDigest。
+task_parallel_decision_delivery_v1_test.go: 15事件合成纯声明前缀、来源/选择/原派发/尾部否定及旧解码拒绝。
 builder_agent_wave.go: 已冻结 Agent 依赖和节点状态的只读就绪波次，分开 Worker 与人工门，直接前序阻塞附同一快照持久化状态，不派发。
 builder_draft.go: 有界动态工作流依赖图提议，只读、不作为可执行定义。
 builder_data_plan.go: 共享有界绑定解码，拒绝非约定成员名与重复成员；冻结依赖图只运算明确数据，复用同一只读有界文本拼接，不触及外部资源。
