@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/canonicaljson"
+	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/contract"
@@ -318,6 +319,43 @@ func projectVerificationPairCriterionReview(e projectVerificationPairReviewEvide
 	return result, nil
 }
 
+// projectVerificationPairReviewLocalBase 仅按原规范计划中的明确模式分流。
+// 不从任务来源是否存在推断模式，也不允许把未知模式交给旧 Issue 读取器。
+func projectVerificationPairReviewLocalBase(plan workflow.ProjectVerificationPairPlanV1) (string, error) {
+	switch plan.Mode {
+	case workflow.ProjectVerificationPairModeV1:
+		return "", nil
+	case workflow.ProjectVerificationPairLocalModeV1:
+		if plan.Baseline.Base == "" {
+			return "", ErrTaskConflict
+		}
+		return plan.Baseline.Base, nil
+	default:
+		return "", ErrTaskConflict
+	}
+}
+
+// projectVerificationPairReviewTaskMatches 只核已冷读的原 Task/计划，不产生任务验收或新权限。
+func projectVerificationPairReviewTaskMatches(evidence projectVerificationPairReviewEvidence, ready TaskPlanReadiness,
+	taskView TaskView, configFingerprint string) bool {
+	if ready.TaskID != TaskID(evidence.claim.TaskID) || ready.Anchor != evidence.claim.Anchor ||
+		ready.Definition != evidence.claim.Definition || ready.ProjectedBaseline == nil ||
+		*ready.ProjectedBaseline != evidence.plan.Baseline || taskView.ID != ready.TaskID ||
+		taskView.WorkspaceHash != evidence.plan.WorkspaceHash || taskView.Revision != evidence.claim.TaskRevision ||
+		evidence.plan.Baseline.ConfigFingerprint != configFingerprint {
+		return false
+	}
+	switch evidence.plan.Mode {
+	case workflow.ProjectVerificationPairModeV1:
+		return taskView.Definition.IssueSource != nil
+	case workflow.ProjectVerificationPairLocalModeV1:
+		return taskView.Definition.IssueSource == nil && taskView.State == task.Active &&
+			taskView.WorkflowBinding == nil && taskView.Completion == nil && len(taskView.Assignments) == 0 && taskView.Workflow == nil
+	default:
+		return false
+	}
+}
+
 // ReviewWorkflowProjectVerificationPair 仅冷核原本地事实。没有新任务、普通 Run、
 // 人工门、模型、命令执行、制品写入或自动验收；已知失败只返回失败检查摘要。
 func (service Service) ReviewWorkflowProjectVerificationPair(ctx context.Context, input TaskScope,
@@ -349,14 +387,15 @@ func (service Service) ReviewWorkflowProjectVerificationPair(ctx context.Context
 	if err != nil {
 		return empty, err
 	}
-	ready, taskView, err := readIssuePlan(ctx, scope, TaskID(evidence.claim.TaskID), evidence.claim.Anchor)
+	localBase, err := projectVerificationPairReviewLocalBase(evidence.plan)
 	if err != nil {
 		return empty, err
 	}
-	if ready.TaskID != TaskID(evidence.claim.TaskID) || ready.Anchor != evidence.claim.Anchor ||
-		ready.Definition != evidence.claim.Definition || ready.ProjectedBaseline == nil ||
-		*ready.ProjectedBaseline != evidence.plan.Baseline || taskView.Revision != evidence.claim.TaskRevision ||
-		evidence.plan.Baseline.ConfigFingerprint != scope.Config.Fingerprint() {
+	ready, taskView, err := readProjectVerificationPairPlan(ctx, scope, TaskID(evidence.claim.TaskID), evidence.claim.Anchor, localBase)
+	if err != nil {
+		return empty, err
+	}
+	if !projectVerificationPairReviewTaskMatches(evidence, ready, taskView, scope.Config.Fingerprint()) {
 		return empty, ErrTaskConflict
 	}
 	commands, err := projectVerificationPairCommands(scope.Config)
@@ -384,7 +423,7 @@ func (service Service) ReviewWorkflowProjectVerificationPair(ctx context.Context
 		return empty, err
 	}
 	// 再读原任务和相同唯一索引，避免不同修订、读窗口或文件漂移混成一份结果。
-	confirmedReady, confirmedTask, err := readIssuePlan(ctx, scope, TaskID(evidence.claim.TaskID), evidence.claim.Anchor)
+	confirmedReady, confirmedTask, err := readProjectVerificationPairPlan(ctx, scope, TaskID(evidence.claim.TaskID), evidence.claim.Anchor, localBase)
 	if err != nil || !reflect.DeepEqual(ready, confirmedReady) || !reflect.DeepEqual(taskView.Task, confirmedTask.Task) {
 		return empty, ErrTaskConflict
 	}

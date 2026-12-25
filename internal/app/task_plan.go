@@ -55,7 +55,7 @@ func (service Service) SaveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 
 // SaveTaskPlanReview 在原工作区锁内重验 Studio 的原限额、选择及计划摘要，只保存新修订。
 func (service Service) SaveTaskPlanReview(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, selection *TaskPlanBudgetSelection) (WorkflowDefinition, error) {
-	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, 0, "", &taskPlanReviewSaveGuard{selection: selection})
+	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, 0, "", &taskPlanReviewSaveGuard{selection: selection}, nil)
 }
 
 // taskPlanReviewSaveGuard 区分 Studio 的预算审阅路径与既有 CLI 显式计划保存。
@@ -70,11 +70,11 @@ func (service Service) SaveTaskPlanWithLimit(ctx context.Context, scope TaskScop
 
 // saveTaskPlan 在同一工作区锁内重建审阅范围和计划，随后精确持久化。
 func (service Service) saveTaskPlan(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string) (WorkflowDefinition, error) {
-	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, maxRequests, base, nil)
+	return service.saveTaskPlanChecked(ctx, scope, id, taskRevision, expected, digest, maxRequests, base, nil, nil)
 }
 
 // saveTaskPlanChecked 在同一锁内应用可选的 Studio 预算护栏，随后复用原摘要与定义追加校验。
-func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string, guard *taskPlanReviewSaveGuard) (WorkflowDefinition, error) {
+func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string, guard *taskPlanReviewSaveGuard, check func(TaskScope, string) (TaskView, error)) (WorkflowDefinition, error) {
 	if taskRevision == 0 || digest == "" {
 		return WorkflowDefinition{}, errors.New("task plan save requires a reviewed task revision and plan digest")
 	}
@@ -87,7 +87,12 @@ func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope,
 		return WorkflowDefinition{}, err
 	}
 	defer lock.Release()
-	view, err := service.GetTask(ctx, scope, id)
+	var view TaskView
+	if check == nil {
+		view, err = service.GetTask(ctx, scope, id)
+	} else {
+		view, err = check(scope, hash)
+	}
 	if err != nil {
 		return WorkflowDefinition{}, err
 	}

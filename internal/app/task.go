@@ -64,7 +64,12 @@ type TaskView struct {
 }
 
 // CreateTask 在工作区内保存独立任务。创建不启动 Run。
-func (Service) CreateTask(ctx context.Context, scope TaskScope, definition TaskDefinition) (Task, error) {
+func (service Service) CreateTask(ctx context.Context, scope TaskScope, definition TaskDefinition) (Task, error) {
+	return service.createTaskChecked(ctx, scope, definition, nil)
+}
+
+// createTaskChecked 允许专用入口在原工作区锁内复核冻结任务，不改变普通创建合同。
+func (Service) createTaskChecked(ctx context.Context, scope TaskScope, definition TaskDefinition, check func(TaskScope, string, Task) error) (Task, error) {
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return Task{}, err
@@ -90,11 +95,22 @@ func (Service) CreateTask(ctx context.Context, scope TaskScope, definition TaskD
 			}
 		}
 	}
+	// 专用准入先拒绝不合格请求，落原工作区锁后再核同一冻结任务。
+	if check != nil {
+		if err := check(scope, hash, current); err != nil {
+			return Task{}, err
+		}
+	}
 	lock, err := acquireWorkspaceLock(scope.StateDir, hash)
 	if err != nil {
 		return Task{}, err
 	}
 	defer lock.Release()
+	if check != nil {
+		if err := check(scope, hash, current); err != nil {
+			return Task{}, err
+		}
+	}
 	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), false)
 	if err != nil {
 		return Task{}, err

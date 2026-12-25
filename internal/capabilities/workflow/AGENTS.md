@@ -8,8 +8,8 @@ App 仅通过显式命令连接运行；Scheduler 尚未接线。
 
 AGENTS.md: 模块职责地图与成员入口。
 projected_plan.go: 可选投影基线制品只保存可见范围与受保护元数据摘要，不授予执行。
-project_verification_pair.go: 两条独立离线命令的任务/投影/本机身份和有界文件证据冻结合同；严格规范摘要，不授予执行或验收。
-project_verification_pair_test.go: 纯声明规范编码、摘要换位与无效范围/参数负例。
+project_verification_pair.go: 两条独立离线命令的任务/投影/本机身份和有界文件证据冻结合同；原 Issue 与显式本地普通任务按模式分隔，严格规范摘要，不授予执行或验收。
+project_verification_pair_test.go: 纯声明规范编码、原模式字节/摘要保持、本地模式分隔与无效范围/参数负例。
 definition.go: 冻结线性节点、验收合同、制品依赖、可选任务来源摘要、请求限额与返工区间。
 task_parallel_plan_v2.go: 独立 schema2 六阶段计划，固定双只读研究及唯一写入节点，严格核验冻结预算与依赖；不执行。
 task_parallel_identity_v2.go: 从精确审阅摘要、定义制品、配置指纹与总限额派生独立 V2 实例身份；不授权。
