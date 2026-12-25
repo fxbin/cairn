@@ -46,6 +46,60 @@ type projectVerificationEnvelope struct {
 	Request           *app.ProjectVerificationPairRequest       `json:"request,omitempty"`
 	Approval          *app.ProjectVerificationPairApproval      `json:"approval,omitempty"`
 	Review            *app.ProjectVerificationPairReviewRequest `json:"review,omitempty"`
+	LocalCreate       *projectVerificationLocalCreate           `json:"local_create,omitempty"`
+	LocalPlan         *projectVerificationLocalPlan             `json:"local_plan,omitempty"`
+	LocalSavePlan     *projectVerificationLocalSave             `json:"local_save_plan,omitempty"`
+}
+
+// projectVerificationLocalCreate 只声明独立本地任务，不含 Issue、Run、计划或审批。
+type projectVerificationLocalCreate struct {
+	LocalBase string                       `json:"local_base"`
+	Goal      string                       `json:"goal"`
+	Criterion contract.AcceptanceCriterion `json:"criterion"`
+}
+
+// projectVerificationLocalPlan 只按显式当前任务版本预览普通计划，不创建任务、不保存。
+type projectVerificationLocalPlan struct {
+	LocalBase                  string     `json:"local_base"`
+	TaskID                     app.TaskID `json:"task_id"`
+	TaskRevision               uint64     `json:"task_revision"`
+	ExpectedDefinitionRevision uint64     `json:"expected_definition_revision"`
+}
+
+// projectVerificationLocalSave 仅保存上次明确审阅的同一普通计划，基线另行用于本地双检查。
+type projectVerificationLocalSave struct {
+	LocalBase                  string     `json:"local_base"`
+	TaskID                     app.TaskID `json:"task_id"`
+	TaskRevision               uint64     `json:"task_revision"`
+	ExpectedDefinitionRevision uint64     `json:"expected_definition_revision"`
+	PlanDigest                 string     `json:"plan_digest"`
+}
+
+// projectVerificationLocalTaskReceipt 留下独立准备事实，不授予真正的双检查或普通执行。
+type projectVerificationLocalTaskReceipt struct {
+	LocalBase          string   `json:"local_base"`
+	ConfigFingerprint  string   `json:"config_fingerprint"`
+	Task               app.Task `json:"task"`
+	ExecutionAuthority bool     `json:"execution_authority"`
+}
+
+// projectVerificationLocalPlanReceipt 返回尚未保存的普通计划供用户审阅，不声称它已冻结 Git 基线。
+type projectVerificationLocalPlanReceipt struct {
+	LocalBase          string       `json:"local_base"`
+	ConfigFingerprint  string       `json:"config_fingerprint"`
+	Plan               app.TaskPlan `json:"plan"`
+	ReviewOnly         bool         `json:"review_only"`
+	ExecutionAuthority bool         `json:"execution_authority"`
+}
+
+// projectVerificationLocalSaveReceipt 返回已保存的普通定义，明确仍须另行审阅完整双检查。
+type projectVerificationLocalSaveReceipt struct {
+	LocalBase          string                   `json:"local_base"`
+	ConfigFingerprint  string                   `json:"config_fingerprint"`
+	TaskID             app.TaskID               `json:"task_id"`
+	Anchor             app.TaskPlanReviewAnchor `json:"anchor"`
+	Definition         app.WorkflowDefinition   `json:"definition"`
+	ExecutionAuthority bool                     `json:"execution_authority"`
 }
 
 // projectVerificationText 拒绝控制字符及已知凭据形态，不回显原始值；不声称识别任意密钥。
@@ -124,13 +178,62 @@ func projectVerificationConfig(cfg config.Config, expected string) bool {
 		validCheckoutWorkflowDigest(expected) && cfg.Fingerprint() == expected
 }
 
-// projectVerificationPhase 只识别三个独立阶段，未知阶段不读取 stdin。
+// projectVerificationPhase 只识别六个独立阶段，未知阶段不读取 stdin。
 func projectVerificationPhase(phase string) bool {
-	return phase == "preview" || phase == "run" || phase == "review"
+	return phase == "preview" || phase == "run" || phase == "review" || phase == "local-create" || phase == "local-plan" || phase == "local-save-plan"
+}
+
+// projectVerificationLocalBase 只接受完整非零小写 Git SHA-1；不把 HEAD、空指针或缩写解释成基线。
+func projectVerificationLocalBase(base string) bool {
+	return validDeliveryOID(base) && strings.Trim(base, "0") != ""
+}
+
+// projectVerificationLocalTaskAnchor 只允许显式任务与修订；expected=0 必须在 JSON 中明确存在。
+func projectVerificationLocalTaskAnchor(base string, id app.TaskID, revision, expected uint64) bool {
+	return projectVerificationLocalBase(base) && projectVerificationText(string(id)) &&
+		strings.HasPrefix(string(id), "task_") && len(id) > len("task_") && revision > 0 && expected < 1<<63-1
+}
+
+// projectVerificationLocalShape 对三条独立准备入口检查互斥输入与精准验收选择；App 在原锁内核对真实身份。
+func projectVerificationLocalShape(e projectVerificationEnvelope) bool {
+	if e.Request != nil || e.Approval != nil || e.Review != nil {
+		return false
+	}
+	switch e.Phase {
+	case "local-create":
+		r := e.LocalCreate
+		if r == nil || e.LocalPlan != nil || e.LocalSavePlan != nil || !projectVerificationLocalBase(r.LocalBase) ||
+			!projectVerificationText(r.Goal) || len(r.Goal) > 8<<10 ||
+			!contract.ValidAcceptanceIdentifier(r.Criterion.ID) || !projectVerificationText(r.Criterion.ID) ||
+			!r.Criterion.Required || !projectVerificationText(r.Criterion.Statement) ||
+			len(r.Criterion.Statement) > contract.MaxAcceptanceStatementBytes || len(r.Criterion.Checks) != 2 ||
+			len(e.Config.Verification.Commands) != 2 {
+			return false
+		}
+		a, b := e.Config.Verification.Commands[0].ID, e.Config.Verification.Commands[1].ID
+		x, y := r.Criterion.Checks[0], r.Criterion.Checks[1]
+		return a != b && ((x == a && y == b) || (x == b && y == a))
+	case "local-plan":
+		r := e.LocalPlan
+		return e.LocalCreate == nil && e.LocalSavePlan == nil && r != nil &&
+			projectVerificationLocalTaskAnchor(r.LocalBase, r.TaskID, r.TaskRevision, r.ExpectedDefinitionRevision)
+	case "local-save-plan":
+		r := e.LocalSavePlan
+		return e.LocalCreate == nil && e.LocalPlan == nil && r != nil &&
+			projectVerificationLocalTaskAnchor(r.LocalBase, r.TaskID, r.TaskRevision, r.ExpectedDefinitionRevision) &&
+			validCheckoutWorkflowDigest(r.PlanDigest)
+	}
+	return false
 }
 
 // projectVerificationRequestShape 在任何 App 调用前核对任务和选择形状，App 再独立核对完整计划。
 func projectVerificationRequestShape(e projectVerificationEnvelope) bool {
+	if strings.HasPrefix(e.Phase, "local-") {
+		return projectVerificationLocalShape(e)
+	}
+	if e.LocalCreate != nil || e.LocalPlan != nil || e.LocalSavePlan != nil {
+		return false
+	}
 	if e.Phase == "review" {
 		return e.Request == nil && e.Approval == nil && e.Review != nil &&
 			projectVerificationText(e.Review.LaunchID) && validCheckoutWorkflowDigest(e.Review.ExpectedPlanDigest) &&
@@ -140,6 +243,7 @@ func projectVerificationRequestShape(e projectVerificationEnvelope) bool {
 	if r == nil || e.Review != nil || app.ValidateProjectVerificationPairFilePaths(r.FilePaths) != nil || !projectVerificationText(string(r.TaskID)) ||
 		!strings.HasPrefix(string(r.TaskID), "task_") || !projectVerificationText(r.LaunchID) ||
 		!contract.ValidAcceptanceIdentifier(r.CriterionID) || !projectVerificationText(r.CriterionID) ||
+		(r.LocalBase != "" && !projectVerificationLocalBase(r.LocalBase)) ||
 		r.Anchor.TaskRevision == 0 || r.Anchor.DefinitionRevision == 0 ||
 		!validCheckoutWorkflowDigest(r.Anchor.Digest) || r.Program.ImageID != e.Config.Sandbox.DockerImage ||
 		r.Program.MaxPIDs != e.Config.Sandbox.MaxPIDs || r.Program.UID == 0 || r.Program.GID == 0 ||
@@ -189,8 +293,9 @@ func readProjectVerificationEnvelope(phase string, reader io.Reader) (projectVer
 // workflowProjectVerify 仅在操作者明确选择阶段及 --stdin 后接入新的 App 门面，不调用常规配置或执行入口。
 func (command Command) workflowProjectVerify(ctx context.Context, args []string) int {
 	if len(args) != 2 || !projectVerificationPhase(args[0]) || args[1] != "--stdin" {
-		fmt.Fprintln(command.Stderr, "usage: cairn workflow project-verify <preview|run|review> --stdin")
-		fmt.Fprintln(command.Stderr, "Supply version 1 compact typed JSON with explicit workspace, state_dir, configuration, config_fingerprint and matching phase. Preview and run require request with one exact criterion_id and 1..64 explicit sorted relative file_paths as evidence pins (not a read ACL; full visible projection); run also requires exact approval; review requires review only. NDJSON output; no config files, defaults, credentials, task acceptance or automatic retry.")
+		fmt.Fprintln(command.Stderr, "usage: cairn workflow project-verify <local-create|local-plan|local-save-plan|preview|run|review> --stdin")
+		fmt.Fprintln(command.Stderr, "Supply version 1 compact typed JSON with explicit workspace, state_dir, configuration, config_fingerprint and matching phase. Local preparation uses distinct local_create/local_plan/local_save_plan with exact local_base and reviewed Task identity; ordinary plan is not yet a Git-bound verification approval. Preview and run require request with local_base for local Tasks (omit for legacy Issue mode), one exact criterion_id and 1..64 explicit sorted relative file_paths as evidence pins (not a read ACL; full visible projection); run also requires exact approval; review requires review only. NDJSON output; no config files, defaults, credentials, task acceptance or automatic retry.")
+		fmt.Fprintln(command.Stderr, "Preprovision private canonical directories before any phase: state_dir, state_dir/workspaces, and state_dir/workspaces/sha256:<lowercase hex SHA-256 of the exact canonical absolute workspace path bytes, without a trailing newline>. On the supported macOS/Linux platforms the prefix and colon are part of the directory name. All three directories must already exist, be owned by the caller and have mode 0700; state_dir and workspace must be disjoint. Use the symlink-resolved physical workspace path as the explicit input, not a Git commit or content hash. No default state or directory creation; a fresh empty state_dir alone is insufficient.")
 		return ExitUsage
 	}
 	e, err := readProjectVerificationEnvelope(args[0], os.Stdin)
@@ -200,12 +305,49 @@ func (command Command) workflowProjectVerify(ctx context.Context, args []string)
 	}
 	scope := app.TaskScope{Workspace: e.Workspace, StateDir: e.StateDir, Config: e.Config}
 	switch e.Phase {
+	case "local-create":
+		r := e.LocalCreate
+		definition := app.TaskDefinition{Goal: r.Goal, Criteria: []contract.AcceptanceCriterion{r.Criterion}}
+		value, err := command.Service.CreateLocalProjectVerificationPairTask(ctx, scope, definition, r.LocalBase)
+		if err != nil {
+			return command.projectVerificationLocalFailure(err)
+		}
+		if value.ID == "" || value.Revision != 1 || string(value.State) != "active" || value.Definition.IssueSource != nil ||
+			value.WorkflowBinding != nil || value.Completion != nil {
+			return command.projectVerificationLocalFailure(app.ErrStateCorrupt)
+		}
+		return command.writeLocalProjectVerificationResult(projectVerificationLocalTaskReceipt{LocalBase: r.LocalBase, ConfigFingerprint: e.ConfigFingerprint, Task: value})
+	case "local-plan":
+		r := e.LocalPlan
+		value, err := command.Service.PreviewLocalProjectVerificationPairTaskPlan(ctx, scope, r.TaskID, r.ExpectedDefinitionRevision, r.LocalBase)
+		if err != nil {
+			return command.projectVerificationLocalFailure(err)
+		}
+		if value.TaskID != r.TaskID || value.TaskRevision != r.TaskRevision || value.ExpectedDefinitionRevision != r.ExpectedDefinitionRevision ||
+			value.IssueSource != nil || value.Definition.ProjectedBaseline != nil || value.Definition.MaxModelRequests != 0 || !validCheckoutWorkflowDigest(value.Digest) {
+			return command.projectVerificationLocalFailure(app.ErrTaskConflict)
+		}
+		return command.writeLocalProjectVerificationResult(projectVerificationLocalPlanReceipt{LocalBase: r.LocalBase, ConfigFingerprint: e.ConfigFingerprint, Plan: value, ReviewOnly: true})
+	case "local-save-plan":
+		r := e.LocalSavePlan
+		value, err := command.Service.SaveLocalProjectVerificationPairTaskPlan(ctx, scope, r.TaskID, r.TaskRevision, r.ExpectedDefinitionRevision, r.PlanDigest, r.LocalBase)
+		if err != nil {
+			return command.projectVerificationLocalFailure(err)
+		}
+		if value.Revision != r.ExpectedDefinitionRevision+1 || value.ProjectedBaseline != nil || value.IssueSourceDigest != "" || value.MaxModelRequests != 0 {
+			return command.projectVerificationLocalFailure(app.ErrStateCorrupt)
+		}
+		return command.writeLocalProjectVerificationResult(projectVerificationLocalSaveReceipt{
+			LocalBase: r.LocalBase, ConfigFingerprint: e.ConfigFingerprint, TaskID: r.TaskID,
+			Anchor: app.TaskPlanReviewAnchor{TaskRevision: r.TaskRevision, DefinitionRevision: value.Revision, Digest: r.PlanDigest}, Definition: value})
+
 	case "preview":
 		value, err := command.Service.PreviewWorkflowProjectVerificationPair(ctx, scope, *e.Request)
 		if err != nil {
 			return command.projectVerificationFailure(err)
 		}
-		if value.Version != projectVerificationWireVersion || !value.ReviewOnly || value.Plan.Baseline.ConfigFingerprint != e.ConfigFingerprint {
+		if value.Version != projectVerificationWireVersion || !value.ReviewOnly || value.Plan.Baseline.ConfigFingerprint != e.ConfigFingerprint ||
+			(e.Request.LocalBase != "" && (value.Plan.Mode != "offline-project-verification-local-pair-v1" || value.Plan.Baseline.Base != e.Request.LocalBase)) {
 			return command.projectVerificationFailure(app.ErrStateCorrupt)
 		}
 		return command.writeProjectVerificationResult(value)
@@ -247,6 +389,12 @@ func (command Command) workflowProjectVerify(ctx context.Context, args []string)
 	return ExitUsage
 }
 
+// projectVerificationLocalFailure 保留原 Task/定义状态的不确定性，不回显输入，也不自动重试准备。
+func (command Command) projectVerificationLocalFailure(err error) int {
+	fmt.Fprintln(command.Stderr, projectVerificationLabel+": local preparation rejected or unconfirmed; inspect original Task and definition before retrying")
+	return exitFor(err)
+}
+
 // projectVerificationFailure 显示稳定错误和退出语义，不传播请求内容或底层敏感错误；失败不得盲目重试。
 func (command Command) projectVerificationFailure(err error) int {
 	fmt.Fprintln(command.Stderr, projectVerificationLabel+": verification rejected or unconfirmed; do not retry without inspecting the original claim")
@@ -258,6 +406,16 @@ func (command Command) writeProjectVerificationResult(value any) int {
 	if err := writeJSONChecked(command.Stdout, value); err != nil {
 		markOutputErrorReported(command.Stdout)
 		fmt.Fprintln(command.Stderr, projectVerificationLabel+": result output failed; inspect the original claim before retrying")
+		return ExitFailed
+	}
+	return ExitOK
+}
+
+// writeLocalProjectVerificationResult 不回显底层输出错误；准备可能已持久化，必须先冷查原任务。
+func (command Command) writeLocalProjectVerificationResult(value any) int {
+	if err := writeJSONChecked(command.Stdout, value); err != nil {
+		markOutputErrorReported(command.Stdout)
+		fmt.Fprintln(command.Stderr, projectVerificationLabel+": local result output failed; inspect original Task and definition before retrying")
 		return ExitFailed
 	}
 	return ExitOK

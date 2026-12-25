@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/canonicaljson"
+	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/contract"
@@ -78,6 +79,11 @@ type pairReviewTestFixture struct {
 
 func newPairReviewTestFixture(t *testing.T) pairReviewTestFixture {
 	t.Helper()
+	return newPairReviewTestFixtureMode(t, workflow.ProjectVerificationPairModeV1)
+}
+
+func newPairReviewTestFixtureMode(t *testing.T, mode string) pairReviewTestFixture {
+	t.Helper()
 	acceptance, err := contract.NewAcceptanceContract([]contract.AcceptanceCriterion{
 		{ID: "checks", Statement: "Synthetic criterion", Required: true, Checks: []string{"first", "second"}},
 		{ID: "one", Statement: "Synthetic other check", Required: true, Checks: []string{"first"}},
@@ -87,7 +93,7 @@ func newPairReviewTestFixture(t *testing.T) pairReviewTestFixture {
 		t.Fatal(err)
 	}
 	plan := workflow.ProjectVerificationPairPlanV1{
-		Version: 1, Mode: workflow.ProjectVerificationPairModeV1,
+		Version: 1, Mode: mode,
 		LaunchID: "launch_review", WorkspaceHash: pairReviewTestPin("a"), StateScopeHash: pairReviewTestPin("b"),
 		TaskID: "task_review", TaskRevision: 1, AcceptanceDigest: acceptance.Digest, CriterionID: "checks",
 		ReadScope: workflow.ProjectVerificationPairReadScopeV1,
@@ -379,5 +385,85 @@ func TestProjectVerificationPairReviewPrivateReaderRejectsAlias(t *testing.T) {
 				t.Fatal("aliased artifact could be read through private reviewer")
 			}
 		})
+	}
+}
+
+func TestProjectVerificationPairReviewLocalFrozenMode(t *testing.T) {
+	legacy := newPairReviewTestFixture(t)
+	local := newPairReviewTestFixtureMode(t, workflow.ProjectVerificationPairLocalModeV1)
+	if local.request.ExpectedPlanDigest == legacy.request.ExpectedPlanDigest {
+		t.Fatal("explicit project verification mode must change frozen plan digest")
+	}
+	le, err := legacy.evidence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ee, err := local.evidence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := projectVerificationPairReviewLocalBase(le.plan)
+	if err != nil || base != "" {
+		t.Fatal("historical Issue mode must retain its old reader", err)
+	}
+	base, err = projectVerificationPairReviewLocalBase(ee.plan)
+	if err != nil || base != ee.plan.Baseline.Base {
+		t.Fatal("local mode must use exact frozen local base", err)
+	}
+	unknown := ee.plan
+	unknown.Mode = "unknown-project-verification-mode"
+	if _, err := projectVerificationPairReviewLocalBase(unknown); err == nil {
+		t.Fatal("unknown mode fell back to old Issue reader")
+	}
+	missing := ee.plan
+	missing.Baseline.Base = ""
+	if _, err := projectVerificationPairReviewLocalBase(missing); err == nil {
+		t.Fatal("missing local base fell back to old Issue reader")
+	}
+	// Same fixture identities/criterion, but cross-mode digest or claim cannot index the other branch.
+	local.request.ExpectedPlanDigest = legacy.request.ExpectedPlanDigest
+	if _, err := local.evidence(); err == nil {
+		t.Fatal("legacy digest accepted by local evidence")
+	}
+	legacy.request.ExpectedPlanDigest = ee.claim.PlanDigest
+	if _, err := legacy.evidence(); err == nil {
+		t.Fatal("local digest accepted by legacy evidence")
+	}
+	ready := TaskPlanReadiness{TaskID: TaskID(ee.claim.TaskID), Anchor: ee.claim.Anchor,
+		Definition: ee.claim.Definition, ProjectedBaseline: &ee.plan.Baseline}
+	view := TaskView{Task: task.Task{ID: TaskID(ee.claim.TaskID), Revision: ee.claim.TaskRevision,
+		WorkspaceHash: ee.plan.WorkspaceHash, State: task.Active}}
+	if !projectVerificationPairReviewTaskMatches(ee, ready, view, ee.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("exact synthetic active ordinary Task did not match local cold anchors")
+	}
+	if projectVerificationPairReviewTaskMatches(le, ready, view, le.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("ordinary Task without Issue source matched legacy Issue mode")
+	}
+	mutated := view
+	mutated.Definition.IssueSource = &task.IssueSource{Repository: "fxbin/cairn"}
+	if projectVerificationPairReviewTaskMatches(ee, ready, mutated, ee.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("Issue-shaped Task matched local ordinary mode")
+	}
+	mutated = view
+	mutated.Revision++
+	if projectVerificationPairReviewTaskMatches(ee, ready, mutated, ee.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("stale local Task revision accepted")
+	}
+	stale := ready
+	staleBaseline := ee.plan.Baseline
+	staleBaseline.Base = strings.Repeat("e", 40)
+	stale.ProjectedBaseline = &staleBaseline
+	if projectVerificationPairReviewTaskMatches(ee, stale, view, ee.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("stale local Git baseline accepted")
+	}
+	mutated = view
+	mutated.State = task.Completed
+	if projectVerificationPairReviewTaskMatches(ee, ready, mutated, ee.plan.Baseline.ConfigFingerprint) {
+		t.Fatal("completed Task accepted by independent check-only mode")
+	}
+	got, err := projectVerificationPairCriterionReview(ee, local.acceptance, ee.plan.CriterionID)
+	if err != nil || !got.ChecksPassed || got.Status != "checks_passed" || !got.ReviewOnly ||
+		got.AcceptanceGranted || got.ExecutionAuthority || got.TaskCompletionAuthorized || got.MemoryWriteAuthorized {
+		t.Fatalf("synthetic local evidence was misrepresented as execution/acceptance/memory authority: %+v %v", got, err)
 	}
 }

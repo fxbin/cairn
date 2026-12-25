@@ -57,6 +57,7 @@ type ProjectVerificationPairRequest struct {
 	Program     ProjectVerificationPairProgram `json:"program"`
 	FilePaths   []string                       `json:"file_paths"`
 	CriterionID string                         `json:"criterion_id"`
+	LocalBase   string                         `json:"local_base,omitempty"`
 }
 
 // ProjectVerificationPairAsk 保存原策略计算的独立检查请求，不是审批决定。
@@ -456,7 +457,7 @@ func (service Service) projectVerificationPairPrepare(ctx context.Context, scope
 		!validIssueDigest(req.Anchor.Digest) || !contract.ValidAcceptanceIdentifier(req.CriterionID) || ValidateProjectVerificationPairFilePaths(req.FilePaths) != nil || (count != 0 && count != 2) {
 		return preview, nil, ErrTaskConflict
 	}
-	ready, current, err := readIssuePlan(ctx, scope, req.TaskID, req.Anchor)
+	ready, current, err := readProjectVerificationPairPlan(ctx, scope, req.TaskID, req.Anchor, req.LocalBase)
 	if err != nil {
 		return preview, nil, err
 	}
@@ -510,7 +511,11 @@ func (service Service) projectVerificationPairPrepare(ctx context.Context, scope
 			return preview, views, ErrTaskConflict
 		}
 	}
-	plan := workflow.ProjectVerificationPairPlanV1{Version: workflow.ProjectVerificationPairVersionV1, Mode: workflow.ProjectVerificationPairModeV1, LaunchID: req.LaunchID,
+	mode := workflow.ProjectVerificationPairModeV1
+	if req.LocalBase != "" {
+		mode = workflow.ProjectVerificationPairLocalModeV1
+	}
+	plan := workflow.ProjectVerificationPairPlanV1{Version: workflow.ProjectVerificationPairVersionV1, Mode: mode, LaunchID: req.LaunchID,
 		WorkspaceHash: hash, StateScopeHash: stateHash, TaskID: string(req.TaskID), TaskRevision: current.Revision, AcceptanceDigest: acceptance.Digest, CriterionID: req.CriterionID,
 		ReadScope: workflow.ProjectVerificationPairReadScopeV1, Baseline: *ready.ProjectedBaseline, Program: req.Program, Commands: commands, Files: files, MaxCommands: workflow.ProjectVerificationPairMaxCommandsV1}
 	planDigest, err := plan.Digest()
@@ -528,7 +533,7 @@ func (service Service) projectVerificationPairPrepare(ctx context.Context, scope
 	if err != nil {
 		return preview, views, err
 	}
-	last, taskNow, err := readIssuePlan(ctx, scope, req.TaskID, req.Anchor)
+	last, taskNow, err := readProjectVerificationPairPlan(ctx, scope, req.TaskID, req.Anchor, req.LocalBase)
 	if err != nil || !reflect.DeepEqual(last, ready) || !reflect.DeepEqual(taskNow.Task, current.Task) {
 		return preview, views, ErrTaskConflict
 	}
@@ -627,34 +632,30 @@ func openProjectVerificationPairStore(ctx context.Context, scope TaskScope, hash
 }
 
 // projectVerificationPairLaunchAvailable 仅已核的不存在可继续，不为旧领取或孤立终态再写制品。
-func projectVerificationPairLaunchAvailable(ctx context.Context, store *workflowsqlite.ScheduleContinuationStore, launchID string) error {
-	if !workflow.DefinitionID(launchID).Valid() {
-		return ErrTaskConflict
-	}
-	records, err := store.ReadBatch(ctx, "start:"+launchID, "result:"+launchID)
-	if err != nil {
-		return err
-	}
-	if len(records) != 0 {
-		return fmt.Errorf("%w: project verification pair launch already recorded; never retry", ErrTaskConflict)
-	}
-	return nil
+func projectVerificationPairLaunchAvailable(ctx context.Context, store *workflowsqlite.ScheduleContinuationStore, scope TaskScope, hash, stateHash, launchID string) error {
+	return projectVerificationPairReservationsAvailable(ctx, store, scope, hash, stateHash, launchID)
 }
 
 // projectVerificationPairCheckNewLaunch 冷查现有专属库，缺失才允许准备新领取；不创建库。
-func projectVerificationPairCheckNewLaunch(ctx context.Context, scope TaskScope, hash, launchID string) (err error) {
+func projectVerificationPairCheckNewLaunch(ctx context.Context, scope TaskScope, hash, stateHash, launchID string) (err error) {
 	if !workflow.DefinitionID(launchID).Valid() {
 		return ErrTaskConflict
 	}
 	store, err := openProjectVerificationPairStore(ctx, scope, hash, true)
 	if errors.Is(err, os.ErrNotExist) {
+		// 缺失的索引不能替残留制品证明从未领取；包括空目录或链接在内一律停止。
+		for _, path := range []string{filepath.Join(filepath.Dir(scope.databasePath(hash)), "project-verification-pair.db"), projectVerificationPairArtifactRoot(scope, hash)} {
+			if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+				return ErrTaskUnverified
+			}
+		}
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	return projectVerificationPairLaunchAvailable(ctx, store, launchID)
+	return projectVerificationPairLaunchAvailable(ctx, store, scope, hash, stateHash, launchID)
 }
 
 // projectVerificationPairArtifactPath 只使用已经校验的内容摘要，不接受任意制品路径。
@@ -791,7 +792,7 @@ func (service Service) RunWorkflowProjectVerificationPair(ctx context.Context, i
 			err = errors.Join(err, e)
 		}
 	}()
-	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, req.LaunchID); err != nil {
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, req.LaunchID); err != nil {
 		return run, err
 	}
 	reviewed, _, err := service.projectVerificationPairPrepare(ctx, scope, hash, stateHash, req, 0)
@@ -830,6 +831,21 @@ func (service Service) RunWorkflowProjectVerificationPair(ctx context.Context, i
 	if err != nil {
 		return run, err
 	}
+	if plan.Mode == workflow.ProjectVerificationPairLocalModeV1 {
+		// 本地新模式先核实际运行档位，已知二进制、端点或镜像错误不产生领取。
+		// 物化视图保存规范父目录；macOS /tmp 别名仍须与原私有目录身份相同。
+		if len(views) != 2 || views[0].view == nil || views[0].parentInfo == nil {
+			return run, ErrStateCorrupt
+		}
+		parent := filepath.Dir(views[0].view.Path())
+		info, err := projectVerificationPairPrivateDir(parent)
+		if err != nil || !os.SameFile(views[0].parentInfo, info) {
+			return run, ErrStateCorrupt
+		}
+		if err := tools.CheckProjectedProgramRuntimeV1(ctx, parent, profile, profile, plan.Commands); err != nil {
+			return run, err
+		}
+	}
 	store, err := openProjectVerificationPairStore(ctx, scope, hash, false)
 	if err != nil {
 		return run, err
@@ -839,7 +855,7 @@ func (service Service) RunWorkflowProjectVerificationPair(ctx context.Context, i
 			err = errors.Join(err, e)
 		}
 	}()
-	if err := projectVerificationPairLaunchAvailable(ctx, store, req.LaunchID); err != nil {
+	if err := projectVerificationPairLaunchAvailable(ctx, store, scope, hash, stateHash, req.LaunchID); err != nil {
 		return run, err
 	}
 	planRef, err := putProjectVerificationPairArtifact(scope, hash, body, "application/json")
@@ -866,7 +882,7 @@ func (service Service) RunWorkflowProjectVerificationPair(ctx context.Context, i
 	if err != nil || asks != preview.Approvals {
 		return run, ErrTaskConflict
 	}
-	readyBefore, taskBefore, err := readIssuePlan(ctx, scope, req.TaskID, req.Anchor)
+	readyBefore, taskBefore, err := readProjectVerificationPairPlan(ctx, scope, req.TaskID, req.Anchor, req.LocalBase)
 	if err != nil || readyBefore.Definition != preview.Definition || readyBefore.ProjectedBaseline == nil ||
 		*readyBefore.ProjectedBaseline != plan.Baseline || taskBefore.State != task.Active ||
 		taskBefore.Revision != plan.TaskRevision || taskBefore.Definition.AcceptanceDigest != plan.AcceptanceDigest {
@@ -933,7 +949,7 @@ func (service Service) RunWorkflowProjectVerificationPair(ctx context.Context, i
 		return run, errors.Join(err, ctx.Err(), fmt.Errorf("%w: project verification pair results unconfirmed; never retry", ErrStateCorrupt))
 	}
 	// 原控制工作区和任务仍与冻结计划一致，结果仅为历史证据。
-	ready, current, err := readIssuePlan(ctx, scope, req.TaskID, req.Anchor)
+	ready, current, err := readProjectVerificationPairPlan(ctx, scope, req.TaskID, req.Anchor, req.LocalBase)
 	if err != nil || ready.Definition != preview.Definition || ready.ProjectedBaseline == nil || *ready.ProjectedBaseline != plan.Baseline ||
 		current.Revision != plan.TaskRevision || current.Definition.AcceptanceDigest != plan.AcceptanceDigest {
 		return run, ErrTaskConflict
