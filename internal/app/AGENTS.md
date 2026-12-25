@@ -309,6 +309,11 @@ workflow_schedule_preview.go: 纯计算演练定时规则；不装配执行、�
 
 workflow_store.go: 连接能力 SQLite 叶子与制品。任务时间线复用同批原事件与链投影核验。
 workflow_verify.go: 冻结脚本、验收合同与目标版本。程序验证复用原授权、沙箱及恢复入口。
+workflow_project_verification_pair.go: 显式原已审 Task、冻结 Git 投影与双命令审批；持久化唯一领取后独立执行两个受限验证命令，精确收束和清理，不自动授权、完成 Task 或启动模型。
+workflow_project_verification_pair_test.go: 合成领域、审批、独占领取、证据边界及不确定结果的回归，不证明实际 Docker 运行。
+workflow_project_verification_pair_review.go: 只读核对原领取、独立两结果/原始输出制品、原任务标准与只读计划，不创建权限或完成任务。
+workflow_project_verification_pair_review_test.go: 纯合成证据回归，未知/缺失/错锚/截断/失败关闭，不证明实际运行。
+workflow_project_verification_pair_e2e_test.go: 显式 opt-in 既有本地精确镜像中的合成 Git 工作区双命令实际验收与反例；不拉镜像、访问生产或完成 Task。
 workflow_verification.go: 连接 Worker、Program、独立审查与报告制品。所有阶段核对同一工作区版本。
 workflow_verification_test.go: 通过真实工具验证程序证据、隔离审查及报告重放。
 workflow_verification_report.go: 绑定冻结范围、覆盖事实、Finding 与逐标准验收结论。
