@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖工作流步骤种类、验收合同与制品引用。
- * [OUTPUT]: 提供定义草案、不可变修订、节点、任务来源摘要和制品锚点。
- * [POS]: 能力层冻结线性依赖、验证节点、返工与可选请求上限。应用层核对执行权限。
+ * [OUTPUT]: 提供定义草案、不可变修订、节点、任务来源摘要和制品锚点；独立 V2 并行任务计划必须显式构造。
+ * [POS]: 能力层冻结线性 V1 或独立 V2 结构与验收、请求上限。应用层核对各自执行权限。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 // 本文件定义可经宿主保存的工作流模板。
@@ -56,6 +56,8 @@ type DefinitionDraft struct {
 // Definition 是不可变模板修订。工作区哈希与版本随正文进入内容摘要。
 type Definition struct {
 	SchemaVersion     int                          `json:"schema_version"`
+	PlanMode          string                       `json:"plan_mode,omitempty"`
+	ParallelBudgets   *TaskParallelBudgetsV2       `json:"parallel_budgets,omitempty"`
 	WorkspaceHash     string                       `json:"workspace_hash"`
 	ID                DefinitionID                 `json:"id"`
 	Revision          uint64                       `json:"revision"`
@@ -89,6 +91,11 @@ type Node struct {
 
 // NewDefinition 固定工作区和修订，复制草案并规范化模板正文。
 func NewDefinition(workspaceHash string, draft DefinitionDraft, revision uint64) (Definition, error) {
+	return newDefinition(workspaceHash, draft, revision, DefinitionSchemaVersion, "", nil, 0)
+}
+
+// newDefinition 共享已有规范化和复制；模式由各显式构造器选择。
+func newDefinition(workspaceHash string, draft DefinitionDraft, revision uint64, schema int, mode string, budgets *TaskParallelBudgetsV2, total uint64) (Definition, error) {
 	if len(draft.Nodes) == 0 || len(draft.Nodes) > maxDefinitionNodes {
 		return Definition{}, errors.New("invalid workflow node count")
 	}
@@ -111,12 +118,15 @@ func NewDefinition(workspaceHash string, draft DefinitionDraft, revision uint64)
 		nodes[index] = node
 	}
 	definition := Definition{
-		SchemaVersion: DefinitionSchemaVersion,
-		WorkspaceHash: workspaceHash,
-		ID:            draft.ID,
-		Revision:      revision,
-		Name:          strings.TrimSpace(string(contract.Redact([]byte(draft.Name)))),
-		Nodes:         nodes,
+		SchemaVersion:    schema,
+		PlanMode:         mode,
+		ParallelBudgets:  budgets,
+		MaxModelRequests: total,
+		WorkspaceHash:    workspaceHash,
+		ID:               draft.ID,
+		Revision:         revision,
+		Name:             strings.TrimSpace(string(contract.Redact([]byte(draft.Name)))),
+		Nodes:            nodes,
 	}
 	if draft.Verification != nil {
 		verification := draft.Verification.Clone()
@@ -135,7 +145,16 @@ func NewDefinition(workspaceHash string, draft DefinitionDraft, revision uint64)
 
 // Validate 拒绝未知模式、重复节点以及越过前序的制品依赖或返工。
 func (definition Definition) Validate() error {
-	if definition.SchemaVersion != DefinitionSchemaVersion {
+	switch definition.SchemaVersion {
+	case DefinitionSchemaVersion:
+		if definition.PlanMode != "" || definition.ParallelBudgets != nil || IsTaskParallelPlanDefinition(definition.ID) {
+			return errors.New("task parallel plans require their explicit V2 schema")
+		}
+	case TaskParallelDefinitionSchemaVersion:
+		if definition.PlanMode != TaskParallelPlanMode || !IsTaskParallelPlanDefinition(definition.ID) {
+			return errors.New("unsupported workflow definition mode")
+		}
+	default:
 		return errors.New("unsupported workflow definition schema")
 	}
 	if !validDefinitionDigest(definition.WorkspaceHash) || !definition.ID.Valid() ||
@@ -159,7 +178,11 @@ func (definition Definition) Validate() error {
 	if len(definition.Nodes) == 0 || len(definition.Nodes) > maxDefinitionNodes {
 		return errors.New("invalid workflow node count")
 	}
-	if err := definition.validateVerification(); err != nil {
+	if definition.SchemaVersion == TaskParallelDefinitionSchemaVersion {
+		if err := definition.validateTaskParallelV2(); err != nil {
+			return err
+		}
+	} else if err := definition.validateVerification(); err != nil {
 		return err
 	}
 	prior := make(map[string]string, len(definition.Nodes))

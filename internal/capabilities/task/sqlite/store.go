@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 Task 合同与 SQLite 驱动。
 // [OUTPUT]: 提供只读快照、无边车冷查、按 Run 定位任务、拒绝创建来源降级的版本更新与原子的分配写入。
-// [POS]: 存储任务自身事实与跨库锚点。Run 事实由应用层读取。
+// [POS]: 存储任务自身事实与跨库锚点；新批原绑定仅专属挂接及验收 CAS 可推进，第二项准备/挂接/完成专属 CAS 外拒绝改写。Run 事实由应用层读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package sqlite 持久化工作区任务和分配。
@@ -188,6 +188,9 @@ const guardIssueSource = `
 
 // Create 插入初始任务版本，禁止覆盖已有任务。
 func (store *Store) Create(ctx context.Context, current task.Task) error {
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() {
+		return task.ErrConflict
+	}
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
 	if err := current.ValidateSchema(); err != nil {
 		return err
@@ -316,6 +319,35 @@ func (store *Store) ListIDs(ctx context.Context, before task.ID, limit int) ([]t
 
 // Commit 按旧版本条件推进任务。分配与版本在单个事务内提交。
 func (store *Store) Commit(ctx context.Context, current task.Task, assignment *task.Assignment) error {
+	return store.commit(ctx, current, assignment, task.GoalParallelBatchCASOrdinaryV1)
+}
+
+// CommitGoalParallelBatchSecondPreparationV2 仅以原未绑定修订保存应用层独立核验的第二项准备；不创建实例或执行。
+func (store *Store) CommitGoalParallelBatchSecondPreparationV2(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.GoalParallelBatchCASPrepareSecondV2)
+}
+
+// CommitGoalParallelBatchSecondAttachmentV2 只保存应用层已核验的专属第二项挂接 CAS。
+func (store *Store) CommitGoalParallelBatchSecondAttachmentV2(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.GoalParallelBatchCASAttachSecondV2)
+}
+
+// CommitGoalParallelBatchSecondCompletionV2 只保存应用层已核验的专属第二项完成 CAS，不改变来源和绑定。
+func (store *Store) CommitGoalParallelBatchSecondCompletionV2(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.GoalParallelBatchCASCompleteSecondV2)
+}
+
+// CommitGoalParallelBatchAttachmentV1 仅保存应用层已核验的专属第一项挂接 CAS。
+func (store *Store) CommitGoalParallelBatchAttachmentV1(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.GoalParallelBatchCASAttachV1)
+}
+
+// CommitGoalParallelBatchCompletionV1 仅保存应用层已核验的专属第一项完成 CAS，不改变绑定。
+func (store *Store) CommitGoalParallelBatchCompletionV1(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.GoalParallelBatchCASCompleteV1)
+}
+
+func (store *Store) commit(ctx context.Context, current task.Task, assignment *task.Assignment, action task.GoalParallelBatchCASActionV1) error {
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
 	previous := current.Revision
 	current.Revision++
@@ -343,6 +375,18 @@ func (store *Store) Commit(ctx context.Context, current task.Task, assignment *t
 	}
 	if saved.SchemaVersion != current.SchemaVersion || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
 		return task.ErrConflict
+	}
+	if err := task.ValidateGoalParallelBatchTransitionForV1(saved, current, assignment != nil, action); err != nil {
+		return err
+	}
+	if current.WorkflowBinding.HasGoalParallelBatchV1() && (!saved.WorkflowBinding.HasGoalParallelBatchV1() || action != task.GoalParallelBatchCASOrdinaryV1) {
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM assignments WHERE task_id = ?", current.ID).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return task.ErrConflict
+		}
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE tasks SET revision = ?, body = ? WHERE id = ? AND revision = ?", current.Revision, body, current.ID, previous)
 	if err != nil {

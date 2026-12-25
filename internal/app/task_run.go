@@ -2,7 +2,7 @@
 // [OUTPUT]: 提供幂等任务分配、关联工作流、执行历史及证据引用。
 // [POS]: 在 Run 的排他锁内先提交任务绑定，再允许写 Run 创建事实。
 // 冷恢复优先读取 Run 创建事件绑定的合同，旧 Run 使用已核验分配。
-// 已核对绑定的 Run 证据投影由任务详情与 Task Context 共用。
+// 已核对绑定的 Run 证据投影由任务详情与 Task Context 共用；新批已完成证据独立冷核，未结算节点阻止普通变更。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件连接任务分配与既有 Run 生命周期。
@@ -198,9 +198,54 @@ func (view TaskView) requireSettledAssignments() error {
 			return fmt.Errorf("%w: %s (%s)", ErrActiveRun, assignment.RunID, assignment.Phase)
 		}
 	}
+	if view.Workflow == nil && view.WorkflowBinding != nil && view.WorkflowBinding.HasGoalParallelBatchV1() && view.WorkflowBinding.Attached {
+		return ErrStateCorrupt
+	}
 	if view.Workflow != nil {
+		parallelV2 := view.Workflow.PlanMode == workflow.TaskParallelPlanMode
+		boundParallelV2 := view.WorkflowBinding != nil && view.WorkflowBinding.PlanMode == workflow.TaskParallelPlanMode
+		batch := view.Workflow.PlanMode == workflow.TaskParallelBatchModeV1
+		boundBatch := view.WorkflowBinding != nil && view.WorkflowBinding.PlanMode == task.GoalParallelBatchBindingModeV1
+		second := view.Workflow.PlanMode == workflow.TaskParallelBatchSecondModeV2
+		boundSecond := view.WorkflowBinding != nil && view.WorkflowBinding.PlanMode == task.GoalParallelBatchSecondBindingModeV2
+		if parallelV2 != boundParallelV2 || batch != boundBatch || second != boundSecond || (!second && view.Workflow.ParallelBatchSecondV2 != nil) {
+			return ErrStateCorrupt
+		}
+		if second {
+			typed := view.Workflow.ParallelBatchSecondV2
+			if typed == nil || view.Workflow.ParallelV2 != nil || view.Workflow.ParallelBatchV1 != nil ||
+				view.Workflow.WorkflowID != view.WorkflowBinding.WorkflowID || !view.WorkflowBinding.Attached || len(typed.Nodes) != 6 {
+				return ErrStateCorrupt
+			}
+			if len(typed.ActiveNodes) != 0 {
+				return fmt.Errorf("%w: task parallel batch second has unsettled nodes", ErrActiveRun)
+			}
+			for _, node := range typed.Nodes {
+				if node.State == workflow.TaskParallelClaimedV2 || node.State == workflow.TaskParallelBoundV2 || node.State == workflow.TaskParallelUncertainV2 {
+					return fmt.Errorf("%w: task parallel batch second node %s (%s)", ErrActiveRun, node.StepID, node.RunPhase)
+				}
+			}
+		}
+		if batch {
+			if view.Workflow.ParallelBatchV1 == nil || view.Workflow.ParallelV2 != nil || view.Workflow.WorkflowID != view.WorkflowBinding.WorkflowID {
+				return ErrStateCorrupt
+			}
+			if len(view.Workflow.ParallelBatchV1.Nodes) != 6 {
+				return ErrStateCorrupt
+			}
+			if len(view.Workflow.ParallelBatchV1.ActiveNodes) != 0 {
+				return fmt.Errorf("%w: task parallel batch has unsettled nodes", ErrActiveRun)
+			}
+			for _, node := range view.Workflow.ParallelBatchV1.Nodes {
+				if node.State == workflow.TaskParallelClaimedV2 || node.State == workflow.TaskParallelBoundV2 || node.State == workflow.TaskParallelUncertainV2 {
+					return fmt.Errorf("%w: task parallel batch node %s (%s)", ErrActiveRun, node.StepID, node.RunPhase)
+				}
+			}
+		}
 		for _, step := range view.Workflow.Steps {
-			if step.State == string(workflow.StepRunning) || step.State == string(workflow.StepUncertain) {
+			if step.State == string(workflow.StepRunning) || step.State == string(workflow.StepUncertain) ||
+				(parallelV2 || batch) && (step.State == workflow.TaskParallelClaimedV2 || step.State == workflow.TaskParallelBoundV2) ||
+				second && (step.State == workflow.TaskParallelClaimedV2 || step.State == workflow.TaskParallelBoundV2 || step.State == workflow.TaskParallelUncertainV2) {
 				return fmt.Errorf("%w: workflow step %s (%s)", ErrActiveRun, step.ID, step.RunPhase)
 			}
 		}
@@ -275,7 +320,17 @@ func projectTaskView(ctx context.Context, current task.Task, assignments []task.
 		}
 	case task.Completed:
 		if current.WorkflowBinding != nil {
-			evidence, err := taskWorkflowCompletion(view, stateDir)
+			var evidence *task.Evidence
+			var err error
+			if current.WorkflowBinding.PlanMode == task.GoalParallelBatchSecondBindingModeV2 {
+				evidence, err = taskParallelBatchSecondCompletedEvidenceV2(ctx, stateDir, hash, view)
+			} else if current.WorkflowBinding.PlanMode == task.GoalParallelBatchBindingModeV1 {
+				evidence, err = taskParallelBatchCompletedEvidenceV1(ctx, stateDir, hash, view)
+			} else if current.WorkflowBinding.PlanMode == workflow.TaskParallelPlanMode {
+				evidence, err = taskParallelCompletedEvidenceV2(ctx, stateDir, hash, view)
+			} else {
+				evidence, err = taskWorkflowCompletion(view, stateDir)
+			}
 			if err != nil {
 				return TaskView{}, fmt.Errorf("%w: completed task workflow: %w", ErrStateCorrupt, err)
 			}

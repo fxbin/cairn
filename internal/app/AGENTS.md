@@ -6,7 +6,17 @@ Boot 统一资源所有权。能力按有效配置显式装配。
 
 ## 成员
 
+runtime_host_parallel_batch_second_v2_admission.go: B 新宿主原声明、严格配置及原定义/批计划/来源/材料字节，复用 schema4 唯一制品校验和派生 WID；仅纯声明，不核真实绑定或授权。
+runtime_host_parallel_batch_second_v2_claim_gate.go: 专属 B 原选择与来源/配置/WID 声明、现时 A 标记和私有新 Host 控制身份；原 stop 与一次 schema4 领取 CAS 互斥，独立真实租约/来源/Task 验证由调用方持有；不注册路由、不授权执行或恢复。
+runtime_host_goal_parallel_batch_second_v2.go: 明确 B 原准备/真实历史、双配置原字节与原四制品的只读入场审阅；仅检查 B 既有准入。专属明确新 Host 只挂接一次，再交 through-review driver；不探测 A 或自动接受。 此固定隔离 Host 路径不注册为产品命令。
+
 runtime_host_dispatch_gate_unix.go / runtime_host_dispatch_gate_unsupported.go: 协调手动监督宿主的下一项入场和取消请求，不授予执行或接管权限。
+runtime_host_parallel_v2_quiescence_v1.go / runtime_host_parallel_v2_quiescence_lock_unix.go / _unsupported.go: 明确 roots-only 实际正常关闭与原静止证据；不签发 generation、恢复或派发权限。
+runtime_host_parallel_batch_v1_claim_gate.go: 原批第一项专属真实 Host 选择及 schema3 领取 CAS/停止互斥，不授权 B、恢复或重派。
+runtime_host_goal_parallel_batch_v1.go: 明确 A 原准备、两配置身份与只读准入预检，专属实际挂接及推进至独立人工门；B 不装配模型。 此固定隔离 Host 路径不注册为产品命令。
+runtime_host_parallel_v2_claim_gate.go: 只核对显式 V2 单任务原控制身份，领取 CAS 与停止请求共用私有门，不授予执行或恢复权限。
+runtime_host_task_parallel_v2_recovery.go: 明确 V2 单任务的原链、逐 Run Journal 和 Host 回执双轮观察，不判断活性、修复或授权。
+runtime_host_task_parallel_v2_desktop_input.go / _unix.go / _unsupported.go: 专用原生独立静止 V2 证据副本的明确路径、同文件有界输入与原双读 DTO；不加载默认状态、配置或控制。
 runtime_host_control_scope.go: 共用独立宿主私有工作区和状态根核对、进程停止/关闭标记；不授予任务权限。
 runtime_host_control_receipt_unix.go / runtime_host_control_receipt_unsupported.go: 私有窄回执的只读非阻塞打开。
 runtime_host_service_stop.go: 锁内记录本机停止请求；可精确限制为当前仍待结果的监督槽，不证明存活或代办对账。
@@ -67,8 +77,10 @@ latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与�
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
 mcp_test.go: 验证 MCP 惰性装配、请求作用域及缺失来源拒绝。
 memory.go: 连接Memory能力与运行来源。捕获、召回不决定Run终态。
-memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准可只核对历史参考摘要，另行显式选择才显示该项正文，不创建或续期。
-memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。
+memory_task_status.go: 按所选任务只读定位已验收来源及现有候选的有效状态；按修订与标准可只核对历史参考摘要，另行显式选择才显示该项正文，不创建或续期。 并行 V2 与专属 Batch 固定为旧模式不可捕获。
+memory_task_capture.go: 从已验收任务的通过标准审阅审查 Run，锁内复核确认后写入既有候选库。 并行 V2 与专属 Batch 旧通用来源均拒绝，各自保留独立资格审阅边界。
+memory_task_parallel_v2.go: 专属只读 V2 来源审阅须原目标已验收前缀、真实人门与报告及 Review 终态一致；只推导拟议候选和期限摘要，不读写记忆库或授权。
+memory_task_parallel_v2_material.go: 有界只读目录及单条显式材料审阅；默认仅摘要，精确复核才显示原冻结通过标准，不持久化、授权或注入。
 memory_workflow_capture.go: 仅允许显式从已人审终态的 Agent 工作流选中 Run 并捕获结构化本地候选。
 memory_consolidate.go: MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
 memory_consolidate_test.go: 回归 MemoryConsolidation 校验来源后写入派生记忆。撤销关系保留审计证据。
@@ -96,7 +108,7 @@ service_artifacts.go: 核验制品引用、摘要与任务验收合同；终止�
 service_assemble.go: ConfiguredLoop 注入同实例投影与释放参与者。授权保留请求作用域。
 service_control.go: 恢复与继续对账先核验冻结合同。对账锁占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。Inspect 在同一读视图复用目标事件，同时核对工作区全部制品。缺失账本不生成虚构记录。
-service_session.go: SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。 校验普通运行与旁路隔离。
+service_session.go: 运行目录仅用已重放创建事件的第一/第二项批次专属媒体附负向只读标记，不另读制品或授予权限。SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。第二项专属 Run/Program 创建媒体在实际分支和分支前情预览前均拒绝，不打开来源制品或隐式传播材料；旧模式显式分支不变。 校验普通运行与旁路隔离。
 service_session_validation_reader.go: 在一次持锁续链校验内有界复用已终态事件，维持原验证与只读边界。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
 service_wall_budget_test.go: 验证服务层墙钟预算与取消收尾。
@@ -149,6 +161,8 @@ subagent_start.go: SubagentStart 校验先有委派事实再启动子运行。�
 subagent_start_test.go: 回归 SubagentStart 校验先有委派事实再启动子运行。工具与预算保持父授权子集。
 subagent_test.go: 回归 Subagent 合同绑定父子身份与预算。委派不能扩大父权限。
 task.go: 装配 Task SQLite。应用门面按版本推进工作区任务与用户验收。
+task_parallel_plan_v2.go: 单独预览、审阅保存及冷读 V2 六阶段计划，精确冻结四个模型步骤与总请求限额；不准备、不启动。
+task_goal_parallel_v2.go: 显式 V2 目标清单、交接、进度与下一项准备绑定；不创建实例或 Run。
 task_catalog.go: 绑定工作区游标并按任务 ID 分页。摘要复用详情核验，并保留最近手工分配的 Run 身份。
 task_issue_plan.go: 在两次只读核对已保存计划之间匿名复读指定 Issue 的元数据，不执行或授权。
 task_issue_delivery.go: 仅显式调用时在两次严格本地绑定核对之间匿名复读公开 Issue，要求匹配完整冻结来源与先前候选，不授权验收。
@@ -196,6 +210,30 @@ workflow_builder_fixed_pair_root_receipt.go: 仅逐根保存绑定原预约的�
 workflow_builder_fixed_pair_join.go: 仅冷读两个完整根与原显式素材，按冻结四节点图预览确定性文本汇合，不存正文、执行下游或批准。
 workflow_builder_fixed_pair_target_preview.go: 将同一已核汇合暂时代入精确冻结草案的空文本根，以旧编译器验证；仅返回来源和目标摘要，不导入、不持久化或授权。
 workflow_builder_agent_wave.go: 用同一事件链序号的已核状态和冻结定义投影下一波，不另开执行入口。
+runtime_host_goal_parallel_v2.go: 固定隔离 V2 的真实单目标 Host 前置准入、精确原选择；明确选择时同宿主推进至人工门，仍由原领取/审批及真实执行器核验，不代替验收。 固定隔离夹具入口不得注册为通用产品执行入口。
+task_goal_parallel_attach_v2.go: 原 Task/Goal 锁内核对 V2 准备绑定和创建事实，再以原 Task CAS 挂接。
+workflow_task_parallel_batch_v1.go: 仅原批第一项的专属真实 schema3 链和原实际 Host/Task/工作区租约；双根、唯一固定 Writer、冻结 Program、独立 Review 与另显式人门，不准备第二项、自动批准或恢复。
+workflow_task_parallel_batch_v1_evidence.go: 仅实际原批第一项的专属 Agent/Program 媒体、准确原领取、预审目标与独立报告来源；旧 V2 身份和报告域保留。
+workflow_task_parallel_batch_second_v2_evidence.go: 第二项独立媒体与 schema4 精确声明领取、原四制品校验、仅 research-a 的有界非授权前序材料及确定任务字节；预期链接不是实际 Run，未接调度或已挂接状态投影。旧控制/脚本/报告边界拒第二项媒体。
+workflow_task_parallel_batch_second_v2_ledger.go: 第二项独立 schema4 私有声明投影及原四制品精确读/CAS 适配；仅绑定、结算和收束载荷映射，旧执行、创建、领取、人门与实际 Task/Run 授权未接线。
+workflow_task_parallel_batch_second_v2.go: 第二项仅原锁内实际准备/历史 A/原配置与专属 Host 复核后的唯一 schema4 Created CAS、严格私有冷读及实际挂接 head1 待领取状态；后续状态只根据独立真实 B Journal 及报告核验；不预测或恢复。
+workflow_task_parallel_batch_second_v2_roots.go: 第二项仅同一未来完整 Host 链的私有首波，原实例/工作区租约和专属 Host CAS，准确来源只进入 research-a 原 Task、独立 Run 身份及全波绑定后真实只读请求；不提供根单独入口或恢复。
+workflow_task_parallel_batch_second_v2_verification.go: 独立 B 实际任务、双根来源、唯一写入及冻结程序、独立审查报告的严格冷核；不以 A 验收代替 B。
+workflow_task_parallel_batch_second_v2_tail.go: 同一真实 B Host 的私有五 Run 完整链，独立工具决定及真实归属；停人工门，不注册入口、批准或恢复。
+workflow_task_parallel_v2.go: 原 V2 Goal/Task/Host 授权下的专用双根及显式同宿主尾链驱动、真实工作区租约、全装配与全绑定门、Journal 冷读状态；仅固定响应隔离范围。
+workflow_task_parallel_v2_tail.go: 同宿主唯一写入者、冻结 Program 及独立审查，实际 pending 请求、原工具审批和显式报告人门逐一核对；不自动批准或接续。 Program 前置与真实待审批共享原工作区根语义与冻结命令字节。 create-only 标记在显式 through-review 的预览、挂接写锁及首领取锁内均确认缺失，不读已有内容。
+workflow_task_parallel_v2_writer_evidence.go: 唯一固定 Writer 的真实提议、原 Ask、同操作指纹审批、实际成功事件及内容寻址结果共用冷核验；结算前比对实际标记与工作区观察。
+workflow_task_parallel_v2_run_evidence.go: 冷核实真实 Run 的 V2 领取、反向归属、冻结配置和额度；Program 使用独立媒体并逐字节核对冻结脚本和原领取，旧脚本媒体不变；不派发。
+workflow_task_parallel_v2_evidence.go: 真实 Run 来源、独立验证报告与有界前序结果的纯读取重建；Program 成功收束与冷读共用完整冻结命令执行核验。
+task_goal_parallel_complete_v2.go: 显式核对已验收报告、原 V2 Task/Goal 身份与冷读链头后才完成 Task CAS；不开始下一项。
+task_goal_parallel_batch_attach_v1.go: 原批第一项专属 Host 和实际 schema3 Created 冷读后只挂接 Task CAS；未知结果不重派。
+task_goal_parallel_batch_predecessor_v1.go: 双轮只读核原批第一项真实验收、第二项未准备原计划及确定有限结构化来源；默认摘要，明确重核后显示材料，不存储、授权或准备。
+task_goal_parallel_batch_prepare_second_v2.go: 原批第二项独立来源选择、锁内重核及两个限定制品保存后专属准备 CAS；冷读先核裸 B/Goal/A 原角色再投影，历史四制品/来源与严格无实例准备定位分离，未知或孤立制品不授权。
+task_goal_parallel_batch_attach_second_v2.go: 原第二项独立 Host 与 schema4 首条实际 Created 回执冷核，原锁内专属 rev2→3 挂接 CAS；拒绝未知补派，不领取、不执行或验收。
+task_goal_parallel_batch_progress_second_v2.go: 原第一项真实历史验收与第二项准备/挂接/独立完成的混合只读前缀，第二项须真实 Task 完成才计入，不终结父 Goal。
+task_goal_parallel_batch_complete_second_v2.go: 原第二项独立真实 report/Run、schema4 Gate16/Finish17 的专属人门与完成只读选择，原锁内核当前原双目标和独立报告后另行完成 Task CAS；不批准人门、执行或终结父 Goal。
+task_goal_parallel_batch_gate_second_v2.go: 第二项明确原人门审阅选择及人工决定，按实例锁再工作区锁核原双标记、实际报告与来源，唯一 schema4 Gate16 和 Finish17 原 CAS/冷读；拒绝收束失败，不完成 Task 或恢复，不确定即停。
+task_goal_parallel_batch_complete_v1.go: 原批第一项实际独立报告、人门和终态的只读审阅、另行完成 CAS 和历史前缀；不准备下一项。
 workflow_builder_agent.go: 精确图按拓扑进入现有只读 Worker，各节点仅接收声明来源，封存实例与人工门；新实例记录手动启动或周期领取来源，旧来源保留但不追认归属；可冷取消尚未派发的 Worker 步骤或显式回填既有终态回执，不推进下游。
 workflow_builder_agent_step.go: 在实例锁内重审并派发一个从未派发的手动只读 Worker，不自动派发下游或处理周期实例。
 workflow_builder_agent_draft.go: 离线固定角色模板与命名准入模型共用候选图审核，两者均不派工；离线路径不联系模型。
@@ -237,7 +275,7 @@ workflow_operation.go: 复用绑定 Run 的指纹审批和对账。身份过期�
 workflow_request_budget.go: 持锁核验任务、工作流与历史尝试；限定前台自主任务 Worker 和审查的逻辑请求准入次数。
 workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
-workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告。
+workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告；第二项独立 schema4 直接查询先核原链与实际 Task，复用专属投影，未知或损坏不猜测。
 workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链。查询不启动调度器。
 workflow_schedule_authorization_preview.go: 只读复核并按确切时隙和截止时刻生成提议摘要，不发放授权。
 workflow_schedule_tail_opt_in.go: 首启前独立续跑的预览、确认、查询和撤销，不接执行。
