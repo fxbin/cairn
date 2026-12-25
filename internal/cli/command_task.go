@@ -23,7 +23,7 @@ import (
 // taskCommand 分派持久任务查询、分配和生命周期命令。
 func (command Command) taskCommand(ctx context.Context, arguments []string) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, review-goal-next, draft-goal-next-batch, prepare-goal-next, goal-fanout-preview, start-goal-next, replan-goal-sequence, next-preview, save-plan, plan-ready, plan-admission, prepare-reviewed-plan, run-reviewed-plan, progress, run, automate, continue, pause, resume, cancel, complete")
+		fmt.Fprintln(command.Stderr, "task requires a subcommand: create, list, get, context, delivery-check, issue-observe, issue-plan-check, pr-ci-observe, pr-checkout-inspect, pr-snapshot-check, plan, planner-review, build-goal-sequence, goal-progress, goal-criteria, export-goal-handoff, resume-goal-handoff, review-goal-next, draft-goal-next-batch, prepare-goal-next, goal-fanout-preview, start-goal-next, review-prepared-goal-worker-memory, start-goal-next-with-memory, replan-goal-sequence, next-preview, save-plan, plan-ready, plan-admission, prepare-reviewed-plan, run-reviewed-plan, progress, run, automate, continue, pause, resume, cancel, complete")
 		return ExitUsage
 	}
 	switch arguments[0] {
@@ -65,6 +65,10 @@ func (command Command) taskCommand(ctx context.Context, arguments []string) int 
 		return command.taskGoalFanoutPreview(ctx, arguments[1:])
 	case "start-goal-next":
 		return command.taskStartGoalNext(ctx, arguments[1:])
+	case "review-prepared-goal-worker-memory":
+		return command.taskReviewPreparedGoalWorkerMemory(ctx, arguments[1:])
+	case "start-goal-next-with-memory":
+		return command.taskStartGoalNextWithMemory(ctx, arguments[1:])
 	case "replan-goal-sequence":
 		return command.taskReplanGoalSequence(ctx, arguments[1:])
 	case "goal-criteria":

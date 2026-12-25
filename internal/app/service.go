@@ -45,6 +45,8 @@ type Service struct {
 	liveness    *operationLiveness
 	// isolatedRehearsal 禁止合成排练读取宿主规约，仅由固定入口设置。
 	isolatedRehearsal bool
+	// goalWorkerMemory 只由显式目标首启参考入口设置；不随普通 Service 调用传递。
+	goalWorkerMemory *goalWorkerMemoryRequest
 }
 
 // RunOptions 描述启动一次全新 Agent 运行所需的输入与依赖。
