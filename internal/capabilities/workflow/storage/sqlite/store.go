@@ -372,6 +372,10 @@ func scanWorkflowEvent(rows workflowEventRow) (workflow.Event, error) {
 	if event.SchemaVersion == workflow.TaskParallelBatchSecondEventSchemaV2 && occurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) {
 		return workflow.Event{}, fmt.Errorf("%w: noncanonical task parallel batch second event time", ErrPersistedContent)
 	}
+	// schema5 同样只接受规范 UTC 字面值，旧 schema1–4 行为不变。
+	if event.SchemaVersion == workflow.TaskParallelDecisionDeliveryEventSchemaV1 && occurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) {
+		return workflow.Event{}, fmt.Errorf("%w: noncanonical task parallel decision delivery event time", ErrPersistedContent)
+	}
 	event.Payload = append(event.Payload[:0], payload...)
 	return event, nil
 }

@@ -367,6 +367,9 @@ func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current
 
 // validateTaskWorkflowBinding 核对已保存的绑定形状与版本推进。
 func validateTaskWorkflowBinding(current task.Task) error {
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() {
+		return ErrTaskTransition
+	}
 	binding := current.WorkflowBinding
 	if binding == nil || !WorkflowDefinitionID(binding.WorkflowID).Valid() ||
 		!validTaskWorkflowDefinitionIdentityForTask(current) ||
@@ -537,6 +540,9 @@ func taskWorkflowDefinitionRef(binding task.WorkflowBinding) WorkflowDefinitionR
 
 // projectTaskWorkflow 只读重放现有工作流。确认后找不到实例一律视为状态损坏。
 func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current task.Task) (*WorkflowStatusView, error) {
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() {
+		return nil, ErrTaskTransition
+	}
 	if current.WorkflowBinding == nil {
 		return nil, nil
 	}

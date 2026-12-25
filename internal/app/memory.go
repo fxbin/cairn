@@ -86,6 +86,9 @@ func (service Service) CaptureMemory(ctx context.Context, options MemoryCaptureO
 	if err != nil {
 		return memory.Candidate{}, err
 	}
+	if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, options.StateDir, workspaceHash, options.RunID); err != nil {
+		return memory.Candidate{}, err
+	}
 	workspaceLock, err := acquireWorkspaceLock(options.StateDir, workspaceHash)
 	if err != nil {
 		return memory.Candidate{}, err
@@ -100,6 +103,10 @@ func (service Service) CaptureMemory(ctx context.Context, options MemoryCaptureO
 
 // readRunMemoryCandidate 只从当前 Journal 和制品构造候选；不会创建数据库。
 func readRunMemoryCandidate(ctx context.Context, options MemoryCaptureOptions, workspaceHash string, ttl time.Duration) (memory.Candidate, error) {
+	// 终态研究 Run 仍不代表决策交付已独立验收；即使尚无 Journal，也不接入旧记忆。
+	if err := rejectTaskParallelDecisionDeliveryReservationV1(ctx, options.StateDir, workspaceHash, options.RunID); err != nil {
+		return memory.Candidate{}, err
+	}
 	journal, err := openReadOnlyJournal(options.StateDir, workspaceHash)
 	if err != nil {
 		return memory.Candidate{}, err
@@ -111,6 +118,9 @@ func readRunMemoryCandidate(ctx context.Context, options MemoryCaptureOptions, w
 	}
 	if len(events) == 0 {
 		return memory.Candidate{}, fmt.Errorf("run %s not found", options.RunID)
+	}
+	if err := rejectTaskParallelDecisionDeliveryMediaV1(events); err != nil {
+		return memory.Candidate{}, err
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {
@@ -495,6 +505,9 @@ func verifyMemoryStore(ctx context.Context, store *memstoresqlite.Store, journal
 		events, err := journal.Load(ctx, domain.RunID(candidate.RunID))
 		if err != nil || len(events) == 0 {
 			return fmt.Errorf("memory candidate source run %s is missing", candidate.RunID)
+		}
+		if err := rejectTaskParallelDecisionDeliverySourceV1(ctx, stateDir, workspaceHash, domain.RunID(candidate.RunID), events); err != nil {
+			return fmt.Errorf("memory candidate source run %s is not an eligible ordinary source: %w", candidate.RunID, err)
 		}
 		projection, err := domain.Replay(events)
 		if err != nil || !projection.Terminal() || projection.WorkspaceHash != workspaceHash {

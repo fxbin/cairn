@@ -188,7 +188,7 @@ const guardIssueSource = `
 
 // Create 插入初始任务版本，禁止覆盖已有任务。
 func (store *Store) Create(ctx context.Context, current task.Task) error {
-	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() {
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 {
 		return task.ErrConflict
 	}
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
@@ -347,6 +347,16 @@ func (store *Store) CommitGoalParallelBatchCompletionV1(ctx context.Context, cur
 	return store.commit(ctx, current, nil, task.GoalParallelBatchCASCompleteV1)
 }
 
+// CommitWorkerDecisionDeliveryPreparationV1 仅专属明确准备 CAS 转换旧普通任务至新信封。
+func (store *Store) CommitWorkerDecisionDeliveryPreparationV1(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.WorkerDecisionDeliveryCASPrepareV1)
+}
+
+// CommitWorkerDecisionDeliveryAttachmentV1 仅专属真实创建核验后的原任务挂接 CAS。
+func (store *Store) CommitWorkerDecisionDeliveryAttachmentV1(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.WorkerDecisionDeliveryCASAttachV1)
+}
+
 func (store *Store) commit(ctx context.Context, current task.Task, assignment *task.Assignment, action task.GoalParallelBatchCASActionV1) error {
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
 	previous := current.Revision
@@ -373,13 +383,13 @@ func (store *Store) commit(ctx context.Context, current task.Task, assignment *t
 	if err != nil {
 		return err
 	}
-	if saved.SchemaVersion != current.SchemaVersion || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
+	if (saved.SchemaVersion != current.SchemaVersion && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 && action == task.WorkerDecisionDeliveryCASPrepareV1)) || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
 		return task.ErrConflict
 	}
 	if err := task.ValidateGoalParallelBatchTransitionForV1(saved, current, assignment != nil, action); err != nil {
 		return err
 	}
-	if current.WorkflowBinding.HasGoalParallelBatchV1() && (!saved.WorkflowBinding.HasGoalParallelBatchV1() || action != task.GoalParallelBatchCASOrdinaryV1) {
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasGoalParallelBatchV1() && (!saved.WorkflowBinding.HasGoalParallelBatchV1() || action != task.GoalParallelBatchCASOrdinaryV1) {
 		var count int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM assignments WHERE task_id = ?", current.ID).Scan(&count); err != nil {
 			return err

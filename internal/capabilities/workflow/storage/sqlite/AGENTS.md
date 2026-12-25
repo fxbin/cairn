@@ -9,6 +9,8 @@ App 显式选择可写或只读打开，并关闭连接。
 AGENTS.md: 模块职责地图与成员入口。
 task_parallel_batch_v1.go: 既有事件表上的第一项独立世代追加、精确链头 CAS、候选重放及冷归属，无迁移、调度或权限接线。
 task_parallel_batch_second_v2.go: 同表 schema4 第二项精确四制品原字节候选重放、独立链头 CAS/Readback 与唯一领取归属；不存材料、不证明实际 A 或授权。
+task_parallel_decision_delivery_v1_test.go: 新私有临时 SQLite 的精确15事件声明、跨代领取冲突、提交 ACK 丢失独立进程冷读、损坏/弱耐久性拒绝回归；不运行模型、工具或网络。
+task_parallel_decision_delivery_v1.go: 同表 schema5 原始独立重放、精确链头/持久派发前声明 CAS、跨世代 Run/creation 与稳定材料接收槽原子排重；FULL 同步提交后仅当前精确冷确认，不执行、不授权、不重派。
 task_parallel_v2.go: 既有 workflow.db 新事件世代的完整候选重放、精确链头 CAS、原身份冷读与唯一领取归属；不迁移或派发 Run。 普通预分配仅作否定准入：同一冷读事务先核全部有界保留世代原链规范字节、顺序、哈希及旧 StepStarted 保留冲突；非本链无制品，不宣称完整语义重放。
 cold_definition.go: 仅观察已落盘的最新计划索引，不让 SQLite 新建边车。
 definition.go: 追加定义修订索引。记录正文摘要，校验预期修订。

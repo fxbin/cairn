@@ -106,6 +106,10 @@ func (service Service) WorkflowStatus(ctx context.Context, workspacePath, stateD
 	if err := ctx.Err(); err != nil {
 		return WorkflowStatusView{}, err
 	}
+	// 专属 schema5 不进入旧实例投影，也不将待批准声明伪装成旧可控状态。
+	if isDecisionDeliveryGenericExcludedWorkflowV1(id) {
+		return WorkflowStatusView{}, ErrWorkflowRunControlled
+	}
 	scope, hash, err := (WorkflowScope{Workspace: workspacePath, StateDir: stateDir, Config: configuration}).resolve()
 	if err != nil {
 		return WorkflowStatusView{}, err
