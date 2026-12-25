@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -301,4 +303,32 @@ func TestStreamContractRequiresUsage(t *testing.T) {
 	if !errors.As(err, &providerError) || providerError.Kind != "invalid_response" {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// TestExplicitSingleAttemptSynthetic 保留旧默认重试；新单次模式在一次可重试错误后停止，不发网络请求。
+func TestExplicitSingleAttemptSynthetic(t *testing.T) {
+	for _, single := range []bool{true, false} {
+		t.Run(fmt.Sprintf("single=%t", single), func(t *testing.T) {
+			calls := 0
+			client := Client{BaseURL: "https://synthetic.example.invalid", DisableRetry: single, HTTPClient: &http.Client{Transport: singleAttemptSyntheticTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": []string{"0"}}, Body: io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"rate_limit_error","message":"synthetic"}}`))}, nil
+			})}}
+			_, emit := collectEvents(t)
+			err := client.Stream(context.Background(), ports.ModelRequest{Model: "synthetic", Messages: []ports.Message{{Role: "user", Content: "test"}}}, emit)
+			want := 3
+			if single {
+				want = 1
+			}
+			if err == nil || calls != want {
+				t.Fatalf("calls=%d want=%d err=%v", calls, want, err)
+			}
+		})
+	}
+}
+
+type singleAttemptSyntheticTransport func(*http.Request) (*http.Response, error)
+
+func (f singleAttemptSyntheticTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }

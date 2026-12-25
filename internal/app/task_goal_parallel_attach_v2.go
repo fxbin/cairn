@@ -118,11 +118,18 @@ func checkGoalParallelHostSelectionV2(ctx context.Context, scope TaskScope, id T
 // 原 Task 写锁保护准备/目标选择及 CAS；Host stop 在专用检查与后续 claim gate 中失效关闭。
 // 此函数不使用 wave claim gate 来假装跨库原子，也不执行模型。
 func (service Service) attachPreparedGoalTaskParallelV2(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff []byte, goalSeq string, gate *RuntimeHostParallelV2ClaimGate, throughReview bool) (TaskView, error) {
+	return service.attachPreparedGoalTaskParallelWithPilotV1(ctx, scope, id, options, handoff, goalSeq, gate, throughReview, nil)
+}
+
+func (service Service) attachPreparedGoalTaskParallelWithPilotV1(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff []byte, goalSeq string, gate *RuntimeHostParallelV2ClaimGate, throughReview bool, pilot *taskParallelModelPilotRuntimeV1) (TaskView, error) {
+	if pilot != nil && throughReview {
+		return TaskView{}, ErrTaskConflict
+	}
 	if options.Revision == 0 || options.WorkflowID == "" || options.DefinitionRevision == 0 || !validIssueDigest(goalSeq) ||
 		len(handoff) == 0 || len(handoff) > GoalHandoffMaxBytes || options.recurringClaim != nil || options.goal != nil || options.manualHost || options.hostLaunchDigest != "" || options.fanoutRoots != nil {
 		return TaskView{}, ErrTaskConflict
 	}
-	scope, hash, err := taskParallelExecutionScopeV2(scope)
+	scope, hash, err := taskParallelScopeWithPilotV1(scope, pilot)
 	if err != nil {
 		return TaskView{}, err
 	}
@@ -170,8 +177,13 @@ func (service Service) attachPreparedGoalTaskParallelV2(ctx context.Context, sco
 			return current, err
 		}
 	}
+	if pilot != nil {
+		if err := pilot.checkLocked(scope, hash, current.Task, definition, ref, goalSeq, handoff, false); err != nil {
+			return current, err
+		}
+	}
 	// 专属 Store 从 genesis head 追加并独立冷读 V2 创建事件；失败或不明确时绝不继续 Task CAS。
-	if err := createTaskParallelInstanceV2(ctx, scope, current.Task, definition, ref, next.GoalTaskID, next.GoalRevision, goalSeq, gate); err != nil {
+	if err := createTaskParallelInstanceWithPilotV1(ctx, scope, current.Task, definition, ref, next.GoalTaskID, next.GoalRevision, goalSeq, gate, pilot); err != nil {
 		return current, fmt.Errorf("task parallel V2 creation failed or unconfirmed; inspect exact history, do not retry: %w", err)
 	}
 	if err := checkGoalParallelHostSelectionV2(ctx, scope, id, options, gate); err != nil {
