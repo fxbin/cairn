@@ -64,8 +64,9 @@ func projectVerificationPairTestScope(t *testing.T) (TaskScope, string) {
 func TestProjectVerificationPairClaimUniqueReadBeforeArtifacts(t *testing.T) {
 	ctx := context.Background()
 	scope, hash := projectVerificationPairTestScope(t)
+	stateHash := projectVerificationPairSHA([]byte("isolated synthetic state"))
 	db := filepath.Join(filepath.Dir(scope.databasePath(hash)), "project-verification-pair.db")
-	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, "synthetic-claim-one"); err != nil {
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, "synthetic-claim-one"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(db); !errors.Is(err, os.ErrNotExist) {
@@ -80,7 +81,7 @@ func TestProjectVerificationPairClaimUniqueReadBeforeArtifacts(t *testing.T) {
 	if err != nil || !validIssueDigest(digest) {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := projectVerificationPairLaunchAvailable(ctx, store, claim.LaunchID); !errors.Is(err, ErrTaskConflict) {
+	if err := projectVerificationPairLaunchAvailable(ctx, store, scope, hash, stateHash, claim.LaunchID); !errors.Is(err, ErrTaskConflict) {
 		t.Fatal("already recorded launch not blocked")
 	}
 	proposed := claim
@@ -96,14 +97,37 @@ func TestProjectVerificationPairClaimUniqueReadBeforeArtifacts(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, claim.LaunchID); !errors.Is(err, ErrTaskConflict) {
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, claim.LaunchID); !errors.Is(err, ErrTaskConflict) {
 		t.Fatal("cold duplicate not blocked")
 	}
 	if _, err := os.Lstat(projectVerificationPairArtifactRoot(scope, hash)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("duplicate lookup created artifacts")
 	}
-	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, "synthetic-other-launch"); err != nil {
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, "synthetic-other-launch"); err == nil {
+		t.Fatal("unsettled historical claim must block a different launch")
+	}
+}
+
+// TestProjectVerificationPairMissingIndexWithArtifactsBlocks 保留残留制品，不重建丢失的索引。
+func TestProjectVerificationPairMissingIndexWithArtifactsBlocks(t *testing.T) {
+	ctx := context.Background()
+	scope, hash := projectVerificationPairTestScope(t)
+	stateHash := projectVerificationPairSHA([]byte("isolated synthetic state"))
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, "first-launch"); err != nil {
 		t.Fatal(err)
+	}
+	root := projectVerificationPairArtifactRoot(scope, hash)
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := projectVerificationPairCheckNewLaunch(ctx, scope, hash, stateHash, "first-launch"); !errors.Is(err, ErrTaskUnverified) {
+		t.Fatalf("missing index with retained artifact root must block: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(scope.databasePath(hash)), "project-verification-pair.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("failed lookup recreated index")
+	}
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		t.Fatal("retained artifact root changed")
 	}
 }
 

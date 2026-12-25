@@ -22,8 +22,10 @@ import (
 )
 
 const (
-	ProjectVerificationPairVersionV1      = 1
-	ProjectVerificationPairModeV1         = "offline-project-verification-pair-v1"
+	ProjectVerificationPairVersionV1 = 1
+	ProjectVerificationPairModeV1    = "offline-project-verification-pair-v1"
+	// ProjectVerificationPairLocalModeV1 仅标识显式本地普通任务来源；App 须另行核对，不扩大原 Issue 路径。
+	ProjectVerificationPairLocalModeV1    = "offline-project-verification-local-pair-v1"
 	ProjectVerificationPairReadScopeV1    = "full-visible-projection"
 	ProjectVerificationPairMaxCommandsV1  = 2
 	ProjectVerificationPairMaxPlanBytesV1 = 128 << 10
@@ -69,6 +71,7 @@ type ProjectVerificationPairFileV1 struct {
 // ProjectVerificationPairPlanV1 显式允许审阅整个已冻结可见投影，而非只允许读取 Files。
 // Commands 的顺序即角色/证据次序；两个角色都从同一基线独立读取，不继承对方状态或审批。
 // CriterionID 冻结明确选定标准；App 仍须核对原验收合同中该标准恰含两条原检查。
+// Mode 精确分隔原 Issue 与显式本地普通任务，分别核对来源；不替调用方选取模式。
 // 任务的真实身份、原任务计划与工作区归属仍须由 App 在执行前重新核验。
 type ProjectVerificationPairPlanV1 struct {
 	Version          int                                `json:"version"`
@@ -216,7 +219,7 @@ func ProjectVerificationPairCommandArgumentsV1(spec contract.VerificationCommand
 
 // Validate 仅验证类型、形状、预算与同一冻结计划的内在一致性。
 func (p ProjectVerificationPairPlanV1) Validate() error {
-	if p.Version != ProjectVerificationPairVersionV1 || p.Mode != ProjectVerificationPairModeV1 ||
+	if p.Version != ProjectVerificationPairVersionV1 || (p.Mode != ProjectVerificationPairModeV1 && p.Mode != ProjectVerificationPairLocalModeV1) ||
 		p.ReadScope != ProjectVerificationPairReadScopeV1 || p.MaxCommands != ProjectVerificationPairMaxCommandsV1 ||
 		!validDefinitionID(p.LaunchID) || !parallelDigest(p.WorkspaceHash) || !parallelDigest(p.StateScopeHash) ||
 		!validDefinitionID(p.TaskID) || !strings.HasPrefix(p.TaskID, "task_") || len(p.TaskID) <= len("task_") ||

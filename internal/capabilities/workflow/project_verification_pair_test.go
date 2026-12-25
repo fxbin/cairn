@@ -7,6 +7,8 @@ package workflow
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -250,6 +252,96 @@ func TestProjectVerificationPairPlanV1RejectsNoncanonicalRaw(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := DecodeProjectVerificationPairPlanV1(invalid); !errors.Is(err, ErrProjectVerificationPairPlanV1) {
 				t.Fatal("noncanonical plan accepted", err)
+			}
+		})
+	}
+}
+
+// TestProjectVerificationPairPlanV1LocalModeCompatibility 冻结原 a579e37 合成计划的
+// 规范字节 SHA 和域摘要；本地模式只改变明确的 Mode 字段，不能继承旧审阅摘要。
+func TestProjectVerificationPairPlanV1LocalModeCompatibility(t *testing.T) {
+	legacy := projectVerificationPairTestPlanV1(t)
+	if legacy.Mode != "offline-project-verification-pair-v1" {
+		t.Fatal("legacy mode changed")
+	}
+	legacyRaw, err := EncodeProjectVerificationPairPlanV1(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSHA := sha256.Sum256(legacyRaw)
+	oldDigest, err := legacy.Digest()
+	if err != nil || hex.EncodeToString(oldSHA[:]) != "e86c96bf203d93512adb6d520a42f626c35ea3dd8e056d73874f282913e05993" ||
+		oldDigest != "sha256:849bcda1366127db41fff3b60f484c52e49700e955b293b465359e8866fad08a" {
+		t.Fatal("legacy exact canonical wire or review digest changed", err)
+	}
+	local := legacy
+	local.Mode = ProjectVerificationPairLocalModeV1
+	localRaw, err := EncodeProjectVerificationPairPlanV1(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSHA := sha256.Sum256(localRaw)
+	newDigest, err := local.Digest()
+	if err != nil || newDigest == oldDigest || hex.EncodeToString(newSHA[:]) != "a0f4801818a7459d0dbbbd59abd75915cdd2c9209bed864467ee0d12fef74253" ||
+		newDigest != "sha256:b1f3ef8fe449f5d988e512cea156d8a4c7226a8ed3806a1dc270a8d4f13aab56" {
+		t.Fatal("local mode digest not independently pinned", err)
+	}
+	expectedRaw := bytes.Replace(legacyRaw, []byte(`"mode":"offline-project-verification-pair-v1"`),
+		[]byte(`"mode":"offline-project-verification-local-pair-v1"`), 1)
+	if !bytes.Equal(localRaw, expectedRaw) {
+		t.Fatal("local scope altered fields besides mode")
+	}
+	for _, item := range []struct {
+		raw    []byte
+		mode   string
+		digest string
+	}{
+		{legacyRaw, ProjectVerificationPairModeV1, oldDigest},
+		{localRaw, ProjectVerificationPairLocalModeV1, newDigest},
+	} {
+		decoded, err := DecodeProjectVerificationPairPlanV1(item.raw)
+		if err != nil || decoded.Mode != item.mode {
+			t.Fatal("explicit mode decode", err)
+		}
+		got, err := decoded.Digest()
+		if err != nil || got != item.digest {
+			t.Fatal("explicit mode cold digest", err)
+		}
+	}
+	for _, mode := range []string{"", "offline-project-verification-local-pair-v2", "offline-project-verification-local-pair-v1 ", "task-parallel-v2"} {
+		bad := legacy
+		bad.Mode = mode
+		raw, err := canonicaljson.Marshal(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := bad.Validate(); !errors.Is(err, ErrProjectVerificationPairPlanV1) {
+			t.Fatalf("unknown mode accepted: %q", mode)
+		}
+		if _, err := DecodeProjectVerificationPairPlanV1(raw); !errors.Is(err, ErrProjectVerificationPairPlanV1) {
+			t.Fatalf("unknown mode accepted on cold decode: %q", mode)
+		}
+	}
+}
+
+func TestProjectVerificationPairPlanV1LocalModeKeepsChecks(t *testing.T) {
+	for name, change := range map[string]func(*ProjectVerificationPairPlanV1){
+		"read-scope":        func(p *ProjectVerificationPairPlanV1) { p.ReadScope = "only-pinned-files" },
+		"criterion":         func(p *ProjectVerificationPairPlanV1) { p.CriterionID = "" },
+		"base":              func(p *ProjectVerificationPairPlanV1) { p.Baseline.Base = "HEAD" },
+		"daemon":            func(p *ProjectVerificationPairPlanV1) { p.Program.DockerDaemonID = "" },
+		"duplicate-command": func(p *ProjectVerificationPairPlanV1) { p.Commands[1].Arguments = p.Commands[0].Arguments },
+		"file-evidence":     func(p *ProjectVerificationPairPlanV1) { p.Files[0].Path = "../outside" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := projectVerificationPairTestPlanV1(t)
+			p.Mode = ProjectVerificationPairLocalModeV1
+			change(&p)
+			if err := p.Validate(); !errors.Is(err, ErrProjectVerificationPairPlanV1) {
+				t.Fatal("local mode weakened old contract", name, err)
+			}
+			if _, err := p.Digest(); !errors.Is(err, ErrProjectVerificationPairPlanV1) {
+				t.Fatal("invalid local review digest", name, err)
 			}
 		})
 	}
