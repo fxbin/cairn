@@ -219,6 +219,18 @@ func (execution workflowExecution) startBoundStepRun(ctx context.Context, snapsh
 		}
 
 	}
+	var goalMemoryText string
+	if execution.service.goalWorkerMemory != nil && snapshot.LastSeq == firstDispatchSequence {
+		if snapshot.ResumeIndex != 0 || node.ID != taskWorkerStepID || node.Kind != workflow.StepKindExecute || previous != "" || len(snapshot.Attempts[node.ID]) != 0 {
+			return ErrTaskConflict
+		}
+		goalMemoryText, err = execution.service.recheckGoalWorkerMemory(ctx, TaskScope{Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: execution.configuration},
+			TaskID(snapshot.TaskID), snapshot.WorkflowID, true)
+		if err != nil {
+			return err
+		}
+		input.PriorContext = goalMemoryText
+	}
 	var reworkVersion string
 	input.Task, reworkVersion, err = execution.taskWorkflowReworkInput(snapshot, node, input.Task)
 	if err != nil {
@@ -254,6 +266,17 @@ func (execution workflowExecution) startBoundStepRun(ctx context.Context, snapsh
 		}
 		if err := execution.requireActiveTaskWorkflow(ctx, snapshot); err != nil {
 			return err
+		}
+		if goalMemoryText != "" {
+			// bind 在原 Run 的工作区锁下，先复核记忆、原准备与实质输入，再记录创建事件。
+			fresh, err := execution.service.recheckGoalWorkerMemory(ctx, TaskScope{Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: execution.configuration},
+				TaskID(snapshot.TaskID), snapshot.WorkflowID, true)
+			if err != nil {
+				return err
+			}
+			if fresh != goalMemoryText || fresh != input.PriorContext {
+				return ErrTaskConflict
+			}
 		}
 		if execution.definition.MaxModelRequests != 0 && node.Kind != workflow.StepKindVerify {
 			if err := bindWorkflowRequestLimit(ctx, boot, snapshot, *input.workflowLink, nil); err != nil {

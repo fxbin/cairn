@@ -1,4 +1,4 @@
-// [INPUT]: 一次已准备任务的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
+// [INPUT]: 一次已准备任务或其目标交接的首启锚点；独立停止命令仅接受同工作区、状态根与宿主标识。
 // [OUTPUT]: 单任务原选择、显式选择的创建摘要、取消请求或原任务结果；缺少自身关闭回执不伪装成宿主成功退出。
 // [POS]: 只作为操作者手动启动的进程运行，不安装、自启动、杀 PID、派发队列或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -37,6 +37,8 @@ func (command Command) runtimeHostService(ctx context.Context, args []string) in
 		switch args[0] {
 		case "run":
 			return command.runtimeHostRun(ctx, args[1:], true)
+		case "run-goal":
+			return command.runtimeHostGoalRun(ctx, args[1:])
 		case "supervise":
 			return command.runtimeHostSupervise(ctx, args[1:])
 		case "wait":
@@ -47,7 +49,7 @@ func (command Command) runtimeHostService(ctx context.Context, args []string) in
 			return command.runtimeHostServiceStop(ctx, args[1:])
 		}
 	}
-	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|supervise|stop|status|wait} ...")
+	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|run-goal|supervise|stop|status|wait} ...")
 	return ExitUsage
 }
 

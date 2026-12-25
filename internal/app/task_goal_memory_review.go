@@ -1,4 +1,4 @@
-// [INPUT]: 同一工作区、精确目标交接和一次性的前序记忆审阅请求。
+// [INPUT]: 同一工作区、精确目标交接和一次性的前序记忆审阅请求；另一个明确已验收前缀交接仅供只读核验。
 // [OUTPUT]: 下一份已冻结计划与最近已验收前驱之间的逐项证据比对；可显式查看单项差异；仅经摘要复核时输出精确匹配标准。
 // [POS]: 只读人工审阅；不生成授权、写记忆、派发或改变模型输入。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -26,6 +26,7 @@ type GoalMemoryEvaluation struct {
 	ExpiresAt      *time.Time              `json:"expires_at,omitempty"`
 	MatchedSources []AcceptedTaskCriterion `json:"matched_sources,omitempty"`
 	Digest         string                  `json:"digest,omitempty"`
+	Lineage        *GoalMemoryLineage      `json:"lineage,omitempty"`
 }
 
 // ReviewGoalNextAdmissionWithMemory 显式把已保存前驱证据对照到下一项；expected 非空时，任何漂移、到期或撤销均拒绝旧摘要。
@@ -66,6 +67,11 @@ func (service Service) ReviewGoalNextMemoryCriterion(ctx context.Context, input 
 
 // reviewGoalNextMemory 以同一次任务扫描验证来源、摘要和需要展示的内容。
 func (service Service) reviewGoalNextMemory(ctx context.Context, input TaskScope, raw []byte, expected string, showGuidance bool, selected *GoalMemoryCriterionReview) (GoalNextAdmission, error) {
+	return service.reviewGoalNextMemoryWithLineage(ctx, input, raw, nil, expected, showGuidance, selected)
+}
+
+// reviewGoalNextMemoryWithLineage 仅在显式只读支路核验另一个交接，普通同序列审阅保持原摘要。
+func (service Service) reviewGoalNextMemoryWithLineage(ctx context.Context, input TaskScope, raw, previous []byte, expected string, showGuidance bool, selected *GoalMemoryCriterionReview) (GoalNextAdmission, error) {
 	scope, hash, err := taskMemoryScope(input)
 	if err != nil {
 		return GoalNextAdmission{}, err
@@ -78,9 +84,39 @@ func (service Service) reviewGoalNextMemory(ctx context.Context, input TaskScope
 	if err != nil {
 		return GoalNextAdmission{}, err
 	}
-	eval, err := readGoalMemorySelection(ctx, scope, hash, scan, selected)
+	var lineage *GoalMemoryLineage
+	if previous != nil {
+		verified, err := service.verifyGoalMemoryLineage(ctx, scope, scan, previous)
+		if err != nil {
+			return GoalNextAdmission{}, err
+		}
+		lineage = &verified
+	}
+	eval, err := readGoalMemorySelectionWithLineage(ctx, scope, hash, scan, selected, lineage)
 	if err != nil {
 		return GoalNextAdmission{}, err
+	}
+	if lineage != nil {
+		fresh, err := service.scanGoalHandoff(ctx, scope, raw)
+		if err != nil {
+			return GoalNextAdmission{}, err
+		}
+		verified, err := service.verifyGoalMemoryLineage(ctx, scope, fresh, previous)
+		if err != nil {
+			return GoalNextAdmission{}, err
+		}
+		if verified != *lineage || fresh.preview != scan.preview || fresh.admission == nil ||
+			fresh.admission.Anchor != scan.admission.Anchor || fresh.admission.ConfigFingerprint != scan.admission.ConfigFingerprint {
+			return GoalNextAdmission{}, fmt.Errorf("%w: cross-batch evidence changed during review", ErrTaskConflict)
+		}
+		// 重新核验记忆来源的有效期与撤销状态，避免前缀双重核对期间沿用失效的候选。
+		confirmed, err := readGoalMemorySelectionWithLineage(ctx, scope, hash, fresh, nil, &verified)
+		if err != nil {
+			return GoalNextAdmission{}, err
+		}
+		if confirmed.Status != eval.Status || confirmed.Digest != eval.Digest {
+			return GoalNextAdmission{}, fmt.Errorf("%w: cross-batch memory changed during review", ErrTaskConflict)
+		}
 	}
 	if expected != "" && eval.Digest != expected {
 		return GoalNextAdmission{}, fmt.Errorf("%w: predecessor memory evidence no longer matches the reviewed digest", ErrTaskConflict)
@@ -140,6 +176,14 @@ func readGoalMemoryEvaluation(ctx context.Context, scope TaskScope, hash string,
 
 // readGoalMemorySelection 只查看最近已验收前驱；如果选择标准，核对目标存在并投影单项原因。
 func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, scan goalSequenceScan, selected *GoalMemoryCriterionReview) (GoalMemoryEvaluation, error) {
+	return readGoalMemorySelectionWithLineage(ctx, scope, hash, scan, selected, nil)
+}
+
+// readGoalMemorySelectionWithLineage 仅接受当前读取支路独立核验的旧序列尾锚；准备护栏始终调用 nil 支路。
+func readGoalMemorySelectionWithLineage(ctx context.Context, scope TaskScope, hash string, scan goalSequenceScan, selected *GoalMemoryCriterionReview, lineage *GoalMemoryLineage) (GoalMemoryEvaluation, error) {
+	empty := func(status string) GoalMemoryEvaluation {
+		return GoalMemoryEvaluation{Status: status, Lineage: lineage}
+	}
 	var verification *contract.AcceptanceContract
 	if selected != nil {
 		acceptance, err := readNextPlanMemoryContract(scope, hash, scan)
@@ -153,22 +197,26 @@ func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, 
 	}
 	previous := scan.predecessor
 	if previous == nil {
-		return GoalMemoryEvaluation{Status: "no_accepted_predecessor"}, nil
+		return empty("no_accepted_predecessor"), nil
 	}
-	if previous.WorkflowBinding.GoalSequenceDigest != scan.preview.SequenceDigest {
-		return GoalMemoryEvaluation{Status: "predecessor_bound_to_different_sequence"}, nil
+	origin := scan.preview.SequenceDigest
+	if lineage != nil {
+		origin = lineage.PreviousSequenceDigest
+	}
+	if previous.WorkflowBinding.GoalSequenceDigest != origin {
+		return empty("predecessor_bound_to_different_sequence"), nil
 	}
 	completion := previous.Completion
 	id := memory.CandidateID(hash, string(completion.RunID))
 	c, err := readVerifiedRunMemoryCandidate(ctx, scope, hash, id)
 	if errors.Is(err, memory.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-		return GoalMemoryEvaluation{Status: "no_active_candidate"}, nil
+		return empty("no_active_candidate"), nil
 	}
 	if err != nil {
 		return GoalMemoryEvaluation{}, err
 	}
 	if c.Status != memory.StatusActive || !c.ExpiresAt.After(time.Now().UTC()) {
-		return GoalMemoryEvaluation{Status: "no_active_candidate"}, nil
+		return empty("no_active_candidate"), nil
 	}
 	if !matchesAcceptedRunMemory(c, hash, string(completion.RunID), completion.Sequence, completion.EventHash) {
 		return GoalMemoryEvaluation{}, fmt.Errorf("%w: predecessor memory terminal anchor does not match acceptance", ErrStateCorrupt)
@@ -184,7 +232,7 @@ func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, 
 	if err != nil || !ok || completion.AcceptanceDigest != from.Digest {
 		return GoalMemoryEvaluation{}, ErrStateCorrupt
 	}
-	result := GoalMemoryEvaluation{Status: "no_exact_criterion_match"}
+	result := empty("no_exact_criterion_match")
 	for _, target := range verification.Criteria {
 		focused := selected != nil && selected.CriterionID == target.ID
 		if focused {
@@ -224,10 +272,14 @@ func readGoalMemorySelection(ctx context.Context, scope TaskScope, hash string, 
 			selected.Status = ""
 			selected.Differences = nil
 		}
-		return GoalMemoryEvaluation{Status: "no_active_candidate"}, nil
+		return empty("no_active_candidate"), nil
 	}
 	result.ExpiresAt = &expires
-	digest, err := canonicaljson.Fingerprint("cairn.task.goal-next-memory-review.v1", struct {
+	domain := "cairn.task.goal-next-memory-review.v1"
+	if lineage != nil {
+		domain = "cairn.task.goal-next-memory-review.v2"
+	}
+	digest, err := canonicaljson.Fingerprint(domain, struct {
 		StateDir  string                         `json:"state_dir"`
 		Goal      GoalNextTaskPreview            `json:"goal"`
 		Admission ReviewedTaskExecutionAdmission `json:"admission"`
