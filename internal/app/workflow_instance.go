@@ -321,6 +321,9 @@ func (execution workflowExecution) recordWorkflowHumanDecision(ctx context.Conte
 
 // openWorkflowMutation 取得实例锁并校验冻结的定义及有效配置。
 func (service Service) openWorkflowMutation(ctx context.Context, scope WorkflowScope, id workflow.ID, onEvent EventSink) (workflowExecution, *workflow.Snapshot, func(), error) {
+	if workflow.IsTaskParallelWorkflowIDV2(id) {
+		return workflowExecution{}, nil, nil, ErrWorkflowRunControlled
+	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return workflowExecution{}, nil, nil, err

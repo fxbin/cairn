@@ -8,6 +8,8 @@
 import { useState } from "react";
 import type { WorkflowAction, WorkflowControlRequest, WorkflowInstanceView } from "../desktop/types";
 import { workflowPhaseLabel } from "./workflowConversation";
+import { isParallelV2Workflow } from "./ParallelV2StatusPanel";
+import { isParallelBatchV1Workflow } from "./ParallelBatchV1StatusPanel";
 
 export type WorkflowControl = (request: WorkflowControlRequest) => Promise<void>;
 
@@ -29,6 +31,8 @@ export function WorkflowInstanceControls({
   const [verdict, setVerdict] = useState("");
   const [evidence, setEvidence] = useState("");
   const [busy, setBusy] = useState(false);
+  if (isParallelBatchV1Workflow(instance)) return <p role="status">并行批次 V1 仅供查看；普通工作流操作不可用。</p>;
+  if (isParallelV2Workflow(instance)) return <p role="status">并行 V2 仅供查看；普通工作流操作不可用。</p>;
   const node = instance.steps[instance.resume_index];
   const approval = instance.pending_approval;
   const reconcile = instance.pending_reconcile;

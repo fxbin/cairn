@@ -92,12 +92,21 @@ func (output *gitStatusOutput) Write(data []byte) (int, error) {
 }
 
 // diffCmd 在后台执行无可选索引写入、无 fsmonitor 回调的有界状态查询。
+// 只读查询服从调用方取消及控制台退出，不改变持久运行收尾的根生命周期。
 func (console *RunConsole) diffCmd() tea.Cmd {
 	console.diffRequest++
-	request, root, parent := console.diffRequest, workspaceRootOrDefault(console.input.Workspace), console.rootCtx
+	request, root := console.diffRequest, workspaceRootOrDefault(console.input.Workspace)
+	rootCtx, operationParent := console.rootCtx, console.operationParent
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, gitStatusTimeout)
+		ctx, cancel := context.WithTimeout(operationParent, gitStatusTimeout)
 		defer cancel()
+		stop := context.AfterFunc(rootCtx, cancel)
+		defer stop()
+		cancelled := func() bool { return ctx.Err() != nil || rootCtx.Err() != nil }
+		cancelledResult := gitStatusMsg{request: request, err: errors.New("Git 查询已取消或超时")}
+		if cancelled() {
+			return cancelledResult
+		}
 		if _, err := os.Stat(root); err != nil {
 			return gitStatusMsg{request: request, err: errors.New("无法解析工作区目录")}
 		}
@@ -112,10 +121,15 @@ func (console *RunConsole) diffCmd() tea.Cmd {
 		output := new(gitStatusOutput)
 		cmd.Stdout = output
 		cmd.Stderr = io.Discard
-		if err := cmd.Run(); err != nil {
+		if cancelled() {
+			return cancelledResult
+		}
+		err := cmd.Run()
+		if cancelled() {
+			return cancelledResult
+		}
+		if err != nil {
 			switch {
-			case ctx.Err() != nil:
-				return gitStatusMsg{request: request, err: errors.New("Git 查询已取消或超时")}
 			case errors.Is(err, io.ErrShortBuffer):
 				return gitStatusMsg{request: request, err: errors.New("Git 状态输出超出上限，未展示不完整结果")}
 			default:
@@ -123,6 +137,9 @@ func (console *RunConsole) diffCmd() tea.Cmd {
 			}
 		}
 		lines, err := gitStatusLines(output.buffer.String())
+		if cancelled() {
+			return cancelledResult
+		}
 		return gitStatusMsg{request: request, lines: lines, err: err}
 	}
 }

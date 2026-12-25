@@ -252,6 +252,9 @@ func restoreWorkflowRun(ctx context.Context, stateDir string, first domain.Event
 	if err := json.Unmarshal(first.Payload, &payload); err != nil {
 		return nil, false, fmt.Errorf("%w: decode run task reference: %w", ErrStateCorrupt, err)
 	}
+	if payload.TaskRef != nil && (payload.TaskRef.MediaType == taskParallelProgramPlanMediaTypeV2 || payload.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || payload.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 || isTaskParallelBatchSecondRunMediaV2(payload.TaskRef.MediaType)) {
+		return nil, false, ErrWorkflowRunControlled
+	}
 	if payload.WorkflowMaxModelRequests != 0 && (payload.TaskRef == nil || payload.TaskRef.MediaType != workflowRunLinkMediaType) {
 		return nil, false, fmt.Errorf("%w: limited run requires a workflow link", ErrStateCorrupt)
 	}

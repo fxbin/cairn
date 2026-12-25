@@ -8,6 +8,8 @@
  */
 import { useState } from "react";
 import { workflowPhaseLabel, workflowStepLabel } from "./workflowConversation";
+import { isParallelV2Workflow, ParallelV2StatusPanel } from "./ParallelV2StatusPanel";
+import { isParallelBatchV1Workflow, ParallelBatchV1AttachedPanel } from "./ParallelBatchV1StatusPanel";
 import type {
   ResolvedWorkflowExecution,
   WorkflowBlueprintSpec,
@@ -202,6 +204,7 @@ export function WorkflowExecutionCard({
   onOpenPortal,
   onDebugInChat,
   onStopRun,
+  stale = false,
 }: {
   execution: ResolvedWorkflowExecution;
   activeRunId: string | null;
@@ -209,7 +212,10 @@ export function WorkflowExecutionCard({
   onOpenPortal: (workflowId: string) => void;
   onDebugInChat: () => void;
   onStopRun?: (runId: string) => void;
+  stale?: boolean;
 }) {
+  if (isParallelBatchV1Workflow(execution.instance)) return <ParallelBatchV1AttachedPanel instance={execution.instance} stale={stale} />;
+  if (isParallelV2Workflow(execution.instance)) return <ParallelV2StatusPanel instance={execution.instance} stale={stale} onOpenRun={onSelectStageRun} />;
   const statusDisplay = {
     badgeClass: execution.status === "completed" ? "is-ok" : execution.status === "running" ? "is-accent" : "is-warn",
     text: workflowPhaseLabel(execution.status),

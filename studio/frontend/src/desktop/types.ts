@@ -71,6 +71,7 @@ export interface RunHistoryView {
   operation_liveness?: "in_flight" | "unknown" | "owner_lost";
   /** 阶段展示词，由 Go 侧统一词表下发；前端只渲染。 */
   phase_label?: string;
+  batch_workflow_read_only?: boolean;
 }
 
 export interface SideDiscussionRequest {
@@ -653,8 +654,13 @@ export interface WorkflowAttemptView {
 
 export interface WorkflowInstanceStep {
   id: string;
+  index?: number;
   kind: string;
   state: string;
+  input?: unknown;
+  output?: unknown;
+  started_at?: string;
+  ended_at?: string;
   run_id?: string;
   run_phase?: string;
   attempts?: WorkflowAttemptView[];
@@ -1363,23 +1369,66 @@ export interface TaskAssignment {
   evidence?: { run_id: string; evidence_ref?: { sha256: string } };
 }
 
+/** Batch-v1 第一项准备绑定的独立制品引用；不从普通 V2 字段推断。 */
+export interface BatchArtifactRefV1 { sha256: string; bytes: number; media_type: string; truncated_preview: string }
+
+/** 第二项准备绑定保存的原来源坐标；不等于当前 Goal/前项状态或执行授权。 */
+export interface GoalParallelBatchSecondSourceBindingV1 {
+  version: number;
+  goal_task_id: string;
+  goal_revision: number;
+  source_task_id: string;
+  source_task_revision: number;
+  source_workflow_id: string;
+  source_receipt_ref: BatchArtifactRefV1;
+  source_review_domain_digest: string;
+  accepted_proof_digest: string;
+  material_ref: BatchArtifactRefV1;
+  material_domain_digest: string;
+  recipient: string;
+  recipient_prompt_sha256: string;
+}
+export interface GoalParallelBatchBindingV1 {
+  version: number;
+  batch_plan_ref: { sha256: string; bytes: number; media_type: string; truncated_preview: string };
+  batch_plan_domain_digest: string;
+  ordinal: number;
+  target_pin_digest: string;
+  /** 第二项已准备时的限定来源坐标；第一项不允许残留。 */
+  second_source?: GoalParallelBatchSecondSourceBindingV1;
+}
+
 export interface TaskDetail {
   id: string;
+  schema_version?: number;
   workspace_hash?: string;
   state: TaskState;
   revision: number;
-  definition: { goal: string; acceptance: string[] };
+  definition: { goal: string; acceptance: string[]; criteria?: TaskCreationCriterion[]; acceptance_digest?: string };
+  progress?: { summary?: string; remaining?: string[] };
+  created_at?: string;
+  updated_at?: string;
   assignments: TaskAssignment[];
   workflow_binding?: {
     workflow_id: string;
     attached: boolean;
+    plan_mode?: string;
+    goal_parallel_batch_v1?: GoalParallelBatchBindingV1;
+    max_model_requests?: number;
+    authorized_revision?: number;
+    rework_attempts?: number;
+    definition_id?: string;
+    definition_artifact?: { sha256: string; bytes: number; media_type: string; truncated_preview: string };
+    prepared_goal_sequence_digest?: string;
+    goal_sequence_digest?: string;
+    config_fingerprint?: string;
     reviewed_plan_digest?: string;
     definition_revision?: number;
     recurring_series_id?: string;
     recurring_slot_index?: number;
   };
   workflow?: WorkflowInstanceView;
-  completion?: { run_id: string; evidence_ref?: { sha256: string } };
+  completion?: { run_id: string; workflow_id?: string; sequence?: number; seq?: number; event_hash?: string; acceptance_digest?: string; evidence_ref?: Partial<BatchArtifactRefV1> };
 }
 
 export interface PreparedTaskBindingReviewRequest {
@@ -1493,14 +1542,93 @@ export interface TaskContextResponse {
   summary: string;
 }
 
+/** V2 原 Run 锚点沿用 App JSON 的 seq 字段。 */
+export interface TaskParallelRunAnchorV2 {
+  seq: number;
+  event_hash: string;
+}
+
+export interface TaskParallelNodeStatusV2 {
+  step_id: string;
+  state: string;
+  run_id?: string;
+  claim_event_hash?: string;
+  creation_event_id?: string;
+  session_id?: string;
+  creation_anchor?: TaskParallelRunAnchorV2;
+  run_head?: TaskParallelRunAnchorV2;
+  allowance?: number;
+  model_requests?: number;
+  output?: { sha256: string; bytes: number; media_type: string; truncated_preview?: string };
+  run_phase?: string;
+}
+
+export interface TaskParallelStatusV2 {
+  head_hash: string;
+  ready_nodes: string[];
+  active_nodes: string[];
+  nodes: TaskParallelNodeStatusV2[];
+  verification_digest?: string;
+  research_provenance_digest?: string;
+  workspace_observation?: string;
+}
+
+/** JSON 独立批次投影，不借旧单任务并行的身份。 */
+export interface TaskParallelBatchStatusV1 extends TaskParallelStatusV2 {
+  execution_digest: string;
+  batch: {
+    version: number;
+    batch_plan_ref: BatchArtifactRefV1;
+    batch_plan_domain_digest: string;
+    ordinal: number;
+    target: {
+      path: string;
+      expected_before_sha256: string;
+      expected_after_sha256: string;
+      expected_after_bytes: number;
+      check_id: string;
+      verification_arguments_sha256: string;
+    };
+    target_pin_digest: string;
+    row_cap: number;
+    total_cap: number;
+    predecessor_source_ref: BatchArtifactRefV1 | null;
+    root_prompts: { research_a: string; research_b: string };
+  };
+}
+/** 第二项专属投影：当前仅同一真实 Task 绑定的 head1（原始 Created）可正向展示。 */
+export interface TaskParallelBatchSecondStatusV2 extends TaskParallelStatusV2 {
+  execution_digest: string;
+  batch: {
+    version: number;
+    batch_plan_ref: BatchArtifactRefV1;
+    batch_plan_domain_digest: string;
+    ordinal: number;
+    target: TaskParallelBatchStatusV1["batch"]["target"];
+    target_pin_digest: string;
+    row_cap: number;
+    total_cap: number;
+    source: GoalParallelBatchSecondSourceBindingV1;
+    root_prompts: { research_a: string; research_b: string };
+  };
+}
 export interface WorkflowInstanceView {
   workflow_id: string;
+  plan_mode?: string;
+  parallel_v2?: TaskParallelStatusV2;
+  parallel_batch_v1?: TaskParallelBatchStatusV1;
+  /** 第二项专属投影；不完整时仍保留负向标记及已知 Run 防护。 */
+  parallel_batch_second_v2?: TaskParallelBatchSecondStatusV2;
+  config_fingerprint?: string;
+  plan_sha256?: string;
+  authorization_source?: string;
+  host_launch_v1?: { launch_sha256: string; prepared_revision: number };
   workspace_hash?: string;
   task_id?: string;
   task_state?: string;
   verification?: WorkflowVerificationView;
   verification_criteria?: Array<{ id: string; statement: string }>;
-  definition?: { id: string; revision: number };
+  definition?: { id: string; revision: number; artifact?: BatchArtifactRefV1 };
   definition_name?: string;
   session_id?: string;
   sequence?: number;

@@ -100,6 +100,19 @@ func (service Service) assembleBoot(workspacePath, stateDir string, cfg config.C
 // 家族持有（ErrHeld）的情况下不占第二把排他锁，依赖 Journal CAS 与家族
 // 单写入约定。仅子运行（ParentRunID）路径使用。
 func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg config.Config, onEvent EventSink, allowSharedLock bool) (*Boot, error) {
+	return service.assembleBootWithWaveScope(workspacePath, stateDir, cfg, onEvent, allowSharedLock, nil)
+}
+
+// parallelBootScope 仅现有私有前台波持有者能借用已经取得的真实工作区排他锁。
+type parallelBootScope interface {
+	checkScope(workspace, state, hash string, cfg config.Config) error
+}
+
+// assembleBootWithWaveScope 共用实际 Boot 装配；V2 私有波次独立核验锁与范围，绝不借普通家族豁免。
+func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string, cfg config.Config, onEvent EventSink, allowSharedLock bool, parallel parallelBootScope) (*Boot, error) {
+	if parallel != nil && allowSharedLock {
+		return nil, errors.New("parallel wave cannot borrow a family lease")
+	}
 	if err := config.Validate(cfg); err != nil {
 		return nil, err
 	}
@@ -120,6 +133,11 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 		return nil, err
 	}
 	boot.Workspace, boot.WorkspaceHash = workspace, hash
+	if parallel != nil {
+		if err := parallel.checkScope(workspace.Root, stateDir, hash, cfg); err != nil {
+			return nil, err
+		}
+	}
 	execTool, err := execToolFor(workspace, cfg)
 	if err != nil {
 		return nil, err
@@ -131,18 +149,23 @@ func (service Service) assembleBootWithLock(workspacePath, stateDir string, cfg 
 	}
 	boot.Journal = journal
 	boot.closeJournal = journal.Close
-	workspaceLock, lockErr := acquireWorkspaceLock(stateDir, hash)
-	// 家族共享锁：仅同进程子运行（ParentRunID 且父 Boot 持锁）允许在 ErrHeld
-	// 下不占第二把排他锁，依赖 Journal CAS 与家族单写入约定。ErrHeld 不携带
-	// 持有者身份，本分支的安全性来自调用约定——allowSharedLock 只由委派回调
-	// 内的子 Run 设置，父持锁期间无关进程无法通过同一判定获得豁免；跨进程
-	// 启动子运行必须走严格路径。共享路径不持有自有锁，Boot 关闭时不重复释放。
-	if lockErr == nil {
-		boot.workspaceLock = workspaceLock
-		boot.releaseLock = workspaceLock.Release
-	} else if !allowSharedLock || !errors.Is(lockErr, lock.ErrHeld) {
-		return nil, bootAssemblyFailure(boot, lockErr)
+	if parallel == nil {
+		workspaceLock, lockErr := acquireWorkspaceLock(stateDir, hash)
+		// 家族共享锁：仅同进程子运行（ParentRunID 且父 Boot 持锁）允许在 ErrHeld
+		// 下不占第二把排他锁，依赖 Journal CAS 与家族单写入约定。ErrHeld 不携带
+		// 持有者身份，本分支的安全性来自调用约定——allowSharedLock 只由委派回调
+		// 内的子 Run 设置，父持锁期间无关进程无法通过同一判定获得豁免；跨进程
+		// 启动子运行必须走严格路径。共享路径不持有自有锁，Boot 关闭时不重复释放。
+		if lockErr == nil {
+			boot.workspaceLock = workspaceLock
+			boot.releaseLock = workspaceLock.Release
+		} else if !allowSharedLock || !errors.Is(lockErr, lock.ErrHeld) {
+			return nil, bootAssemblyFailure(boot, lockErr)
+		}
+	} else if err := parallel.checkScope(workspace.Root, stateDir, hash, cfg); err != nil {
+		return nil, bootAssemblyFailure(boot, err)
 	}
+
 	// 命令主目录是本次装配拥有的资源：这里只选定位置，目录在第一条命令启动时才创建，
 	// 从不启动命令的装配不创建目录。普通命令与诊断共用此 Home。MCP
 	// 拿到此前复制的 execTool 值。

@@ -132,7 +132,7 @@ func taskPlanDefinitionID(id TaskID) WorkflowDefinitionID {
 // isTaskPlanDefinition 识别当前计划和早期草稿生成的精确 Task ID 形状。
 func isTaskPlanDefinition(id WorkflowDefinitionID) bool {
 	value := string(id)
-	if strings.HasPrefix(value, taskPlanDefinitionPrefix) {
+	if strings.HasPrefix(value, taskPlanDefinitionPrefix) || workflow.IsTaskParallelPlanDefinition(id) {
 		return true
 	}
 	legacy, ok := strings.CutPrefix(value, "plan-task_")
@@ -232,6 +232,12 @@ func reviewedTaskPlan(current task.Task, revision uint64, definition WorkflowDef
 	body, err := json.Marshal(plan)
 	if err != nil {
 		return TaskPlan{}, err
+	}
+	if definition.SchemaVersion == workflow.TaskParallelDefinitionSchemaVersion {
+		if err := definition.ValidateTaskParallelV2(); err != nil {
+			return TaskPlan{}, err
+		}
+		body = append([]byte("cairn-task-plan-parallel-v2\x00"), body...)
 	}
 	plan.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(body))
 	return plan, nil

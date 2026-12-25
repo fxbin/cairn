@@ -61,8 +61,18 @@ func listRunHistory(ctx context.Context, journal sessionHistoryReader, workspace
 		if projection.WorkspaceHash != workspaceHash {
 			return nil, fmt.Errorf("%w: run %s belongs to workspace %s", ErrStateCorrupt, runID, projection.WorkspaceHash)
 		}
+		// 已完整重放的创建事件：仅识别专属媒体标记，不读取制品或改变旧历史。
+		var marker struct {
+			TaskRef struct {
+				MediaType string `json:"media_type"`
+			} `json:"task_ref"`
+		}
+		batchReadOnly := json.Unmarshal(events[0].Payload, &marker) == nil &&
+			(marker.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || marker.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 ||
+				isTaskParallelBatchSecondRunMediaV2(marker.TaskRef.MediaType))
 		item := RunHistoryItem{
-			ID: projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource,
+			BatchWorkflowReadOnly: batchReadOnly,
+			ID:                    projection.ID, SessionID: projection.SessionID, PrevRunID: projection.PrevRunID, ForkSource: projection.ForkSource,
 			Task: projection.Task, State: projection.State, Phase: projection.Phase(),
 			CreatedAt: projection.CreatedAt, UpdatedAt: projection.UpdatedAt,
 		}
@@ -179,6 +189,24 @@ func validateSessionAncestors(ctx context.Context, journal sessionHistoryReader,
 	return nil
 }
 
+// rejectTaskParallelBatchSecondForkV2 仅识别第二项专属 Run/Program 创建媒体。
+// 不打开来源或提示制品；旧模式的显式跨会话分支保持原合同。
+func rejectTaskParallelBatchSecondForkV2(events []domain.Event) error {
+	if len(events) == 0 || events[0].Type != domain.EventRunCreated {
+		return fmt.Errorf("%w: invalid fork source creation", ErrStateCorrupt)
+	}
+	var created struct {
+		TaskRef *contract.Ref `json:"task_ref"`
+	}
+	if err := json.Unmarshal(events[0].Payload, &created); err != nil {
+		return fmt.Errorf("%w: invalid fork source media: %v", ErrStateCorrupt, err)
+	}
+	if created.TaskRef != nil && isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) {
+		return ErrWorkflowRunControlled
+	}
+	return nil
+}
+
 // validateSessionForkSource 校验跨会话分支根的来源锚点：来源必须存在于当前
 // 工作区、已终结、制品与冻结合同完整、事件边界与锚点一致，且其祖先链无环、
 // 无跨会话冒充边。SessionID 若显式给出则必须尚未占用。
@@ -202,6 +230,9 @@ func validateSessionForkSource(ctx context.Context, journal sessionHistoryReader
 	}
 	if len(events) == 0 {
 		return fmt.Errorf("%w: fork source %s not found", ErrSessionContinuation, source.RunID)
+	}
+	if err := rejectTaskParallelBatchSecondForkV2(events); err != nil {
+		return err
 	}
 	if err := checkSessionRunMode(events, stateDir, workspaceHash, source.RunID, false); err != nil {
 		return err
@@ -458,6 +489,9 @@ func resolveSessionFork(ctx context.Context, workspacePath, stateDir string, con
 	}
 	if len(events) == 0 {
 		return SessionForkAnchor{}, nil, fmt.Errorf("%w: run %s not found", ErrSessionContinuation, runID)
+	}
+	if err := rejectTaskParallelBatchSecondForkV2(events); err != nil {
+		return SessionForkAnchor{}, nil, err
 	}
 	if err := checkSessionRunContract(events, stateDir, workspaceHash, runID); err != nil {
 		return SessionForkAnchor{}, nil, err
