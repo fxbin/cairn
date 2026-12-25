@@ -10,6 +10,6 @@ client.ts: 封装宿主绑定和错误传输。Task、Workflow 与旁路直接�
 events.ts: 订阅真实运行事件通道。
 timeline.ts: 展示持久运行事件。任务时间线复用运行事件词表。
 types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排期、模拟、明确确认的文本运算及Agent 单次启动及有限周期状态；定义宿主传输、目标交接核验、Host 只读观察、冻结工作流核对、并行 typed 状态及保留标识、Task 目录、时间线分页、Workflow 验收报告和旁路回执。
-wails-api.ts: 绑定生成方法，并保护原生与 HTTP 传输入口。
+wails-api.ts: 绑定生成方法，并保护原生与 HTTP 传输入口；团队专属验收只接原生显式冻结包和同一已核验的明确决定。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

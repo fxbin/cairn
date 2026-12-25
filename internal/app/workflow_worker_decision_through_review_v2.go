@@ -1,5 +1,5 @@
 // [INPUT]: 已准备的 schema6 隔离任务、冻结真实准入和原唯一 Host 选择，以及两个独立明确审批回调。
-// [OUTPUT]: 双独立研究、唯一明确写入、原程序和独立审查；原选定 Provider 预算与证据全程绑定，停在 waiting_human。
+// [OUTPUT]: 双独立研究、唯一明确写入、原程序和独立审查；运行停在人审，独立完成读者复用原不可变证据。
 // [POS]: 仅显式原生隔离入口；无默认运行、恢复/重派、人工验收、TaskComplete、Goal 推进或 Memory。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/fxbin/cairn/internal/canonicaljson"
+	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/config"
@@ -526,6 +527,20 @@ func (service Service) ReadWorkerDecisionThroughReviewEvidenceV2(ctx context.Con
 	if e != nil {
 		return zero, e
 	}
+	return service.readDecisionThroughReviewHistoryV3(ctx, scope, handoff, choice, a, false)
+}
+
+// readDecisionThroughReviewHistoryV3 复用真实原29事件、五个 Run 和制品核验。
+// 仅专属已验收读者可传真实 Task4；返回的执行证据仍标记原 Created 所绑定的历史挂接修订，不宣告当前任务状态。
+func (service Service) readDecisionThroughReviewHistoryV3(ctx context.Context, scope TaskScope, handoff []byte, choice WorkerDecisionThroughReviewLaunchReviewV2, a workerDecisionDeliveryTaskArtifactsV2, accepted bool) (WorkerDecisionThroughReviewEvidenceV2, error) {
+	var zero WorkerDecisionThroughReviewEvidenceV2
+	if accepted {
+		if a.Task.SchemaVersion != task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || a.Task.State != task.Completed || a.Task.Revision != 4 || a.Task.Completion == nil || a.Task.ValidateSchema() != nil {
+			return zero, ErrTaskUnverified
+		}
+	} else if a.Task.SchemaVersion != task.WorkerDecisionDeliverySchemaVersionV2 || a.Task.State != task.Active || a.Task.Revision != 3 || a.Task.Completion != nil {
+		return zero, ErrTaskUnverified
+	}
 	locked, e := decisionThroughReviewLaunchFromPreparedV2(a, choice.Provider)
 	if e != nil || locked != choice {
 		return zero, ErrTaskConflict
@@ -542,13 +557,13 @@ func (service Service) ReadWorkerDecisionThroughReviewEvidenceV2(ctx context.Con
 	s := r.Snapshot
 	if s.HeadSeq != 29 || !s.HumanReview || s.Finished || s.Created.IdentityV2(s.WorkspaceHash) != a.Review.Identity || s.Created.LaunchReviewDigest != choice.Digest ||
 		len(s.Dispatches) != 6 || s.Delivery == nil || s.WriterAsk == nil || s.WriterApproval == nil || s.WriterObserved == nil || s.ProgramAsk == nil || s.ProgramApproval == nil || s.ProgramObserved == nil || s.ReviewRead == nil || s.ReviewerObserved == nil || s.Proposal == nil || s.Supersession == nil ||
-		s.Proposal.Proposal != choice.D1 || s.Supersession.Proposal != choice.D2 || a.Task.Revision != 3 || a.Task.Completion != nil || a.Goal.Completion != nil || a.Goal.Revision != choice.Prepared.Identity.GoalRevision {
+		s.Proposal.Proposal != choice.D1 || s.Supersession.Proposal != choice.D2 || s.Created.PreparedRevision+1 != 3 || a.Goal.Completion != nil || a.Goal.Revision != choice.Prepared.Identity.GoalRevision {
 		return zero, ErrTaskUnverified
 	}
 	if e = requireDecisionThroughReviewCurrentMarkerV2(a.Scope, s.WriterObserved.WorkspaceObservation); e != nil {
 		return zero, e
 	}
-	out := WorkerDecisionThroughReviewEvidenceV2{Version: 2, WorkflowID: s.WorkflowID, TaskID: a.Task.ID, TaskRevision: a.Task.Revision, GoalID: a.Goal.ID, GoalRevision: a.Goal.Revision, ExecutionDigest: s.Created.ExecutionDigest, Sequence: s.HeadSeq, HeadHash: s.HeadHash, Phase: "waiting_human", Delivery: *s.Delivery, WriterAsk: *s.WriterAsk, WriterApproval: *s.WriterApproval, WriterObserved: *s.WriterObserved, ProgramAsk: *s.ProgramAsk, ProgramApproval: *s.ProgramApproval, ProgramObserved: *s.ProgramObserved, ReviewRead: *s.ReviewRead, ReviewerObserved: *s.ReviewerObserved, ReportRef: s.ReviewerObserved.ReportRef, WorkspaceObservation: s.WriterObserved.WorkspaceObservation, ActualModelRequests: 6}
+	out := WorkerDecisionThroughReviewEvidenceV2{Version: 2, WorkflowID: s.WorkflowID, TaskID: a.Task.ID, TaskRevision: s.Created.PreparedRevision + 1, GoalID: a.Goal.ID, GoalRevision: a.Goal.Revision, ExecutionDigest: s.Created.ExecutionDigest, Sequence: s.HeadSeq, HeadHash: s.HeadHash, Phase: "waiting_human", Delivery: *s.Delivery, WriterAsk: *s.WriterAsk, WriterApproval: *s.WriterApproval, WriterObserved: *s.WriterObserved, ProgramAsk: *s.ProgramAsk, ProgramApproval: *s.ProgramApproval, ProgramObserved: *s.ProgramObserved, ReviewRead: *s.ReviewRead, ReviewerObserved: *s.ReviewerObserved, ReportRef: s.ReviewerObserved.ReportRef, WorkspaceObservation: s.WriterObserved.WorkspaceObservation, ActualModelRequests: 6}
 	for _, role := range []string{"research-a", "research-b", "worker", "program", "review"} {
 		n, run, events, e := decisionThroughReviewCompletedV2(ctx, a.Scope.StateDir, s, a.Definition, role, r.Events, a.DefinitionJSON, choice.Provider)
 		if e != nil {
@@ -633,7 +648,12 @@ func (service Service) ReadWorkerDecisionThroughReviewEvidenceV2(ctx context.Con
 	if e = requireDecisionThroughReviewCurrentMarkerV2(a.Scope, s.WriterObserved.WorkspaceObservation); e != nil {
 		return zero, e
 	}
-	again, e := readWorkerDecisionDeliveryTaskV2(ctx, scope, a.Task.ID, handoff, choice.Provider, true, true)
+	var again workerDecisionDeliveryTaskArtifactsV2
+	if accepted {
+		again, e = readAcceptedWorkerDecisionDeliveryTaskV3(ctx, scope, a.Task.ID, handoff, choice.Provider)
+	} else {
+		again, e = readWorkerDecisionDeliveryTaskV2(ctx, scope, a.Task.ID, handoff, choice.Provider, true, true)
+	}
 	if e != nil || !reflect.DeepEqual(again.Task, a.Task) || !reflect.DeepEqual(again.Goal, a.Goal) || again.Review != a.Review {
 		return zero, errors.Join(ErrTaskConflict, e)
 	}

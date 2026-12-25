@@ -355,5 +355,8 @@ workflow_worker_decision_through_review_v2.go: 新独立 schema6 同宿主两根
 workflow_worker_decision_through_review_run_v2.go: 新版本专属领取、绑定、真实派发和原始 Run Journal 证据，按角色和请求序号核验。 新高预算或旧低预算按实际独立冻结 Provider 审阅和创建摘要校验原物理响应累计额度，不把字节上限与生成 token 混同。
 workflow_worker_decision_through_review_provider_v2.go: 原无重试真实请求路径的角色和序号约束；第二次请求仅使用同一 Run 实际工具结果，不授权。 高预算只放宽新显式生成 token 限额，原可见正文、工具参数和固定验证字节边界、角色及停止条件保持原样。
 workflow_worker_decision_through_review_evidence_v2.go: 实际唯一标记、固定程序验证、独立审查和冷读证据；以原日志与制品核验，不以报告替代事实。
+task_goal_decision_delivery_acceptance_v3.go: 独立明确人工判定与单次 Task 完成 CAS，重核原头、实际报告、宿主关闭、标记和原 Task/Goal；保留 schema6 的 29 条事件与原 Goal 行，完成后专属冷读，不使用通用完成入口、不自动派发或接受下一项。
+memory_task_decision_through_review_v3.go: 仅从专属已接受冷读重核当前原现场和明确选定来源，生成有界、可过期、非授权来源元数据；不写 Memory、不注入上下文、不宣称实际经验收益。
+workflow_bounded_operation_grant_v1.go: 未来任务限定操作清单的私有审阅、实际待批事实与授权槽使用审阅接缝；不接线既有审批生产者、不执行工具、不把来源声明当成已认证用户或 Core 授权。
 workflow_worker_decision_delivery_v1_test.go: 合成无网络角色/物理顺序/语义反例。 纯合成稳定拒绝码、不可重试及零语义结果。 512/1024 原有效边界、超限与标准/未知停止原因固定码，不输出未接受语义。
 workflow_worker_decision_delivery_isolation_test.go: 纯合成声明验证决策交付专属归属、负向历史、通用控制及旧记忆资格隔离，不执行实际 Run。
