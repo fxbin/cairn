@@ -236,6 +236,10 @@ func (p *taskParallelRunV2) approveTaskParallelPendingV2(ctx context.Context, bo
 
 // resumeTaskParallelModelApprovalV2 仅当前已绑定 Writer 的原 Boot 可通过既有 Loop.Resume 处理一次真实审批。
 func (p *taskParallelRunV2) resumeTaskParallelModelApprovalV2(ctx context.Context, boot *Boot, result agent.Result, runErr error) (agent.Result, error) {
+	// 新决策交付只到原 Ask，永无自动批准或续跑；保留原真实等待错误。
+	if p.wave.delivery != nil {
+		return result, runErr
+	}
 	var pending *ports.WaitingApprovalError
 	if p.node.ID != "worker" || !errors.As(runErr, &pending) {
 		return result, runErr
