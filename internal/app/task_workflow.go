@@ -365,9 +365,15 @@ func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current
 	return execution.reloadHistory(ctx, workflow.ID(current.WorkflowBinding.WorkflowID))
 }
 
+// isDecisionThroughReviewGenericExcludedBindingV2 拒绝新专属任务进入旧通用投影、迁移和验收。
+func isDecisionThroughReviewGenericExcludedBindingV2(binding *task.WorkflowBinding) bool {
+	return binding != nil && (binding.PlanMode == workflow.TaskParallelDecisionDeliveryModeV2 ||
+		binding.DecisionThroughReview != nil || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(workflow.ID(binding.WorkflowID)))
+}
+
 // validateTaskWorkflowBinding 核对已保存的绑定形状与版本推进。
 func validateTaskWorkflowBinding(current task.Task) error {
-	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() {
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || isDecisionThroughReviewGenericExcludedBindingV2(current.WorkflowBinding) {
 		return ErrTaskTransition
 	}
 	binding := current.WorkflowBinding
@@ -421,6 +427,9 @@ func validTaskWorkflowDefinitionIdentityForTask(current task.Task) bool {
 
 // validTaskWorkflowDefinitionIdentity 区分任务私有自动定义和显式审阅定义。
 func validTaskWorkflowDefinitionIdentity(id TaskID, binding task.WorkflowBinding) bool {
+	if isDecisionThroughReviewGenericExcludedBindingV2(&binding) {
+		return false
+	}
 	definitionID := WorkflowDefinitionID(binding.DefinitionID)
 	if binding.HasGoalParallelBatchSecondV2() || workflow.IsTaskParallelBatchSecondWorkflowIDV2(workflow.ID(binding.WorkflowID)) {
 		return false
@@ -540,7 +549,7 @@ func taskWorkflowDefinitionRef(binding task.WorkflowBinding) WorkflowDefinitionR
 
 // projectTaskWorkflow 只读重放现有工作流。确认后找不到实例一律视为状态损坏。
 func projectTaskWorkflow(ctx context.Context, stateDir, hash string, current task.Task) (*WorkflowStatusView, error) {
-	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() {
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || isDecisionThroughReviewGenericExcludedBindingV2(current.WorkflowBinding) {
 		return nil, ErrTaskTransition
 	}
 	if current.WorkflowBinding == nil {
@@ -633,7 +642,7 @@ func (service Service) driveTaskWorkflowAtSequence(ctx context.Context, scope Ta
 
 // driveTaskWorkflowReviewed 复用普通流程结果读取；扇出只停在首个 Worker，无权推进后续步骤。
 func (service Service) driveTaskWorkflowReviewed(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64, roots *goalFanoutRoots) (TaskView, error) {
-	if view.Workflow == nil || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached {
+	if isDecisionThroughReviewGenericExcludedBindingV2(view.WorkflowBinding) || view.Workflow == nil || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached {
 		return view, ErrTaskTransition
 	}
 	if view.Workflow.Finished {
@@ -723,7 +732,7 @@ func (execution workflowExecution) workflowTaskState(ctx context.Context, snapsh
 
 // taskWorkflowCompletion 固定通过报告的审查终态和输出制品。
 func taskWorkflowCompletion(view TaskView, stateDir string) (*task.Evidence, error) {
-	if view.WorkflowBinding == nil || !view.WorkflowBinding.Attached || view.Workflow == nil ||
+	if isDecisionThroughReviewGenericExcludedBindingV2(view.WorkflowBinding) || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached || view.Workflow == nil ||
 		!view.Workflow.Finished || view.Workflow.FinishState != workflow.RunStateCompleted {
 		return nil, ErrTaskUnverified
 	}

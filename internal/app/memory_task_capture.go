@@ -60,7 +60,7 @@ func (service Service) ReadAcceptedTaskCriterion(ctx context.Context, scope Task
 func legacyTaskMemorySourceExcluded(binding *task.WorkflowBinding) bool {
 	return binding != nil && (binding.PlanMode == workflow.TaskParallelPlanMode ||
 		binding.HasGoalParallelBatchV1() || workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(binding.WorkflowID)) ||
-		binding.PlanMode == workflow.TaskParallelDecisionDeliveryModeV1 || binding.DecisionDelivery != nil || isDecisionDeliveryGenericExcludedWorkflowV1(workflow.ID(binding.WorkflowID)))
+		binding.PlanMode == workflow.TaskParallelDecisionDeliveryModeV1 || binding.DecisionDelivery != nil || isDecisionDeliveryGenericExcludedWorkflowV1(workflow.ID(binding.WorkflowID)) || isDecisionThroughReviewGenericExcludedBindingV2(binding))
 }
 
 // projectAcceptedTaskCriterion 复用从 GetTask 读到的已核验快照，挑选独立审查已通过的一条标准。

@@ -442,17 +442,19 @@ type taskParallelWaveV2 struct {
 	second                 *taskParallelBatchSecondRootWaveV2
 	pilot                  *taskParallelModelPilotRuntimeV1
 	delivery               *decisionDeliveryWaveV1
+	deliveryReview         *decisionDeliveryThroughReviewWaveV2
 }
 
 // taskParallelRunV2 私有运行桥只由实际 V2 原子领取构造；不作为通用借锁入口。
 type taskParallelRunV2 struct {
-	wave          *taskParallelWaveV2
-	node          workflow.TaskParallelNodeV2
-	config        config.Config
-	prompt        string
-	plan          *workflowScriptPlan
-	approve       TaskParallelToolApproverV2
-	secondApprove TaskParallelBatchSecondToolApproverV2
+	wave                       *taskParallelWaveV2
+	node                       workflow.TaskParallelNodeV2
+	config                     config.Config
+	prompt                     string
+	plan                       *workflowScriptPlan
+	approve                    TaskParallelToolApproverV2
+	secondApprove              TaskParallelBatchSecondToolApproverV2
+	deliveryReviewApprovalUsed bool
 }
 
 // checkScope 核对仍在持锁的本波实际成员与精确工作区、状态与有效配置。
@@ -460,6 +462,9 @@ func (p *taskParallelRunV2) checkScope(workspace, state, hash string, cfg config
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(w.id) != (w.deliveryReview != nil) || w.deliveryReview != nil && (!decisionDeliveryThroughReviewPlatformSupportedV2() || w.delivery != nil || w.second != nil || w.pilot != nil || !p.deliveryReviewRoleV2()) {
+		return ErrTaskConflict
+	}
 	if workflow.IsTaskParallelDecisionDeliveryWorkflowIDV1(w.id) != (w.delivery != nil) || w.delivery != nil && !p.deliveryRoleV1() {
 		return ErrTaskConflict
 	}
@@ -482,6 +487,19 @@ func (p *taskParallelRunV2) validateOptions(o RunOptions) error {
 		o.ForkSource != nil || o.PriorContext != "" || o.PriorContextRef != nil || o.Steering != nil || o.workflowLink != nil ||
 		o.sideAdmissionStateDir != nil || !o.DisableUserInstructions {
 		return ErrTaskConflict
+	}
+	if p.wave.deliveryReview != nil {
+		if !p.deliveryReviewRoleV2() || p.approve != nil || p.secondApprove != nil {
+			return ErrTaskConflict
+		}
+		if p.node.ID == "program" {
+			if c.Allowance != 0 || p.plan == nil || !reflect.DeepEqual(p.plan, o.workflowScript) || !reflect.DeepEqual(p.plan.Acceptance, o.Acceptance) {
+				return ErrTaskConflict
+			}
+		} else if p.plan != nil || o.Acceptance != nil || o.workflowScript != nil {
+			return ErrTaskConflict
+		}
+		return p.checkScope(o.Workspace, o.StateDir, p.wave.hash, o.Config)
 	}
 	if p.wave.delivery != nil {
 		if !p.deliveryRoleV1() || o.Acceptance != nil || o.workflowScript != nil {
@@ -537,6 +555,9 @@ func (p *taskParallelRunV2) validateActive(ctx context.Context, boot *Boot, acti
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.deliveryReview != nil {
+		return p.deliveryReviewValidateActiveLockedV2(ctx, boot, active)
+	}
 	if w.delivery != nil {
 		return p.deliveryValidateActiveLockedV1(ctx, boot, active)
 	}
@@ -569,6 +590,9 @@ func (p *taskParallelRunV2) storeLink(ctx context.Context, boot *Boot) (contract
 	w := p.wave
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.deliveryReview != nil {
+		return p.deliveryReviewStoreLinkLockedV2(ctx, boot)
+	}
 	if w.delivery != nil {
 		return p.deliveryStoreLinkLockedV1(ctx, boot)
 	}
@@ -612,6 +636,16 @@ func (p *taskParallelRunV2) bindCreated(ctx context.Context, boot *Boot, first d
 	err := func() error {
 		w.mu.Lock()
 		defer w.mu.Unlock()
+		if w.deliveryReview != nil {
+			if err := p.deliveryReviewBindCreatedLockedV2(ctx, boot, first); err != nil {
+				return err
+			}
+			w.bound++
+			if w.bound == len(w.members) {
+				close(w.boundReady)
+			}
+			return nil
+		}
 		if w.delivery != nil {
 			if err := p.deliveryBindCreatedLockedV1(ctx, boot, first); err != nil {
 				return err
