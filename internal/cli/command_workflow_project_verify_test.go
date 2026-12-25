@@ -12,6 +12,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/config"
+	"github.com/fxbin/cairn/internal/contract"
 )
 
 // projectVerificationTestEnvelope 构造完全虚构的纯解析输入；不读目录或启动 Docker。
@@ -220,7 +221,7 @@ func TestProjectVerificationDispatcherRejectsUnsafeInvocationBeforeStdin(t *test
 		{}, {"--help"}, {"run"}, {"preview", "--config", "outside-config"},
 		{"run", "--stdin", "--config", "outside-config"}, {"review", "--stdin", "--workspace", "/outside"},
 		{"unknown", "--stdin"}, {"preview", "--stdin", "--stdin"}, {"run", "--stdin=true"},
-		{"approve", "--stdin"},
+		{"approve", "--stdin"}, {"local-create", "--config", "outside-config"}, {"local-save-plan", "--stdin", "--force"}, {"local-plan"},
 	} {
 		var out, stderr bytes.Buffer
 		args := append([]string{"workflow", "project-verify"}, tail...)
@@ -228,5 +229,150 @@ func TestProjectVerificationDispatcherRejectsUnsafeInvocationBeforeStdin(t *test
 			!strings.Contains(stderr.String(), "workflow project-verify") || strings.Contains(stderr.String(), "outside-config") {
 			t.Fatalf("unsafe invocation did not reject before reading stdin: %v", tail)
 		}
+	}
+}
+
+func TestProjectVerificationLocalPreparationExplicitPhases(t *testing.T) {
+	e := projectVerificationTestEnvelope()
+	e.Request = nil
+	base := strings.Repeat("a", 40)
+	e.Phase = "local-create"
+	e.LocalCreate = &projectVerificationLocalCreate{LocalBase: base, Goal: "Review two frozen checks", Criterion: contract.AcceptanceCriterion{ID: "criterion-a", Statement: "Both checks must pass", Required: true, Checks: []string{"check-a", "check-b"}}}
+	if _, err := readProjectVerificationEnvelope(e.Phase, bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
+	}
+	e.Phase = "local-plan"
+	e.LocalCreate = nil
+	e.LocalPlan = &projectVerificationLocalPlan{LocalBase: base, TaskID: "task_example", TaskRevision: 1, ExpectedDefinitionRevision: 0}
+	if _, err := readProjectVerificationEnvelope(e.Phase, bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
+	}
+	e.Phase = "local-save-plan"
+	e.LocalPlan = nil
+	e.LocalSavePlan = &projectVerificationLocalSave{LocalBase: base, TaskID: "task_example", TaskRevision: 1, ExpectedDefinitionRevision: 0, PlanDigest: "sha256:" + strings.Repeat("3", 64)}
+	if _, err := readProjectVerificationEnvelope(e.Phase, bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectVerificationLocalPreparationRejectsMixedUnreviewedOrDefault(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	create := func() projectVerificationEnvelope {
+		e := projectVerificationTestEnvelope()
+		e.Request = nil
+		e.Phase = "local-create"
+		e.LocalCreate = &projectVerificationLocalCreate{LocalBase: base, Goal: "Review two frozen checks", Criterion: contract.AcceptanceCriterion{ID: "criterion-a", Statement: "Both checks must pass", Required: true, Checks: []string{"check-a", "check-b"}}}
+		return e
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*projectVerificationEnvelope)
+	}{
+		{"default-base", func(e *projectVerificationEnvelope) { e.LocalCreate.LocalBase = "" }},
+		{"head-base", func(e *projectVerificationEnvelope) { e.LocalCreate.LocalBase = "HEAD" }},
+		{"short-base", func(e *projectVerificationEnvelope) { e.LocalCreate.LocalBase = "abcdef" }},
+		{"zero-base", func(e *projectVerificationEnvelope) { e.LocalCreate.LocalBase = strings.Repeat("0", 40) }},
+		{"uppercase-base", func(e *projectVerificationEnvelope) { e.LocalCreate.LocalBase = strings.Repeat("A", 40) }},
+		{"missing-goal", func(e *projectVerificationEnvelope) { e.LocalCreate.Goal = "" }},
+		{"credential-goal", func(e *projectVerificationEnvelope) { e.LocalCreate.Goal = "sk-examplecredential123456" }},
+		{"optional-only", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.Required = false }},
+		{"wrong-criterion-id", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.ID = "x y" }},
+		{"missing-statement", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.Statement = "" }},
+		{"one-check", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.Checks = []string{"check-a"} }},
+		{"repeat-check", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.Checks = []string{"check-a", "check-a"} }},
+		{"foreign-check", func(e *projectVerificationEnvelope) { e.LocalCreate.Criterion.Checks = []string{"check-a", "check-c"} }},
+		{"mixed-pair", func(e *projectVerificationEnvelope) { e.Request = projectVerificationTestEnvelope().Request }},
+		{"mixed-approval", func(e *projectVerificationEnvelope) { e.Approval = &app.ProjectVerificationPairApproval{} }},
+		{"mixed-plan", func(e *projectVerificationEnvelope) { e.LocalPlan = &projectVerificationLocalPlan{} }},
+		{"mixed-save", func(e *projectVerificationEnvelope) { e.LocalSavePlan = &projectVerificationLocalSave{} }},
+		{"wrong-phase", func(e *projectVerificationEnvelope) { e.Phase = "preview" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := create()
+			tc.change(&e)
+			if _, err := readProjectVerificationEnvelope("local-create", bytes.NewReader(projectVerificationTestBytes(t, e))); err == nil {
+				t.Fatal("accepted invalid local create")
+			}
+		})
+	}
+	// The local record never accepts an IssueSource (unknown canonical JSON).
+	raw := string(projectVerificationTestBytes(t, create()))
+	bad := strings.Replace(raw, `"local_create":{`, `"local_create":{"issue_source":{"repository":"fxbin/cairn"},`, 1)
+	if _, err := readProjectVerificationEnvelope("local-create", strings.NewReader(bad)); err == nil {
+		t.Fatal("accepted an invented Issue source")
+	}
+	e := create()
+	e.LocalCreate = nil
+	e.Phase = "local-plan"
+	e.LocalPlan = &projectVerificationLocalPlan{LocalBase: base, TaskID: "task_example", TaskRevision: 1, ExpectedDefinitionRevision: 0}
+	for _, bad := range []string{
+		strings.Replace(string(projectVerificationTestBytes(t, e)), `,"expected_definition_revision":0`, "", 1),
+		strings.Replace(string(projectVerificationTestBytes(t, e)), `"task_revision":1`, `"task_revision":0`, 1),
+		strings.Replace(string(projectVerificationTestBytes(t, e)), `"task_id":"task_example"`, `"task_id":""`, 1),
+	} {
+		if _, err := readProjectVerificationEnvelope("local-plan", strings.NewReader(bad)); err == nil {
+			t.Fatal("accepted missing local plan identity")
+		}
+	}
+	e.LocalPlan = nil
+	e.Phase = "local-save-plan"
+	e.LocalSavePlan = &projectVerificationLocalSave{LocalBase: base, TaskID: "task_example", TaskRevision: 1, ExpectedDefinitionRevision: 0}
+	if _, err := readProjectVerificationEnvelope(e.Phase, bytes.NewReader(projectVerificationTestBytes(t, e))); err == nil {
+		t.Fatal("saved unreviewed plan digest")
+	}
+}
+
+func TestProjectVerificationLocalBasePreservesLegacyCanonicalRequest(t *testing.T) {
+	e := projectVerificationTestEnvelope()
+	prior := projectVerificationTestBytes(t, e)
+	// Compare old typed layout explicitly; new optional local fields cannot alter legacy packets.
+	type oldRequest struct {
+		TaskID      app.TaskID                         `json:"task_id"`
+		Anchor      app.TaskPlanReviewAnchor           `json:"anchor"`
+		LaunchID    string                             `json:"launch_id"`
+		Program     app.ProjectVerificationPairProgram `json:"program"`
+		FilePaths   []string                           `json:"file_paths"`
+		CriterionID string                             `json:"criterion_id"`
+	}
+	type oldEnvelope struct {
+		Version           int                                       `json:"version"`
+		Phase             string                                    `json:"phase"`
+		Workspace         string                                    `json:"workspace"`
+		StateDir          string                                    `json:"state_dir"`
+		ConfigFingerprint string                                    `json:"config_fingerprint"`
+		Config            config.Config                             `json:"configuration"`
+		Request           *oldRequest                               `json:"request,omitempty"`
+		Approval          *app.ProjectVerificationPairApproval      `json:"approval,omitempty"`
+		Review            *app.ProjectVerificationPairReviewRequest `json:"review,omitempty"`
+	}
+	old := oldEnvelope{Version: e.Version, Phase: e.Phase, Workspace: e.Workspace, StateDir: e.StateDir, ConfigFingerprint: e.ConfigFingerprint, Config: e.Config, Request: &oldRequest{
+		TaskID: e.Request.TaskID, Anchor: e.Request.Anchor, LaunchID: e.Request.LaunchID, Program: e.Request.Program, FilePaths: e.Request.FilePaths, CriterionID: e.Request.CriterionID}}
+	original, err := json.Marshal(old)
+	if err != nil || !bytes.Equal(original, prior) {
+		t.Fatal("legacy canonical bytes changed")
+	}
+	if bytes.Contains(prior, []byte(`"local_base"`)) || bytes.Contains(prior, []byte(`"local_create"`)) {
+		t.Fatal("legacy Issue packet changed")
+	}
+	if _, err := readProjectVerificationEnvelope("preview", bytes.NewReader(prior)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readProjectVerificationEnvelope("preview", strings.NewReader(strings.Replace(string(prior), `"request":{`, `"request":{"local_base":"",`, 1))); err == nil {
+		t.Fatal("explicit empty local base accepted")
+	}
+	for _, base := range []string{"HEAD", "abcd", strings.Repeat("0", 40), strings.Repeat("A", 40)} {
+		e.Request.LocalBase = base
+		if _, err := readProjectVerificationEnvelope("preview", bytes.NewReader(projectVerificationTestBytes(t, e))); err == nil {
+			t.Fatal("invalid local base accepted")
+		}
+	}
+	e.Request.LocalBase = strings.Repeat("a", 40)
+	if _, err := readProjectVerificationEnvelope("preview", bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
+	}
+	e.Phase = "run"
+	e.Approval = &app.ProjectVerificationPairApproval{ReviewDigest: "sha256:" + strings.Repeat("4", 64), PlanDigest: "sha256:" + strings.Repeat("5", 64), Fingerprints: [2]string{"sha256:" + strings.Repeat("6", 64), "sha256:" + strings.Repeat("7", 64)}}
+	if _, err := readProjectVerificationEnvelope("run", bytes.NewReader(projectVerificationTestBytes(t, e))); err != nil {
+		t.Fatal(err)
 	}
 }
