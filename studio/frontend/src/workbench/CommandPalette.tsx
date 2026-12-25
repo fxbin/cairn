@@ -84,6 +84,7 @@ export interface CommandPaletteProps {
   open: boolean;
   workspace: string;
   runId: string | null;
+  batchRunReadOnly?: boolean;
   runs: RunHistoryView[];
   providerPresets: ProviderPresetView[];
   changesCount: number;
@@ -112,6 +113,7 @@ export default function CommandPalette({
   open,
   workspace,
   runId,
+  batchRunReadOnly = false,
   runs,
   providerPresets,
   changesCount,
@@ -139,7 +141,7 @@ export default function CommandPalette({
   const fileRequestRef = useRef<symbol | null>(null);
   const currentIndex = fileIndex?.workspace === workspace ? fileIndex : null;
   const flatFiles = currentIndex?.status === "ready" ? currentIndex.files : null;
-  const shouldSearchFiles = open && Boolean(workspace && query.trim()) &&
+  const shouldSearchFiles = !batchRunReadOnly && open && Boolean(workspace && query.trim()) &&
     typeof desktop.listFileTree === "function";
   const fileIndexStatus = shouldSearchFiles ? currentIndex?.status ?? "loading" : null;
 
@@ -335,6 +337,7 @@ export default function CommandPalette({
       },
     ];
     const actionItems = rawActionItems.filter((item) =>
+      (!batchRunReadOnly || !["act:toggle-sidecar","act:changes","act:files","act:discussion","act:queue","act:evidence","act:fork"].includes(item.id)) &&
       matchesTokens(`${item.title} ${item.subtitle ?? ""} ${item.keywords}`),
     );
 
@@ -371,7 +374,7 @@ export default function CommandPalette({
       }));
 
     const fileItems: PaletteItem[] =
-      normalizedQuery && flatFiles
+      !batchRunReadOnly && normalizedQuery && flatFiles
         ? matchWorkspaceFiles(flatFiles, query, 8).map((file) => ({
             id: `file:${file.relative}`,
             group: "files",
@@ -388,6 +391,7 @@ export default function CommandPalette({
     query,
     workspace,
     runId,
+    batchRunReadOnly,
     runs,
     providerPresets,
     changesCount,

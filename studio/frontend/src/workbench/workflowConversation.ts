@@ -8,6 +8,9 @@
  */
 import type { WorkflowDefinitionItem, WorkflowInstanceView, WorkflowNodeKind, WorkflowStepSpec } from "../desktop/types";
 
+import { isParallelV2Workflow } from "./ParallelV2StatusPanel";
+import { isParallelBatchV1Workflow } from "./ParallelBatchV1StatusPanel";
+
 export type { WorkflowDefinitionItem, WorkflowStepSpec } from "../desktop/types";
 
 export interface WorkflowBlueprintSpec {
@@ -268,6 +271,10 @@ export function workflowPhaseLabel(phase: string): string {
 
 /** 只使用应用门面的已绑定 Run、步骤状态和实例游标。 */
 export function resolveWorkflowExecution(instance: WorkflowInstanceView): ResolvedWorkflowExecution {
+  if (isParallelBatchV1Workflow(instance) || isParallelV2Workflow(instance)) {
+    return { instance, status: instance.phase || "unknown", workflowId: instance.definition?.id ?? "",
+      workflowName: instance.definition_name || instance.workflow_id, latestRunId: "", completedCount: 0, activeStepIndex: -1, stages: [] };
+  }
   const status = instance.finished ? instance.finish_state || "unknown" : instance.phase || "ready";
   let latestRunId = "";
   let latestSequence = 0;

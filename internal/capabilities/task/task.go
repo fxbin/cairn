@@ -1,6 +1,6 @@
 // [INPUT]: 依赖运行标识与共享脱敏合同。
 // [OUTPUT]: 提供任务生命周期、独立版本的可选 Issue 创建来源、分配、工作流绑定与完成证据锚点。
-// [POS]: 定义任务事实。应用层交叉核验 Run Journal 与工作流证据。
+// [POS]: 定义任务事实；新批准备、挂接与验收形态冷读严格校验，不改变旧 Task schema。应用层交叉核验 Run Journal 与工作流证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package task 定义持久任务生命周期。
@@ -79,7 +79,31 @@ func (current Task) ValidateSchema() error {
 	if current.SchemaVersion != current.Definition.IssueSource.taskSchemaVersion() {
 		return errors.New("task schema version does not match issue source")
 	}
-	return current.Definition.IssueSource.Validate()
+	if err := current.Definition.IssueSource.Validate(); err != nil {
+		return err
+	}
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() {
+		return validateGoalParallelBatchSecondTaskV2(current)
+	}
+	if binding := current.WorkflowBinding; binding.HasGoalParallelBatchV1() {
+		if err := binding.ValidateGoalParallelBatchV1(); err != nil {
+			return err
+		}
+		if current.Definition.IssueSource != nil || current.Revision <= binding.AuthorizedRevision || binding.Attached && current.Revision-binding.AuthorizedRevision < 2 {
+			return ErrConflict
+		}
+		if current.State == Completed {
+			e := current.Completion
+			if !binding.Attached || current.Revision-binding.AuthorizedRevision != 3 || e == nil || e.WorkflowID != binding.WorkflowID || e.RunID == "" || e.Sequence == 0 || e.EventHash == "" ||
+				e.AcceptanceDigest != current.Definition.AcceptanceDigest || e.EvidenceRef == nil || !validGoalParallelBatchDigestV1(e.EvidenceRef.SHA256) || e.EvidenceRef.Bytes <= 0 ||
+				e.EvidenceRef.MediaType != "application/json" || e.EvidenceRef.TruncatedPreview != "" || len(current.Progress.Remaining) != 0 {
+				return ErrConflict
+			}
+		} else if current.Completion != nil || (current.State != Active && current.State != Paused && current.State != Cancelled) {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 // Validate 保留无来源的旧任务；有来源时只接受指定仓库、确切身份和规范的非零摘要。
@@ -247,6 +271,9 @@ func (current Definition) Contract() (contract.AcceptanceContract, bool, error) 
 
 // RecordProgress 更新用户确认的进度。终态任务保留已验收的快照。
 func (current *Task) RecordProgress(input Progress) error {
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() {
+		return ErrTransition
+	}
 	if current.State != Active && current.State != Paused {
 		return ErrTransition
 	}
@@ -264,6 +291,9 @@ func (current *Task) RecordProgress(input Progress) error {
 
 // Transition 执行显式生命周期迁移。完成需要应用层核验的证据。
 func (current *Task) Transition(next State, evidence *Evidence) error {
+	if current.WorkflowBinding.HasGoalParallelBatchSecondV2() {
+		return ErrTransition
+	}
 	switch next {
 	case Active:
 		if current.State != Paused {

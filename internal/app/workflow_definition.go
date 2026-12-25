@@ -22,6 +22,7 @@ import (
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/config"
+	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/runtime/artifact"
 )
 
@@ -55,6 +56,12 @@ type WorkflowDefinitionRef = workflow.DefinitionRef
 
 // WorkflowNode 声明线性工作流中的单个节点。
 type WorkflowNode = workflow.Node
+
+// TaskParallelBudgetsV2 通过应用门面公开四个冻结模型节点的独立请求上限。
+type TaskParallelBudgetsV2 = workflow.TaskParallelBudgetsV2
+
+// TaskParallelPlanMode 标识专属 V2 模式，展示层不直接依赖工作流能力包。
+const TaskParallelPlanMode = workflow.TaskParallelPlanMode
 
 // SaveWorkflowDefinition 先校验并保存脱敏正文，再按预期修订追加索引。
 func (service Service) SaveWorkflowDefinition(ctx context.Context, scope WorkflowScope, draft WorkflowDefinitionDraft, expectedRevision uint64) (WorkflowDefinition, error) {
@@ -239,6 +246,14 @@ func readWorkflowDefinitionArtifact(stateDir, hash string, reference WorkflowDef
 	}
 	if err := definition.Validate(); err != nil {
 		return WorkflowDefinition{}, fmt.Errorf("%w: %v", ErrStateCorrupt, err)
+	}
+	// V2 只接受专用保存器生成的确切正文；重复或别名成员不能借 typed decode
+	// 进入同一审阅计划。V1 历史制品读取合同保持不变。
+	if definition.SchemaVersion == workflow.TaskParallelDefinitionSchemaVersion {
+		encoded, err := json.Marshal(definition)
+		if err != nil || !bytes.Equal(contract.RedactJSON(encoded), content) {
+			return WorkflowDefinition{}, fmt.Errorf("%w: noncanonical task parallel V2 definition artifact", ErrStateCorrupt)
+		}
 	}
 	return definition, nil
 }

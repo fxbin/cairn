@@ -40,6 +40,10 @@ func (service Service) BuildMatchingGoalSequence(ctx context.Context, scope Task
 
 // BuildGoalSequence 构造可审阅的清单；固定版本和摘要确保证据漂移时后续预览不会自动替换。
 func (service Service) BuildGoalSequence(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, items []GoalSequenceItem) (GoalSequenceManifest, error) {
+	return service.buildGoalSequenceMode(ctx, scope, goalID, revision, items, false)
+}
+
+func (service Service) buildGoalSequenceMode(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, items []GoalSequenceItem, parallelV2 bool) (GoalSequenceManifest, error) {
 	if !taskPlannerTextAllowed(string(goalID)) || revision == 0 || len(items) == 0 || len(items) > goalNextMaxBatchCandidates {
 		return GoalSequenceManifest{}, fmt.Errorf("%w: expected a pinned goal and one to %d ordered task plans", ErrTaskConflict, goalNextMaxBatchCandidates)
 	}
@@ -72,7 +76,7 @@ func (service Service) BuildGoalSequence(ctx context.Context, scope TaskScope, g
 			item.TaskRevision == 0 || item.DefinitionRevision == 0 {
 			return GoalSequenceManifest{}, fmt.Errorf("%w: invalid task or criterion at sequence item %d", ErrTaskConflict, i+1)
 		}
-		anchor, err := service.observeGoalSequencePlan(ctx, scope, hash, item)
+		anchor, err := service.observeGoalSequencePlanMode(ctx, scope, hash, item, parallelV2)
 		if err != nil {
 			return GoalSequenceManifest{}, fmt.Errorf("sequence item %d: %w", i+1, err)
 		}
@@ -91,6 +95,10 @@ func (service Service) BuildGoalSequence(ctx context.Context, scope TaskScope, g
 
 // observeGoalSequencePlan 查验现行未绑定计划，或使用一次性已绑定计划的原授权版本重建同一摘要。
 func (service Service) observeGoalSequencePlan(ctx context.Context, scope TaskScope, hash string, item GoalSequenceItem) (TaskPlanReviewAnchor, error) {
+	return service.observeGoalSequencePlanMode(ctx, scope, hash, item, false)
+}
+
+func (service Service) observeGoalSequencePlanMode(ctx context.Context, scope TaskScope, hash string, item GoalSequenceItem, parallelV2 bool) (TaskPlanReviewAnchor, error) {
 	view, err := service.GetTask(ctx, scope, item.TaskID)
 	if err != nil {
 		return TaskPlanReviewAnchor{}, err
@@ -100,6 +108,9 @@ func (service Service) observeGoalSequencePlan(ctx context.Context, scope TaskSc
 		return TaskPlanReviewAnchor{}, fmt.Errorf("%w: goal sequences require local plans", ErrTaskConflict)
 	}
 	if bound := view.WorkflowBinding; bound != nil {
+		if !goalBindingModeMatches(bound, parallelV2) {
+			return TaskPlanReviewAnchor{}, ErrTaskConflict
+		}
 		if bound.AuthorizedRevision != item.TaskRevision || bound.DefinitionRevision != item.DefinitionRevision ||
 			bound.RecurringSeriesID != "" || !validIssueDigest(bound.ReviewedPlanDigest) {
 			return TaskPlanReviewAnchor{}, fmt.Errorf("%w: bound reviewed plan revisions do not match", ErrTaskConflict)
@@ -108,7 +119,11 @@ func (service Service) observeGoalSequencePlan(ctx context.Context, scope TaskSc
 		if err != nil {
 			return TaskPlanReviewAnchor{}, err
 		}
-		if err := validateReviewedTaskExecutionDefinition(view.Task, definition); err != nil {
+		if parallelV2 {
+			if err := validateTaskParallelPlanDefinitionV2(view.Task, definition); err != nil {
+				return TaskPlanReviewAnchor{}, err
+			}
+		} else if err := validateReviewedTaskExecutionDefinition(view.Task, definition); err != nil {
 			return TaskPlanReviewAnchor{}, err
 		}
 		if err := validateDeliveryPlan(view.Task, &definition); err != nil {
@@ -119,6 +134,14 @@ func (service Service) observeGoalSequencePlan(ctx context.Context, scope TaskSc
 	}
 	if view.Revision != item.TaskRevision {
 		return TaskPlanReviewAnchor{}, fmt.Errorf("%w: current child task revision does not match", ErrTaskConflict)
+	}
+	if parallelV2 {
+		plan, _, err := service.readSavedTaskParallelPlanV2(ctx, scope, view.ID, item.TaskRevision, item.DefinitionRevision)
+		if err != nil {
+			return TaskPlanReviewAnchor{}, err
+		}
+		anchor.Digest = plan.Digest
+		return anchor, nil
 	}
 	saved, ref, err := service.ReadWorkflowDefinitionSnapshot(ctx, WorkflowScope(scope), taskPlanDefinitionID(view.ID), 0)
 	if err != nil {

@@ -76,6 +76,7 @@ export default function SessionRow({
   onRename,
   onFlags,
   onFork,
+  batchReadOnly = false,
 }: {
   run: RunHistoryView;
   selected: boolean;
@@ -85,6 +86,7 @@ export default function SessionRow({
   onRename: (title: string) => Promise<void>;
   onFlags: (pinned: boolean, archived: boolean) => Promise<void>;
   onFork: () => void;
+  batchReadOnly?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -152,7 +154,7 @@ export default function SessionRow({
       data-testid="session-row"
       style={indent > 0 ? { paddingLeft: `${Math.min(indent, 3) * 10}px` } : undefined}
     >
-      {editing ? (
+      {editing && !batchReadOnly ? (
         <div className="wb-session-rename">
           <input
             aria-label="会话名称"
@@ -231,7 +233,7 @@ export default function SessionRow({
               )}
             </span>
           </button>
-          <button
+          {!batchReadOnly && <button
             type="button"
             className="wb-session-more"
             aria-label={"管理会话 " + run.run_id}
@@ -243,8 +245,8 @@ export default function SessionRow({
               <circle cx="8" cy="8" r="1.25" />
               <circle cx="12.5" cy="8" r="1.25" />
             </svg>
-          </button>
-          {menu && (
+          </button>}
+          {!batchReadOnly && menu && (
             <div className="wb-session-menu">
               <button
                 type="button"

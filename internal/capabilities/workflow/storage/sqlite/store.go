@@ -31,7 +31,9 @@ var ErrPersistedContent = errors.New("invalid persisted workflow content")
 // Store 将工作流事件持久化在单连接 SQLite 数据库中；每条工作流一条
 // 独立哈希链，序号从 1 连续递增，追加采用链头序号比较实现乐观并发。
 type Store struct {
-	db *sql.DB
+	db       *sql.DB
+	path     string
+	readOnly bool
 }
 
 // Open 创建或打开可写工作流存储，并在首次打开时执行受校验的迁移。
@@ -53,7 +55,7 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &Store{db: db}
+	store := &Store{db: db, path: path}
 	if err := store.migrate(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -88,7 +90,7 @@ func OpenReadOnly(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping read-only SQLite workflow store: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, path: path, readOnly: true}, nil
 }
 
 // Close 关闭 SQLite 连接并释放相关资源。
@@ -214,6 +216,9 @@ func setWorkflowWAL(ctx context.Context, db *sql.DB) error {
 
 // Append 在单个事务中校验链头并追加带哈希的工作流事件。
 func (store *Store) Append(ctx context.Context, expectedSeq uint64, draft workflow.EventDraft) (workflow.Event, error) {
+	if strings.HasPrefix(string(draft.WorkflowID), workflow.TaskParallelWorkflowIDPrefixV2) {
+		return workflow.Event{}, fmt.Errorf("%w: Task parallel v2 requires its dedicated append", workflow.ErrConflict)
+	}
 	transaction, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return workflow.Event{}, fmt.Errorf("start workflow store append: %w", err)
@@ -232,11 +237,26 @@ func (store *Store) Append(ctx context.Context, expectedSeq uint64, draft workfl
 		sequence = uint64(latestSeq)
 		previousHash = latestHash
 	}
+	if sequence != 0 {
+		// 外来标识或损坏链可能仅在后续行混入保留事件；普通追加不能延续。
+		args := append([]any{draft.WorkflowID}, taskParallelReservedEventArgsV2()...)
+		var reserved int
+		err := transaction.QueryRowContext(ctx, "SELECT 1 FROM workflow_events WHERE workflow_id = ? AND "+taskParallelReservedEventPredicateV2+" LIMIT 1", args...).Scan(&reserved)
+		if err == nil {
+			return workflow.Event{}, fmt.Errorf("%w: Task parallel chain requires its dedicated append", workflow.ErrConflict)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return workflow.Event{}, err
+		}
+	}
 	if sequence != expectedSeq {
 		return workflow.Event{}, fmt.Errorf("%w: workflow %s expected %d, current %d", workflow.ErrConflict, draft.WorkflowID, expectedSeq, sequence)
 	}
 	event, err := workflow.NewEvent(draft, sequence+1, previousHash)
 	if err != nil {
+		return workflow.Event{}, err
+	}
+	if err := rejectTaskParallelReservationCollisionV2(ctx, transaction, event); err != nil {
 		return workflow.Event{}, err
 	}
 	_, err = transaction.ExecContext(ctx, `INSERT INTO workflow_events(
@@ -347,6 +367,10 @@ func scanWorkflowEvent(rows workflowEventRow) (workflow.Event, error) {
 	event.OccurredAt, err = time.Parse(time.RFC3339Nano, occurredAt)
 	if err != nil {
 		return workflow.Event{}, fmt.Errorf("%w: parse workflow event time: %v", ErrPersistedContent, err)
+	}
+	// schema4 新世代仅接受真正写入的规范 UTC 时间字面值；旧编码语义不变。
+	if event.SchemaVersion == workflow.TaskParallelBatchSecondEventSchemaV2 && occurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) {
+		return workflow.Event{}, fmt.Errorf("%w: noncanonical task parallel batch second event time", ErrPersistedContent)
 	}
 	event.Payload = append(event.Payload[:0], payload...)
 	return event, nil

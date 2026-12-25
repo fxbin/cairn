@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/artifact"
 )
 
 const workflowRunLinkMediaType = "application/vnd.cairn.workflow-run+json"
@@ -48,10 +50,13 @@ var ErrWorkflowRunControlled = errors.New("workflow run requires control through
 // RequireStandaloneRun 查找版本化实例的历史绑定，仅供表面入口分派控制。
 func (Service) RequireStandaloneRun(ctx context.Context, scope WorkflowScope, runID domain.RunID) error {
 	if scope.Config.Preset == config.PresetMinimal {
-		return nil
+		return requireNotTaskParallelRunV2(ctx, scope.Workspace, scope.StateDir, scope.Config, runID)
 	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
+		return err
+	}
+	if err := rejectTaskParallelReservationV2(ctx, scope.StateDir, hash, runID); err != nil {
 		return err
 	}
 	owned, err := journalMarksWorkflowRun(ctx, scope.StateDir, hash, runID)
@@ -132,7 +137,7 @@ func runCreationMarksWorkflow(event domain.Event) (bool, error) {
 	if err := json.Unmarshal(event.Payload, &created); err != nil {
 		return false, fmt.Errorf("%w: invalid run creation: %w", ErrStateCorrupt, err)
 	}
-	return created.TaskRef != nil && (created.TaskRef.MediaType == workflowRunLinkMediaType || created.TaskRef.MediaType == workflowScriptPlanMediaType), nil
+	return created.TaskRef != nil && (created.TaskRef.MediaType == workflowRunLinkMediaType || created.TaskRef.MediaType == workflowScriptPlanMediaType || created.TaskRef.MediaType == taskParallelProgramPlanMediaTypeV2 || created.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || created.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 || isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType)), nil
 }
 
 // requireStandaloneContinuation 在 Run 锁内校验普通续链的前驱归属。
@@ -152,4 +157,90 @@ func requireStandaloneContinuation(ctx context.Context, boot *Boot, options RunO
 		stateDir = DefaultStateDir()
 	}
 	return checkHistoricalWorkflowBinding(ctx, stateDir, boot.WorkspaceHash, options.PrevRunID)
+}
+
+// requireNotTaskParallelRunV2 在任何普通控制装配前只读识别 V2 反向归属；不恢复或改变已有运行。
+func requireNotTaskParallelRunV2(ctx context.Context, workspace, stateDir string, cfg config.Config, id domain.RunID) error {
+	if id == "" {
+		return nil
+	}
+	_, hash, err := workspaceFor(workspace, cfg)
+	if err != nil {
+		return err
+	}
+	if err := rejectTaskParallelReservationV2(ctx, stateDir, hash, id); err != nil {
+		return err
+	}
+	j, err := openReadOnlyJournalContext(ctx, stateDir, hash)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	events, err := j.Load(ctx, id)
+	if err != nil {
+		return err
+	}
+	return rejectTaskParallelControlEventsV2(stateDir, hash, events)
+}
+
+// rejectTaskParallelControlEventsV2 在锁内再次确认媒体标记及 V2 模式；旧合法媒体正文不改变。
+func rejectTaskParallelControlEventsV2(stateDir, hash string, events []domain.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	var created struct {
+		TaskRef *contract.Ref `json:"task_ref"`
+	}
+	first := events[0]
+	if first.Type != domain.EventRunCreated || first.WorkspaceHash != hash || json.Unmarshal(first.Payload, &created) != nil {
+		return ErrStateCorrupt
+	}
+	if created.TaskRef != nil && (created.TaskRef.MediaType == taskParallelProgramPlanMediaTypeV2 || created.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || created.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 || isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType)) {
+		return ErrWorkflowRunControlled
+	}
+	if created.TaskRef == nil || created.TaskRef.MediaType != workflowRunLinkMediaType {
+		return nil
+	}
+	ref := *created.TaskRef
+	raw, err := (&artifact.Store{Root: manifestArtifactRoot(stateDir, hash)}).OpenBounded(ref, 16*1024)
+	if err != nil || int64(len(raw)) != ref.Bytes {
+		return errors.Join(ErrStateCorrupt, err)
+	}
+	var marker struct {
+		PlanMode   string      `json:"plan_mode"`
+		WorkflowID workflow.ID `json:"workflow_id"`
+	}
+	if json.Unmarshal(raw, &marker) != nil {
+		return ErrStateCorrupt
+	}
+	if marker.PlanMode == workflow.TaskParallelPlanMode || marker.PlanMode == workflow.TaskParallelBatchModeV1 || marker.PlanMode == workflow.TaskParallelBatchSecondModeV2 || workflow.IsTaskParallelWorkflowIDV2(marker.WorkflowID) {
+		return ErrWorkflowRunControlled
+	}
+	return nil
+}
+
+// rejectTaskParallelReservationV2 拒绝普通入口占用已持久领取但可能尚无 Journal 的 V2 Run 身份。
+func rejectTaskParallelReservationV2(ctx context.Context, stateDir, workspaceHash string, id domain.RunID) error {
+	if id == "" {
+		return nil
+	}
+	store, err := openWorkflowStoreReadOnly(stateDir, workspaceHash)
+	if errors.Is(err, ErrWorkflowNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	reserved, err := store.HasTaskParallelRunReservationV2(ctx, workspaceHash, id)
+	if err != nil {
+		return err
+	}
+	if reserved {
+		return ErrWorkflowRunControlled
+	}
+	return nil
 }

@@ -227,6 +227,9 @@ func (service Service) WorkflowRun(ctx context.Context, options WorkflowRunOptio
 // 闭），再从链重放唯一确定当前位置并对账回填、续跑或顺序推进；uncertain
 // 步骤在其绑定 run 进入终态前拒绝推进。
 func (service Service) WorkflowResume(ctx context.Context, options WorkflowResumeOptions) (WorkflowOutcome, error) {
+	if workflow.IsTaskParallelWorkflowIDV2(options.WorkflowID) {
+		return WorkflowOutcome{}, ErrWorkflowRunControlled
+	}
 	if err := ctx.Err(); err != nil {
 		return WorkflowOutcome{}, err
 	}
@@ -315,6 +318,9 @@ func (service Service) WorkflowResume(ctx context.Context, options WorkflowResum
 // 部成功时，显式写入步骤成功并收束工作流为 completed；授权来源随步骤事件
 // 记录。其余状态一律拒绝，不存在任何自动通过路径。
 func (service Service) WorkflowAccept(ctx context.Context, options WorkflowAcceptOptions) (WorkflowOutcome, error) {
+	if workflow.IsTaskParallelWorkflowIDV2(options.WorkflowID) {
+		return WorkflowOutcome{}, ErrWorkflowRunControlled
+	}
 	if err := ctx.Err(); err != nil {
 		return WorkflowOutcome{}, err
 	}

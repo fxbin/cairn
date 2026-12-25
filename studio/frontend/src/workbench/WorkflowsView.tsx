@@ -12,6 +12,8 @@ import type { WorkflowControlRequest, WorkflowInstanceView } from "../desktop/ty
 import { WorkflowInstanceControls, type WorkflowControl } from "./WorkflowInstanceControls";
 import { WorkflowVerificationSummary } from "./WorkflowVerificationSummary";
 import { TaskContextPanel } from "./TaskContextPanel";
+import { isParallelV2Workflow, ParallelV2StatusPanel, parallelV2PhaseLabel } from "./ParallelV2StatusPanel";
+import { isParallelBatchV1Workflow, ParallelBatchV1AttachedPanel, parallelBatchV1PhaseLabel } from "./ParallelBatchV1StatusPanel";
 import {
   STARTER_WORKFLOW_PROMPTS,
   resolveWorkflowExecution,
@@ -64,6 +66,8 @@ function applyStepMode(step: WorkflowStepSpec, nextMode: string): WorkflowStepSp
 
 /** 任务验收状态来自 Task。流程结束本身不代表已验收。 */
 function taskWorkflowStatus(instance: WorkflowInstanceView): string {
+  if (isParallelBatchV1Workflow(instance)) return parallelBatchV1PhaseLabel(instance);
+  if (isParallelV2Workflow(instance)) return parallelV2PhaseLabel(instance);
   switch (instance.task_state) {
     case "completed": return "已验收";
     case "cancelled": return "任务已取消";
@@ -165,6 +169,7 @@ export default function WorkflowsView({
   const resolvedExecutions = useMemo(() => {
     const byWorkflow = new Map<string, ResolvedWorkflowExecution[]>();
     for (const instance of instances) {
+      if (isParallelBatchV1Workflow(instance) || isParallelV2Workflow(instance)) continue;
       const resolved = resolveWorkflowExecution(instance);
       const list = byWorkflow.get(resolved.workflowId) ?? [];
       list.push(resolved);
@@ -232,6 +237,7 @@ export default function WorkflowsView({
                     </span>
                     <span className="wb-hash-pill">{instance.task_id}</span>
                   </div>
+                  {isParallelBatchV1Workflow(instance) ? <ParallelBatchV1AttachedPanel instance={instance} stale={Boolean(historyError)} /> : isParallelV2Workflow(instance) ? <ParallelV2StatusPanel instance={instance} stale={Boolean(historyError)} onOpenRun={onOpenRun} /> : <>
                   {instance.task_id && (
                     <TaskContextPanel key={workspace + ":" + instance.task_id} workspace={workspace} taskId={instance.task_id} onOpenRun={onOpenRun} />
                   )}
@@ -246,7 +252,7 @@ export default function WorkflowsView({
                       onControl={onControl}
                       onOpenRun={onOpenRun}
                     />
-                  )}
+                  )}</>}
                 </article>
               );
             })}

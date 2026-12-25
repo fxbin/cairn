@@ -1,6 +1,6 @@
 // [INPUT]: 同一显式工作区的目标任务修订，以及操作者明确排序的本地计划清单，可选上次预览。
 // [OUTPUT]: 最多 32 个累计项、每批最多 8 个未验收项；可跨进程重核的清单指纹、已验收前缀、下一人工复核位置和可选逐项进度；未挂接绑定可指向只读定位，保留本次准入结果和最后已验收项供人工预审。
-// [POS]: 直接清单的逐项进度可保留执行限额配置冲突之前的已验收前缀。仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。
+// [POS]: 直接清单的逐项进度可保留执行限额配置冲突之前的已验收前缀。仅查询现有任务和工作流证据，不建立父子关系、不创建或派发任何任务。 V2 已验收前缀仅认可原 Goal 和精确原清单，不借用异序列完成项。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -142,6 +142,10 @@ func (service Service) ResumeGoalNextTask(ctx context.Context, scope TaskScope, 
 }
 
 func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview) (goalSequenceScan, error) {
+	return service.scanGoalSequenceMode(ctx, scope, goalID, revision, raw, prior, false)
+}
+
+func (service Service) scanGoalSequenceMode(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview, parallelV2 bool) (goalSequenceScan, error) {
 	if !taskPlannerTextAllowed(string(goalID)) || revision == 0 {
 		return goalSequenceScan{}, ErrTaskConflict
 	}
@@ -167,13 +171,32 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 	for _, criterion := range acceptance.Criteria {
 		criteria[criterion.ID] = true
 	}
-	candidates, err := decodeGoalNextCandidates(raw, goalID, criteria)
+	var candidates []goalNextCandidate
+	version, domain := goalSequenceVersion, "cairn.task.goal-sequence.v1"
+	if parallelV2 {
+		candidates, err = decodeGoalParallelSequenceV2(raw, goalID, criteria)
+		version, domain = goalParallelVersionV2, "cairn.task.goal-sequence.parallel.v2"
+	} else {
+		candidates, err = decodeGoalNextCandidates(raw, goalID, criteria)
+	}
 	if err != nil {
 		return goalSequenceScan{}, err
 	}
+	// V2 首版只接受全 V2 已保存计划；后缀只核对身份和冻结锚点，仍不能跳过前序。
+	if parallelV2 {
+		for _, candidate := range candidates {
+			observed, err := service.observeGoalSequencePlanMode(ctx, scope, hash, GoalSequenceItem{TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, TaskRevision: candidate.Plan.TaskRevision, DefinitionRevision: candidate.Plan.DefinitionRevision}, true)
+			if err != nil {
+				return goalSequenceScan{}, err
+			}
+			if observed != candidate.Plan {
+				return goalSequenceScan{}, ErrTaskConflict
+			}
+		}
+	}
 
 	// 指纹固定清单身份而非实时状态；对象键顺序及空白不影响跨进程复核。
-	digest, err := canonicaljson.Fingerprint("cairn.task.goal-sequence.v1", struct {
+	digest, err := canonicaljson.Fingerprint(domain, struct {
 		WorkspaceHash string              `json:"workspace_hash"`
 		GoalID        TaskID              `json:"goal_id"`
 		GoalRevision  uint64              `json:"goal_revision"`
@@ -183,7 +206,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		return goalSequenceScan{}, err
 	}
 	if prior != nil {
-		if prior.GoalTaskID != goalID || prior.GoalRevision != revision || prior.SequenceDigest != digest || prior.Total != len(candidates) {
+		if prior.SequenceVersion != version || prior.GoalTaskID != goalID || prior.GoalRevision != revision || prior.SequenceDigest != digest || prior.Total != len(candidates) {
 			return goalSequenceScan{}, fmt.Errorf("%w: prior preview does not match this goal sequence", ErrTaskConflict)
 		}
 		if prior.AcceptedPrefix < prior.Total {
@@ -193,7 +216,7 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 			}
 		}
 	}
-	result := GoalNextTaskPreview{SequenceVersion: goalSequenceVersion, SequenceDigest: digest, Total: len(candidates), GoalTaskID: goalID, GoalRevision: revision, Status: goalNextListAccepted, ReviewOnly: true}
+	result := GoalNextTaskPreview{SequenceVersion: version, SequenceDigest: digest, Total: len(candidates), GoalTaskID: goalID, GoalRevision: revision, Status: goalNextListAccepted, ReviewOnly: true}
 	var blocker *GoalProgressBlocker
 	var admission *ReviewedTaskExecutionAdmission
 	var admissionErr error
@@ -203,11 +226,29 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		if err != nil {
 			return goalSequenceScan{}, err
 		}
-		accepted, err := checkAcceptedGoalCandidate(current, candidate.Plan, scope.StateDir, hash)
+		if current.WorkflowBinding != nil && !goalBindingModeMatches(current.WorkflowBinding, parallelV2) {
+			return goalSequenceScan{}, ErrTaskConflict
+		}
+		accepted, err := checkAcceptedGoalCandidateMode(current, candidate.Plan, scope.StateDir, hash, parallelV2)
 		if err != nil {
 			return goalSequenceScan{}, err
 		}
 		if accepted {
+			if parallelV2 {
+				// V2 完成证据只属于实际准备、挂接与验收的原清单。
+				// 在明确跨批次谱系合同前，不把异目标或异顺序的已完成项晋升为本次前缀。
+				binding := current.WorkflowBinding
+				if binding == nil || !binding.Attached || binding.PreparedGoalSequenceDigest != digest || binding.GoalSequenceDigest != digest {
+					return goalSequenceScan{}, fmt.Errorf("%w: accepted task parallel V2 child belongs to a different goal sequence", ErrTaskConflict)
+				}
+				_, _, read, err := taskParallelOwnedReadV2(ctx, scope.StateDir, hash, current.Task)
+				if err != nil {
+					return goalSequenceScan{}, err
+				}
+				if read.Snapshot == nil || read.Snapshot.Created.GoalID != string(goalID) || read.Snapshot.Created.GoalRevision != revision || read.Snapshot.Created.GoalSequenceDigest != digest {
+					return goalSequenceScan{}, fmt.Errorf("%w: accepted task parallel V2 child belongs to a different goal", ErrTaskConflict)
+				}
+			}
 			result.AcceptedPrefix++
 			predecessor = &current
 			continue
@@ -219,7 +260,12 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 		result.TaskID, result.CriterionID, result.Status = candidate.TaskID, candidate.CriterionID, goalNextBlocked
 		if current.Definition.IssueSource == nil && current.State == task.Active &&
 			current.WorkflowBinding == nil && current.Workflow == nil && len(current.Assignments) == 0 {
-			checked, err := service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan)
+			var checked ReviewedTaskExecutionAdmission
+			if parallelV2 {
+				checked, err = service.checkTaskParallelGoalAdmissionV2(ctx, scope, candidate.TaskID, candidate.Plan)
+			} else {
+				checked, err = service.CheckSingleTaskPlanAdmission(ctx, scope, candidate.TaskID, candidate.Plan)
+			}
 			switch {
 			case err == nil:
 				admission = &checked
@@ -235,10 +281,19 @@ func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, go
 			blocker = describeGoalProgressBlocker(current)
 			switch blocker.Reason {
 			case "workflow_not_attached":
-				if checkUnattachedGoalBinding(scope, hash, current, candidate.Plan) == nil {
+				var bindingErr error
+				if parallelV2 {
+					bindingErr = checkUnattachedGoalParallelBindingV2(scope, hash, current, candidate.Plan, digest)
+				} else {
+					bindingErr = checkUnattachedGoalBinding(scope, hash, current, candidate.Plan)
+				}
+				if bindingErr == nil {
 					blocker.NextReview = &GoalProgressNextReview{Kind: "locate_prepared_start"}
 				}
 			case "workflow_requires_follow_up":
+				if parallelV2 {
+					break
+				}
 				if detail := goalWorkflowNextReview(current, candidate.Plan, digest); detail != nil {
 					if matched, err := checkGoalCandidatePlan(current, candidate.Plan, scope.StateDir, hash); err == nil && matched {
 						blocker.NextReview = detail
@@ -333,6 +388,10 @@ func goalWorkflowNextReview(current TaskView, anchor TaskPlanReviewAnchor, seque
 
 // decodeGoalPreviewCheckpoint 只接受当前预览的完整字段及合法位置；不信任调用者提供的验收事实。
 func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
+	return decodeGoalPreviewCheckpointVersion(raw, prior, goalSequenceVersion)
+}
+
+func decodeGoalPreviewCheckpointVersion(raw []byte, prior *GoalNextTaskPreview, version int) error {
 	invalid := fmt.Errorf("%w: expected a complete versioned next-preview checkpoint", ErrTaskConflict)
 	if len(raw) == 0 || len(raw) > TaskPlannerCandidateMaxBytes || !utf8.Valid(raw) {
 		return invalid
@@ -342,7 +401,7 @@ func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
 		return invalid
 	}
 	typed, err := canonicaljson.Marshal(prior)
-	if err != nil || !bytes.Equal(canonical, typed) || prior.SequenceVersion != goalSequenceVersion || !prior.ReviewOnly ||
+	if err != nil || !bytes.Equal(canonical, typed) || prior.SequenceVersion != version || !prior.ReviewOnly ||
 		!validIssueDigest(prior.SequenceDigest) || prior.Total < 1 || prior.Total > goalSequenceMaxCandidates ||
 		prior.AcceptedPrefix < 0 || prior.AcceptedPrefix > prior.Total {
 		return invalid
@@ -359,16 +418,24 @@ func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
 
 // checkAcceptedGoalCandidate 在 GetTask 已重验验收的基础上，用实际绑定的定义制品重算计划证据。
 func checkAcceptedGoalCandidate(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string) (bool, error) {
+	return checkAcceptedGoalCandidateMode(current, anchor, stateDir, hash, false)
+}
+
+func checkAcceptedGoalCandidateMode(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string, parallelV2 bool) (bool, error) {
 	if current.Definition.IssueSource != nil || current.State != task.Completed || current.Completion == nil {
 		return false, nil
 	}
-	return checkGoalCandidatePlan(current, anchor, stateDir, hash)
+	return checkGoalCandidatePlanMode(current, anchor, stateDir, hash, parallelV2)
 }
 
 // checkGoalCandidatePlan 以实际绑定的定义制品重核单项计划，不推断该任务已经运行或验收。
 func checkGoalCandidatePlan(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string) (bool, error) {
+	return checkGoalCandidatePlanMode(current, anchor, stateDir, hash, false)
+}
+
+func checkGoalCandidatePlanMode(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string, parallelV2 bool) (bool, error) {
 	binding := current.WorkflowBinding
-	if binding == nil ||
+	if binding == nil || !goalBindingModeMatches(binding, parallelV2) ||
 		binding.AuthorizedRevision != anchor.TaskRevision || binding.DefinitionRevision != anchor.DefinitionRevision ||
 		binding.ReviewedPlanDigest != anchor.Digest {
 		return false, nil

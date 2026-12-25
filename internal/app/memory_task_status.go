@@ -1,6 +1,6 @@
 // [INPUT]: 操作者明确选择的同一工作区任务。
 // [OUTPUT]: 当前可捕获标准、审查 Run 出处、已有候选的有效状态及显式复核的一条历史参考。
-// [POS]: 独立只读入口，不创建数据库、不续期、不注入、不改任务验收。
+// [POS]: 独立只读旧模式入口；并行 V2 与专属 Batch 不具备旧记忆资格，不创建数据库、不续期、不注入。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -56,6 +56,10 @@ func (service Service) ReadTaskMemoryStatus(ctx context.Context, input TaskScope
 // projectTaskMemoryStatus 按给定已核验快照冷读候选，避免人工复用时混合不同任务修订。
 func projectTaskMemoryStatus(ctx context.Context, scope TaskScope, hash string, current TaskView) (TaskMemoryStatusView, error) {
 	view := TaskMemoryStatusView{TaskID: current.ID, TaskRevision: current.Revision, Status: TaskMemoryNotEligible}
+	// 与旧通用来源审阅保持同一资格边界；专属并行来源不显示旧捕获或引用入口。
+	if legacyTaskMemorySourceExcluded(current.WorkflowBinding) {
+		return view, nil
+	}
 	if current.State != task.Completed || current.Workflow == nil || current.Workflow.Verification == nil || current.Completion == nil || current.Completion.EvidenceRef == nil {
 		return view, nil
 	}
