@@ -57,7 +57,9 @@ package_sync.go: PackageSync 通过根句柄有界遍历临时包。目录由深
 package_sync_test.go: 验证内容包同步的根句柄与有界嵌套遍历。
 parallel_readonly.go: ReadonlyToolNames 只分类固定只读工具。动态目录不自动加入并行集合。
 parallel_readonly_test.go: 回归 ReadonlyToolNames 只分类固定只读工具。动态目录不自动加入并行集合。
-projected_program.go: 纯数据核对已冻结的只读投影验证档位及唯一命令。声明匹配仍不支持执行。
+projected_program.go: 核对冻结的单条投影声明及显式双命令声明；旧单条声明匹配仍不支持执行，双条纯核对不授权。
+projected_program_pair.go: 复用原有独立 Git-free 视图与 Docker 只读隔离骨架，显式本机身份下每个命令先创建、核对后启动，未知失败关闭。
+projected_program_pair_test.go: 纯回归离线双命令、容器实际观察形状及旧不支持边界，不启动 Docker。
 projected_worker_fixture.go: 在冻结的 Git-free 单文件合成视图中完成固定读写，只返回清理后的诊断摘要。
 projected_visible_read.go: 从当前冻结库存绑定一个已独立选定的文件，只在对应私有视图内尝试一次有界摘要读取。
 project_instructions.go: ProjectInstructions 从受限来源读取并脱敏规约。快照由合同层绑定和校验。

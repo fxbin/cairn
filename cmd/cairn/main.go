@@ -48,7 +48,7 @@ func credentialFreeCommand(args []string) bool {
 	}
 	if len(args) >= 2 && args[0] == "workflow" {
 		switch args[1] {
-		case "builder-agent-root-pair", "builder-agent-join-target-preview", "builder-agent-role-inspect":
+		case "builder-agent-root-pair", "builder-agent-join-target-preview", "builder-agent-role-inspect", "project-verify":
 			return true
 		}
 	}
