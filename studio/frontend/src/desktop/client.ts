@@ -64,6 +64,9 @@ import type {
   TaskControlResult,
   TaskRecurringReviewReadAck,
   TaskRecurringReviewReadRequest,
+  DecisionAcceptanceBundleRequest,
+  DecisionAcceptanceCommitRequest,
+  DecisionAcceptanceView,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -343,6 +346,15 @@ export const desktop = {
     call(() => DesktopAPI.GetTask(request)),
   startPreparedTask: (request: PreparedTaskFirstStartRequest): Promise<TaskControlResult> =>
     call(() => DesktopAPI.StartPreparedTask(request)),
+  nativeDecisionAcceptanceAvailable: () => bridgeMode() === "wails",
+  decisionAcceptanceAvailable: (): Promise<boolean> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.DecisionAcceptanceAvailable()) : Promise.resolve(false),
+  readDecisionAcceptance: (request: DecisionAcceptanceBundleRequest): Promise<DecisionAcceptanceView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadDecisionAcceptance(request))
+      : Promise.reject(new Error("当前连接不支持团队专属验收。")),
+  acceptDecisionAndComplete: (request: DecisionAcceptanceCommitRequest): Promise<DecisionAcceptanceView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.AcceptDecisionAndComplete(request))
+      : Promise.reject(new Error("当前连接不支持团队专属验收。")),
   nativeTaskRecurringReviewAvailable: () => bridgeMode() === "wails",
   readTaskRecurringReviewHint: (request: TaskRecurringReviewReadRequest): Promise<TaskRecurringReviewReadAck> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.ReadTaskRecurringReviewHint(request)) : Promise.resolve({}),

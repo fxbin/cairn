@@ -1680,3 +1680,60 @@ export interface WorkflowControlResult {
   next_action?: string;
   error?: ErrorBody;
 }
+
+/** 独立团队：用户明确提供的本地冻结包，工作区必须与本页选择一致。 */
+export interface DecisionAcceptanceBundleRequest {
+  workspace: string;
+  bundle_json: string;
+}
+
+/** 再次明确人工接受同一原审阅，只完成已核验 Task。 */
+export interface DecisionAcceptanceCommitRequest extends DecisionAcceptanceBundleRequest {
+  review_json: string;
+  review_digest: string;
+  task_id: string;
+  task_revision: number;
+  accept_and_complete: true;
+}
+
+export interface DecisionAcceptanceRunView {
+  step_id: string;
+  run_id: string;
+  creation_anchor: { seq: number; event_hash: string };
+  run_head: { seq: number; event_hash: string };
+  model_requests: number;
+  physical_requests: number;
+  output_ref: { sha256: string; bytes: number; media_type: string };
+}
+
+/** 专属实际冷核或完成回执；缺少证据时宿主拒绝，不能回退普通控制。 */
+export interface DecisionAcceptanceView {
+  version: number;
+  status: "waiting_human" | "completed";
+  task_id: string;
+  task_revision: number;
+  reviewed_task_revision: number;
+  goal_id: string;
+  goal_revision: number;
+  workflow_id: string;
+  workspace_hash: string;
+  workflow_head_sequence: number;
+  workflow_head_hash: string;
+  review_digest: string;
+  acceptance_digest: string;
+  verification_digest: string;
+  research_provenance_digest: string;
+  workspace_observation: string;
+  marker_sha256: string;
+  marker_bytes: number;
+  actual_model_requests: number;
+  report_ref: { sha256: string; bytes: number; media_type: string };
+  report: WorkflowVerificationView;
+  runs: DecisionAcceptanceRunView[];
+  human_accepted: boolean;
+  task_completed: boolean;
+  goal_advanced: boolean;
+  workflow_finished: boolean;
+  review_json?: string;
+  task_digest?: string;
+}

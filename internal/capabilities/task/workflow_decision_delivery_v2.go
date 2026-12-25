@@ -66,7 +66,7 @@ func (b *WorkflowBinding) ValidateWorkerDecisionDeliveryV2() error {
 }
 func validateWorkerDecisionDeliveryTaskV2(t Task) error {
 	b := t.WorkflowBinding
-	if t.SchemaVersion != WorkerDecisionDeliverySchemaVersionV2 || !b.HasWorkerDecisionDeliveryV2() || b.ValidateWorkerDecisionDeliveryV2() != nil || t.Definition.IssueSource != nil || t.State != Active || t.Completion != nil || t.Definition.AcceptanceDigest != b.DecisionThroughReview.AcceptanceDigest ||
+	if t.hasWorkerDecisionThroughReviewAcceptanceV1() || t.SchemaVersion != WorkerDecisionDeliverySchemaVersionV2 || !b.HasWorkerDecisionDeliveryV2() || b.ValidateWorkerDecisionDeliveryV2() != nil || t.Definition.IssueSource != nil || t.State != Active || t.Completion != nil || t.Definition.AcceptanceDigest != b.DecisionThroughReview.AcceptanceDigest ||
 		t.ID == b.DecisionThroughReview.GoalID || b.DefinitionID != "wfl_task_parallel_v2_plan_"+string(t.ID) || t.Revision != b.AuthorizedRevision+1 && t.Revision != b.AuthorizedRevision+2 || b.Attached != (t.Revision == b.AuthorizedRevision+2) {
 		return ErrConflict
 	}
@@ -75,7 +75,7 @@ func validateWorkerDecisionDeliveryTaskV2(t Task) error {
 
 // PrepareWorkerDecisionDeliveryV2 仅由显式受审新模式入口使用；旧程序将拒绝新 schema4 而非丢弃字段。
 func (t *Task) PrepareWorkerDecisionDeliveryV2(b WorkflowBinding) error {
-	if t.SchemaVersion != SchemaVersion || t.Definition.IssueSource != nil || t.State != Active || t.Completion != nil || t.WorkflowBinding != nil || !b.HasWorkerDecisionDeliveryV2() || b.ValidateWorkerDecisionDeliveryV2() != nil || b.AuthorizedRevision != t.Revision || b.Attached || b.DecisionThroughReview.GoalID == t.ID || b.DecisionThroughReview.AcceptanceDigest != t.Definition.AcceptanceDigest || b.DefinitionID != "wfl_task_parallel_v2_plan_"+string(t.ID) {
+	if t.hasWorkerDecisionThroughReviewAcceptanceV1() || t.SchemaVersion != SchemaVersion || t.Definition.IssueSource != nil || t.State != Active || t.Completion != nil || t.WorkflowBinding != nil || !b.HasWorkerDecisionDeliveryV2() || b.ValidateWorkerDecisionDeliveryV2() != nil || b.AuthorizedRevision != t.Revision || b.Attached || b.DecisionThroughReview.GoalID == t.ID || b.DecisionThroughReview.AcceptanceDigest != t.Definition.AcceptanceDigest || b.DefinitionID != "wfl_task_parallel_v2_plan_"+string(t.ID) {
 		return ErrConflict
 	}
 	copyBinding := b

@@ -62,6 +62,9 @@ import type {
   TaskControlResult,
   TaskRecurringReviewReadAck,
   TaskRecurringReviewReadRequest,
+  DecisionAcceptanceBundleRequest,
+  DecisionAcceptanceCommitRequest,
+  DecisionAcceptanceView,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -284,6 +287,9 @@ interface DesktopBindings {
   StartPreparedTask(request: PreparedTaskFirstStartRequest): Promise<TaskControlResult>;
   ControlTask(request: TaskControlRequest): Promise<TaskControlResult>;
   ReadTaskRecurringReviewHint(request: TaskRecurringReviewReadRequest): Promise<TaskRecurringReviewReadAck>;
+  DecisionAcceptanceAvailable(): Promise<boolean>;
+  ReadDecisionAcceptance(request: DecisionAcceptanceBundleRequest): Promise<DecisionAcceptanceView>;
+  AcceptDecisionAndComplete(request: DecisionAcceptanceCommitRequest): Promise<DecisionAcceptanceView>;
   TaskTimeline(request: TaskTimelineRequest): Promise<TaskTimelinePage>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
   ControlWorkflow(request: WorkflowControlRequest): Promise<WorkflowControlResult>;

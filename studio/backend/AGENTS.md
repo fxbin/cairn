@@ -37,6 +37,7 @@ api_task_prepared_review.go: 查询选定任务的冻结工作流和实例，不
 api_task_plan_start.go: 用户再次确认才提交首启，复用持久事件并拒绝重试。
 api_task_plan.go: 从 Studio 预览、保存和复核计划；显式准备只写绑定，不创建 Run。
 api_task.go: 任务查询与控制绑定。时间线分页复用 App 的工作区和来源校验。
+api_task_decision_acceptance*.go: 原生 macOS 明确冻结非密钥验收包与同一 Task 的专属报告/完成回执；不读默认配置或凭据，HTTP 拒绝，不接普通控制。
 api_task_recurring_review.go: 验收回执仅登记一次原生内存观察；独立前台读只核对下一槽，不附带领取或运行控制。
 api_workflow_builder_source_review.go: 明示来源与目标，按相同发送范围单独请求候选；原生显式开启已准入预设，默认无来源。
 api_workflow_builder_candidate.go: 有界普通候选、显式双角色只读预览和独立摘要保存，预览模式不能走保存。
