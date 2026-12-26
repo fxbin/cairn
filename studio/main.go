@@ -1,4 +1,9 @@
-// Cairn GUI 桌面入口：Wails v3 应用壳，绑定 studio/backend.API。
+// [INPUT]: Wails 窗口、桌面门面与嵌入的前端资源。
+// [OUTPUT]: 原生就绪通知、事件和桌面服务绑定。
+// [POS]: 就绪通知仅决定界面入口。后端独立核对原生构建。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Package main 提供 Cairn Studio 桌面壳和服务模式。
 //
 // Author: fxbin
 package main
@@ -50,6 +55,7 @@ func serverPort() int {
 	return port
 }
 
+// main 组装桌面服务和窗口，在运行时就绪后通知前端。
 func main() {
 	prefs, err := desktop.NewPrefsStore()
 	if err != nil {
@@ -116,7 +122,7 @@ func main() {
 
 	// 注入宿主标记，供前端区分真实 Wails 与演示桥；不授予额外权限。
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		window.ExecJS(`window.__CAIRN_HOST__ = "wails";`)
+		window.ExecJS(`window.__CAIRN_HOST__ = "wails"; window.dispatchEvent(new Event("cairn:host-ready"));`)
 	})
 
 	// 退出有界收尾：取消运行并等待 Journal 对齐，不留下失控任务。

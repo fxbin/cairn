@@ -4,6 +4,7 @@
 用同一宿主传输连接工作台。演示桥只在显式入口使用。
 
 AGENTS.md: 桥接层成员入口。
+client.ts / types.ts / wails-api.ts: 原生关注清单仅取已投影的展示字段。HTTP 和演示桥不提供个人读取。
 browserBridge.ts: 显式演示桥使用虚构工作区，禁止从真实宿主回退。
 chatBlocks.ts: 将 Journal 回执投影到对话块。
 client.ts: 封装宿主绑定和错误传输。Task、Workflow 与旁路直接调用 App 门面；真实宿主才提供显式任务创建。

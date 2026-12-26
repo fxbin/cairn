@@ -1,4 +1,4 @@
-// [INPUT]: 个人助手命令、角色选择和本次显式授权。
+// [INPUT]: 个人助手命令、导出输入、角色选择和本次显式授权。
 // [OUTPUT]: 个人对话、工作接续、长期委托、机会探索、模型准入与中断收尾。
 // [POS]: 对话调用 App。离线查询不加载模型或项目配置。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -144,7 +144,7 @@ func (command Command) assistant(ctx context.Context, args []string, in io.Reade
 	if len(args) > 0 {
 		switch args[0] {
 		case "discover":
-			return command.assistantDiscovery(ctx, args[1:])
+			return command.assistantDiscovery(ctx, args[1:], in)
 		case "brief", "mandate":
 			return command.assistantMandate(ctx, args)
 		case "agents", "memory", "todo", "calendar", "reminder", "today":

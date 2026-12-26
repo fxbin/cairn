@@ -1,4 +1,4 @@
-// [INPUT]: 明确的探索授权、材料摘要、报告摘要和实验选择。
+// [INPUT]: 公开取材、导出流、探索授权、材料摘要、报告摘要和实验选择。
 // [OUTPUT]: 缺口、双角色报告与持久实验任务的离线计划。
 // [POS]: 只有 run 加载模型配置。adopt 只创建任务，不派发工作。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
@@ -18,18 +19,20 @@ import (
 )
 
 const discoveryUsage = `机会探索
+  cairn assistant discover source --kind case|signal|counterexample (--url <公开 HTTPS 地址> | --stdin --source <出处>) [--match <起始文字>] [--confirm <摘录摘要>]
   cairn assistant discover preview [--trial <试验名>]
   cairn assistant discover run --allow memory --confirm <材料摘要> [--trial <试验名>] [--config <文件>]
   cairn assistant discover report --id <探索编号>
   cairn assistant discover adopt --id <探索编号> --pick 1|2 --confirm <报告摘要> --workspace <目录>
 
+source 每次重新读取，只有确认摘录后才保存。不会访问模型。
 preview 离线选取 explorer 角色最新的意愿、约束、案例、信号和反例。
 run 将这份材料发给配置的模型，最多两次单轮请求，可能收费。重复试验不会自动重派。
 adopt 只创建一项用户选定、审查标为 test 的任务，不执行。所有命令支持 --state-dir 和 --json。
 `
 
 // assistantDiscovery 将离线预览、显式双角色调用和最终人工决定分开。
-func (command Command) assistantDiscovery(ctx context.Context, args []string) int {
+func (command Command) assistantDiscovery(ctx context.Context, args []string, in io.Reader) int {
 	if len(args) == 0 {
 		fmt.Fprint(command.Stderr, discoveryUsage)
 		return ExitUsage
@@ -42,10 +45,19 @@ func (command Command) assistantDiscovery(ctx context.Context, args []string) in
 	jsonOut := flags.Bool("json", false, "输出 JSON")
 	var trial, id, allow, confirm, path, workspace string
 	var pick int
+	var source app.DiscoverySource
+	var stdin bool
 	switch action {
 	case "help", "--help", "-h":
 		fmt.Fprint(command.Stdout, discoveryUsage)
 		return ExitOK
+	case "source":
+		flags.StringVar(&source.Kind, "kind", "", "材料类型")
+		flags.StringVar(&source.URL, "url", "", "公开 HTTPS 地址")
+		flags.BoolVar(&stdin, "stdin", false, "从标准输入读取已获授权的导出")
+		flags.StringVar(&source.Label, "source", "", "导出出处")
+		flags.StringVar(&source.Match, "match", "", "从匹配文字开始取材")
+		flags.StringVar(&confirm, "confirm", "", "确认摘录并写入")
 	case "preview", "run":
 		flags.StringVar(&trial, "trial", "first", "试验名")
 		if action == "run" {
@@ -87,6 +99,28 @@ func (command Command) assistantDiscovery(ctx context.Context, args []string) in
 	var report app.DiscoveryReport
 	var err error
 	switch action {
+	case "source":
+		if stdin && source.URL != "" {
+			flags.Usage()
+			return ExitUsage
+		}
+		if stdin {
+			source.Export = in
+		}
+		item, e := command.Service.ReadDiscoverySource(ctx, *state, source, confirm)
+		if e != nil {
+			return command.assistantError(e)
+		}
+		if *jsonOut {
+			return command.writeJSONOutput("source", item)
+		}
+		fmt.Fprintf(command.Stdout, "%s  %s\n%s\n摘录摘要 %s\n", item.Entry.Kind, item.Entry.Source, item.Entry.Text, item.Digest)
+		if item.RecordID == "" {
+			fmt.Fprintln(command.Stdout, "尚未保存。核对后用相同输入和 --confirm 确认。")
+		} else {
+			fmt.Fprintln(command.Stdout, "已保存", item.RecordID)
+		}
+		return ExitOK
 	case "preview":
 		p, e := command.Service.PreviewDiscovery(*state, trial)
 		if e != nil {

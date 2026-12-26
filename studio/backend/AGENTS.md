@@ -6,6 +6,8 @@ App 拥有运行、持久任务和工作流事实。
 控制器保留进程内取消句柄。桌面视图与运行控制共用 App 存活观测。
 
 AGENTS.md: 后端职责与文件入口。
+api_attention.go: 从默认个人根只读关注清单。拒绝路径输入和服务模式。
+api_attention_test.go: 在隔离用户根核对两种构建的读取边界。
 api.go: Wails 门面与装配。工作区和运行历史通过 App。
 api_files.go: 桌面文件选择、查看与受控操作入口。
 api_hooks.go: 桌面生命周期与轻量钩子偏好。
@@ -77,8 +79,8 @@ api_context_pin.go: 暴露主 Run 显式固定、查看活动元数据和撤销�
 
 api_context_compact.go: 桌面只读预览及明确双锚／前缀确认，提交只返回排队标识。
 api_goal_draft.go: Studio 只读下一批任务简报，不透出 Run 凭据或可执行命令。
-api_goal_draft_native.go: 允许通过原生绑定读取目标续批草案。
-api_goal_draft_server.go: 在后端禁用原生专属草案查询。
+api_goal_draft_native.go: 允许原生绑定读取目标续批草案和个人关注清单。
+api_goal_draft_server.go: 在后端禁用原生专属草案和个人关注清单查询。
 api_task_decision_acceptance.go: 专属实际冷核报告与 Task 完成回执，不提供普通运行或其他 Task 的控制。
 api_task_decision_acceptance_native.go: 原生专属团队验收桥可用性。
 api_task_decision_acceptance_unavailable.go: 在不可用平台关闭原生团队验收桥。

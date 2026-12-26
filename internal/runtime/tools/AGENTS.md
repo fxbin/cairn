@@ -6,6 +6,9 @@
 
 ## 成员
 
+public_source.go: 单次公开 HTTPS 取材。按实际地址拨号，禁止代理和跳转。不给模型注册工具。
+public_source_test.go: 验证地址范围、非法请求和静态文本过滤。
+
 AGENTS.md: 模块职责地图与文件成员入口。
 apply_patch.go: ApplyPatch 执行绑定旧摘要的单文件原子改写。发布前同步临时文件。
 apply_patch_test.go: 回归 ApplyPatch 执行绑定旧摘要的单文件原子改写。发布前同步临时文件。

@@ -1,0 +1,40 @@
+/* [INPUT]: Studio 双主题色板与关注清单。
+ * [OUTPUT]: 原生关注首页的双栏、窄屏单栏及键盘焦点。
+ * [POS]: 限定在 ah-page 内，首页不改动会话主题。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+.ah-page { container-type: inline-size; }
+.ah-page .ah-wrap { max-width: 1080px; margin: auto; color: var(--wb-ink); }
+.ah-header, .ah-row, .ah-meta, .ah-header button, .ah-section h2 {
+  display: flex; align-items: center; gap: 10px;
+}
+.ah-header { justify-content: space-between; padding: 2px 0 24px; border-bottom: 2px solid var(--wb-ink); }
+.ah-date { color: var(--wb-action); font-size: 13px; font-weight: 600; }
+.ah-header h1 { margin: 7px 0 0; color: var(--wb-title); font-size: 32px; line-height: 1.28; letter-spacing: -.035em; }
+.ah-header button { background: var(--wb-card); border: 1px solid var(--wb-line-strong); padding: 8px 13px; font-size: 13px; border-radius: 9px; color: var(--wb-ink); cursor: pointer; }
+.ah-grid { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: clamp(34px, 6cqw, 74px); }
+.ah-section { padding: 27px 0 20px; border-bottom: 1px solid var(--wb-line); }
+.ah-section h2 { margin: 0 0 12px; font-size: 17px; color: var(--wb-title); }
+.ah-section h2 span { color: var(--wb-muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ah-empty, .ah-meta, .ah-text small { font-size: 13px; color: var(--wb-muted); line-height: 1.65; }
+.ah-empty { margin: 6px 0; }
+.ah-row { list-style: none; width: 100%; padding: 12px 0; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.ah-row::-webkit-details-marker { display: none; }
+.ah-row:hover .ah-text strong, .ah-row:hover > span:last-child, .ah-header button:hover { color: var(--wb-action); }
+.ah-row:focus-visible, .ah-header button:focus-visible { outline: 2px solid var(--wb-action); outline-offset: 2px; }
+.ah-text { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.ah-text strong { font-size: 14px; line-height: 1.5; font-weight: 600; }
+.ah-row > span:last-child { color: var(--wb-muted); }
+.ah-section details[open] .ah-chevron { transform: rotate(180deg); }
+.ah-section code { display: block; user-select: text; overflow-wrap: anywhere; font-size: 12px; padding: 12px; border-radius: 8px; background: var(--wb-elev); }
+.ah-label { font-size: 12px; color: var(--wb-muted); background: var(--wb-elev); border-radius: 6px; padding: 4px 7px; white-space: nowrap; }
+.ah-alert .ah-label, .ah-page [role="alert"], .ah-approval, .ah-conflict, .ah-overdue { color: var(--wb-action); background: var(--wb-accent-soft); }
+.ah-page [role="alert"] { border-radius: 8px; padding: 12px; }
+.ah-test, .ah-clear { color: var(--wb-moss); background: var(--wb-moss-soft); }
+.ah-meta { margin-top: 25px; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.ah-meta p { margin: 0; width: 100%; }
+@container (max-width: 670px) {
+  .ah-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .ah-header h1 { font-size: 26px; }
+  .ah-section { padding: 20px 0 14px; }
+}

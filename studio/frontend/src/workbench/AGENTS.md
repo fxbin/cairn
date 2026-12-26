@@ -4,6 +4,9 @@
 工作台组件消费 desktop 门面。Workflow 历史来自 App；对话草案经用户显式确认。
 
 AGENTS.md: 工作台入口与成员。
+AttentionHome.tsx: 汇总工作区审批、异常与个人清单。只跳转和展开来源。
+AttentionHome.test.tsx: 核对审批去重、刷新失败与会话跳转。
+attention.css: 工作台主题下的宽屏双栏与窄屏单栏。
 CapabilitySettings.tsx: 可选能力发现及工作区设置。 六类读取与导航计数共用快照口径，读取失败不显示零条或旧记录。
 ChangesReviewPanel.tsx: 工作区变更及文件查看；差异正文按工作区、范围及最新请求绑定。
 CommandPalette.tsx: 工作台命令查找与界面路由。

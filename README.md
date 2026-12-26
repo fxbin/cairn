@@ -78,7 +78,7 @@ provider:
 
 ### 跨会话记忆与探索
 
-只有用户明确录入的条目进入个人记忆。可选类型为意愿 `intent`、约束 `constraint`、偏好 `preference`、背景 `background`、案例 `case`、信号 `signal` 和反例 `counterexample`。案例、信号和反例须写明 `--source`。来源由用户提供，系统不会自动查证。
+只有用户明确录入或核对后确认的条目进入个人记忆。可选类型为意愿 `intent`、约束 `constraint`、偏好 `preference`、背景 `background`、案例 `case`、信号 `signal` 和反例 `counterexample`。案例、信号和反例须写明 `--source`。来源由用户提供，系统不会自动查证。
 
 ```bash
 ./cairn assistant memory add --agent explorer --kind intent --text "探索不依赖开发软件的生意"
@@ -111,7 +111,7 @@ provider:
 ./cairn assistant mandate list
 ```
 
-标题说明职责，实际读取范围由类别和指定任务决定。上例授权读取这两类全部本地记录。创建时可同时绑定一个目标任务。首次检查立即到期，创建本身不开始值守。下列命令中的编号和修订来自创建结果、`list` 或 `status`。若绑定任务，`tick` 和 `watch` 还要传入原 `--workspace`。
+标题说明职责，实际读取范围由类别和指定任务决定。上例授权读取这两类全部本地记录。创建时可同时绑定一个目标任务。首次检查立即到期，创建本身不开始值守。下列命令中的编号和修订来自创建结果、`list` 或 `status`。若绑定任务，`tick`、`watch` 和 `start` 还要传入原 `--workspace`。
 
 ```bash
 ./cairn assistant mandate tick --id <委托编号>
@@ -123,15 +123,45 @@ provider:
 ```
 
 - `tick` 到期时检查一次。未到期不扣次数，错过多个周期只查当前情况。检查和控制都会推进修订。暂停后可恢复，撤销不可恢复。
-- `watch` 只在前台运行，首份观察及结果变化时输出。关闭进程即停止。单次值守最多 24 小时，委托最多有效 90 天、512 次检查。检查间隔从 1 秒到 30 天。只读检查不会调用模型、启动宿主、执行任务或安装定时服务。
+- `watch` 只在前台运行，首份观察及结果变化时输出。关闭进程即停止。单次值守最多 24 小时，委托最多有效 90 天、512 次检查。检查间隔从 1 秒到 30 天。只读检查不会调用模型、执行任务或安装定时服务。
 - 来源分别标记为 `checked`、`missing`、`unavailable`、`not_requested`。缺失或不可用时返回 `unknown`，仍展示已知事项。只有已核对的范围内没有需处理项才返回 `clear`。过期、撤销、未检查或已错过下次检查时间都不能拿旧结论当现状。
 - 委托检查只保存时间、结果、数量与摘要。用 `status --json` 核对历史。委托不会复制被删除的日程正文。需要重新查看当前事项时运行 `brief`。
+
+### 关闭终端后继续检查
+
+在 macOS 或 Linux 上，用已核对的修订启动一个独立进程。它只检查这一项委托。首次查询 `host` 显示 `not_started`，启动后显示 `leased`。持锁只表示宿主占用值守位置。请用 `status` 核对实际检查和最新修订。
+
+```bash
+./cairn assistant mandate start --id <委托编号> --revision <当前修订>
+./cairn assistant mandate host --id <委托编号> --json
+./cairn assistant mandate status --id <委托编号> --json
+```
+
+关闭终端后继续运行，到期或用完次数即结束。`pause` 或 `revoke` 使旧值守失效。暂停后先 `resume`，再用新修订 `start`。撤销不可恢复。没有收到启动确认时，先查 `host` 和 `status`。若显示 `interrupted` 或 `failed`，核对原因和剩余额度后手动 `start`。进程保留已记录的历史，不补跑错过的周期。重启电脑后不会自启。其他平台可用前台 `watch`。
+
+### Studio 今日关注
+
+原生 Studio 默认打开「今日关注」。左栏集中显示当前工作区的审批、异常和待选实验。点击会话或工作流查看原始记录。右栏显示今日安排、委托和未覆盖来源。点击「刷新」重新核对。首页不批准操作、不立项、不调用模型。
+
+个人清单读取默认用户状态根。自选 `--state-dir` 的资料仍用 CLI 查询。最多核对最近更新的 12 份报告。材料已撤回、到期或变化时，只提示复查。HTTP 和演示界面不读取个人清单。
+
+### 选取公开材料和授权导出
+
+用 `discover source` 预览一条 `case`、`signal` 或 `counterexample`。可用 `--match` 指定摘录起点。先看输出的文字和出处，再用同一输入追加 `--confirm <摘录摘要>`。确认时重新读取，只有角色、类别、出处和摘录一致才写入 `explorer`。重复确认同一有效条目不会增加记录或延长有效期。
+
+```bash
+./cairn assistant discover source --kind case --url 'https://example.org/'
+./cairn assistant discover source --kind signal --stdin --source "已授权访谈 12 月" --match "反馈" < export.txt
+./cairn assistant discover source --kind signal --stdin --source "已授权访谈 12 月" --match "反馈" --confirm <摘录摘要> < export.txt
+```
+
+仅提交可公开访问且不含密钥的 HTTPS 地址。程序直连公开 IPv4 的标准端口，不用代理、登录信息或重定向，不接受查询参数和片段。若网络使用保留网段，请改用获授权的文本导出。单次读取上限 256 KiB，接受 UTF-8 纯文本、Markdown、CSV、JSON 和静态网页。导出按纯文本处理。合并空白后从首次匹配处取最多 512 字节。确认范围只覆盖显示的摘录和出处。网页内容未经事实核查，保存不会触发模型请求。
 
 ### 从案例和反例到一项可执行的实验
 
 探索有三个步骤。先在本地核对材料，再明确允许模型提出和审查方案，最后由用户决定是否立项。所有命令使用同一 `--state-dir`。如果未指定，则都使用默认状态根。
 
-**1. 离线核对材料。** 先录入上文的意愿和约束。再把以下占位文字替换为自己的观察和出处。请在出处中写明观察日期。系统记录的是录入时间，无法自动核实原始内容。
+**1. 离线核对材料。** 先录入上文的意愿和约束。若已通过取材命令保存案例、信号和反例，直接运行预览。手工录入时把以下占位文字替换为自己的观察和出处。请在出处中写明观察日期。系统记录的是录入时间，无法自动核实原始内容。
 
 ```bash
 ./cairn assistant memory add --agent explorer --kind case --text "实际交付了什么，谁为它付费" --source "对标账号、原帖和观察日期"
