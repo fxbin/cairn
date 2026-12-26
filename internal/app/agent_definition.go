@@ -1,5 +1,5 @@
 // [INPUT]: 运行预设、内置工作台角色或用户显式选择的助手定义。
-// [OUTPUT]: 引擎角色、宿主能力范围和助手专用配置。
+// [OUTPUT]: 引擎角色、助手显式授权及受配置约束的只读工具预算。
 // [POS]: App 选择可用端口。配置正文不决定权限和凭据来源。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -7,6 +7,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/fxbin/cairn/internal/capabilities/workbench/assistant"
 	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/config"
@@ -33,6 +35,11 @@ func PersonalAssistant() contract.AgentDefinition { return assistant.Definition(
 
 // AssistantConfig 在任何状态写入前核对角色及能力，隔离工作区配置。
 func AssistantConfig(base config.Config, definition contract.AgentDefinition) (config.Config, error) {
+	return AssistantConfigWithAccess(base, definition, nil)
+}
+
+// AssistantConfigWithAccess 每类显式授权的只读工具最多增加一个总调用名额。用户预算优先。
+func AssistantConfigWithAccess(base config.Config, definition contract.AgentDefinition, access []contract.AgentCapability) (config.Config, error) {
 	d, err := config.ResolveAssistantDefinition(definition)
 	if err != nil {
 		return config.Config{}, err
@@ -43,6 +50,12 @@ func AssistantConfig(base config.Config, definition contract.AgentDefinition) (c
 	}
 	cfg.Preset = config.PresetAssistant
 	cfg.Agent = &d
+	cfg.AssistantAccess = slices.Clone(access)
+	count := len(access)
+	if slices.Contains(access, contract.CapabilityMemory) {
+		count--
+	}
+	cfg.Budget.MaxToolCalls = min(base.Budget.MaxToolCalls, max(1, count))
 	cfg.Prompt.Resolved = d.Instructions
 	cfg.Context.MaxPromptTokens = min(base.Context.MaxPromptTokens, cfg.Context.MaxPromptTokens, cfg.Budget.MaxInputTokens)
 	if err = config.Validate(cfg); err != nil {

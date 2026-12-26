@@ -1,4 +1,4 @@
-// [INPUT]: 已核验的角色定义、宿主环境和能力范围。
+// [INPUT]: 已核验的角色定义、宿主环境和已授权的个人快照。
 // [OUTPUT]: 按状态目录绑定普通模型发送回执，提供统一 Boot 和同实例的授权、历史及资源所有权。
 // [POS]: 唯一组合根；钩子校验先于运行资源创建。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -138,7 +138,7 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 			return nil, err
 		}
 	}
-	if !config.ToolFreePreset(cfg.Preset) {
+	if !config.IsolatedPreset(cfg.Preset) {
 		boot.ExecTool, err = execToolFor(workspace, cfg)
 		if err != nil {
 			return nil, err
@@ -171,7 +171,7 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 	// 从不启动命令的装配不创建目录。普通命令与诊断共用此 Home。MCP
 	// 拿到此前复制的 execTool 值。
 	execTool := boot.ExecTool
-	if !config.ToolFreePreset(cfg.Preset) {
+	if !config.IsolatedPreset(cfg.Preset) {
 		boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
 	}
 	provider, err := service.withModelState(stateDir).provider(cfg, workspace.Root)
@@ -184,11 +184,18 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 		return nil, bootAssemblyFailure(boot, err)
 	}
 	boot.Artifacts = artifacts
-	if config.ToolFreePreset(cfg.Preset) {
-		// 保留原空目录指纹。执行环境不持有工作区、命令、补丁或可选能力。
-		boot.Registry, err = tools.NewRegistry()
-		if err != nil {
-			return nil, bootAssemblyFailure(boot, err)
+	if config.IsolatedPreset(cfg.Preset) {
+		// 只有独立助手入口可以绑定本轮个人快照。其余隔离运行沿用空目录。
+		if len(cfg.AssistantAccess) > 0 {
+			if service.personalRegistry == nil {
+				return nil, bootAssemblyFailure(boot, errors.New("missing personal access snapshot"))
+			}
+			boot.Registry = service.personalRegistry
+		} else {
+			boot.Registry, err = tools.NewRegistry()
+			if err != nil {
+				return nil, bootAssemblyFailure(boot, err)
+			}
 		}
 		boot.Loop = configuredLoop(journal, provider, boot.Registry, nil, nil, artifacts, cfg, onEvent, tools.Workspace{}, nil)
 		boot.bindProviderLimits()

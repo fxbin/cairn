@@ -1,5 +1,5 @@
 // [INPUT]: 依赖快照、Run 服务、工作区身份和 Provider 准入。
-// [OUTPUT]: 旁路讨论生命周期和无工具宿主共用的预算及准入边界。
+// [OUTPUT]: 旁路讨论生命周期和隔离宿主共用的预算及准入边界。
 // [POS]: 旁路使用独立状态根和锁。来源只在首次启动时读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -464,9 +464,9 @@ func (sideSessionObservation) Observation() (string, error) {
 	return contract.ProjectInstructionDigest([]byte("cairn:side-session:no-workspace-observation:v1")), nil
 }
 
-// runAdmissionStateDir 保护无工具入口，按宿主定位已有的 Provider 准入证据。
+// runAdmissionStateDir 保护隔离入口，按宿主定位已有的 Provider 准入证据。
 func runAdmissionStateDir(configuration config.Config, stateDir string, sideAdmission *string) (string, error) {
-	if !config.ToolFreePreset(configuration.Preset) {
+	if !config.IsolatedPreset(configuration.Preset) {
 		return stateDir, nil
 	}
 	if sideAdmission == nil {

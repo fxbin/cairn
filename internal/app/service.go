@@ -1,4 +1,4 @@
-// [INPUT]: 模型发送记录、隔离会话准入根及已核验的执行配置。
+// [INPUT]: 模型发送记录、隔离会话准入根与可选的只读资料快照。
 // [OUTPUT]: 提供新运行、前情与Journal驱动结果。
 // [POS]: 普通运行与脚本步骤共用创建锁。在创建事件绑定分配、验收制品和可选工作流请求上限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -19,6 +19,7 @@ import (
 	"github.com/fxbin/cairn/internal/core/agent"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
+	"github.com/fxbin/cairn/internal/runtime/tools"
 )
 
 var (
@@ -41,6 +42,8 @@ type EventSink func(domain.Event)
 
 // Service 组合应用层用例所需的可替换 Provider 构造器。
 type Service struct {
+	// personalRegistry 只由 AskAssistant 在当次 Service 副本中设置。
+	personalRegistry      *tools.Registry
 	modelStateDir         string
 	residentMiniMaxPermit *residentMiniMaxMutationPermitV1
 	NewProvider           func(config.Config) (ports.Provider, error)
@@ -94,7 +97,7 @@ type RunOptions struct {
 	workflowLink   *workflowRunLink
 	// taskParallelV2 只由实际 V2 原子领取的私有协调器装配。
 	taskParallelV2 *taskParallelRunV2
-	// sideAdmissionStateDir 定位无工具宿主的准入根，不改变本次写入根。
+	// sideAdmissionStateDir 定位隔离宿主的准入根，不改变本次写入根。
 	sideAdmissionStateDir *string
 }
 
@@ -391,7 +394,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		if err := enforceSubagentToolNarrowing(ctx, boot.Journal, boot.Artifacts, boot.WorkspaceHash, boot.Registry, options); err != nil {
 			return RunResult{}, err
 		}
-	} else if options.taskParallelV2 == nil && options.Config.Preset != config.PresetMinimal && !config.ToolFreePreset(options.Config.Preset) && options.workflowScript == nil {
+	} else if options.taskParallelV2 == nil && options.Config.Preset != config.PresetMinimal && !config.IsolatedPreset(options.Config.Preset) && options.workflowScript == nil {
 		// 模型侧委派仅绑定根运行（子运行不嵌套委派）；回调复用本次装配的
 		// Journal 与配置，父 Loop 在工具执行期间阻塞等待子终态或审批暂停。
 		// 异步委派显式启用时装配进程内运行时：子完成信号登记表接入父 Loop，
@@ -421,7 +424,7 @@ func (service Service) run(ctx context.Context, options RunOptions, bind func(*B
 		return RunResult{}, err
 	}
 	var projectInstructionsRef *contract.Ref
-	if !config.ToolFreePreset(options.Config.Preset) {
+	if !config.IsolatedPreset(options.Config.Preset) {
 		projectInstructionsRef, err = freezeProjectInstructions(boot.Workspace, boot.Artifacts, options.DisableUserInstructions)
 		if err != nil {
 			return RunResult{}, err

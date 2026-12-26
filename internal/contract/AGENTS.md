@@ -7,7 +7,7 @@
 ## 成员
 
 AGENTS.md: 合同职责地图与成员入口。
-agent_definition.go: AgentDefinition 校验角色和宿主可用能力。按规范顺序生成定义摘要。
+agent_definition.go: AgentDefinition 校验角色、宿主能力和个人资料类别。按规范顺序生成定义摘要。
 artifact_ref.go: Ref 定义内容寻址制品引用。字段顺序绑定历史事件。
 artifact_ref_test.go: 回归 Ref 定义内容寻址制品引用。字段顺序绑定历史事件。
 authorization_constraint.go: AuthorizationConstraint只表达效果与说明。不携带审批或执行身份。

@@ -1,4 +1,4 @@
-// [INPUT]: 宿主定义、应用配置、组合工具视图与能力实例。
+// [INPUT]: 宿主定义、个人只读快照、工作区工具视图与能力实例。
 // [OUTPUT]: 装配禁止重发未知模型尝试的执行循环、历史投影、释放参与者和 Core 端口。
 // [POS]: 运行与恢复共用的 Loop 接线，缺失能力源失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -21,6 +21,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
 	"github.com/fxbin/cairn/internal/capabilities/mcp"
+	"github.com/fxbin/cairn/internal/capabilities/personal"
 	"github.com/fxbin/cairn/internal/capabilities/skills"
 	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/config"
@@ -220,7 +221,12 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		if configuration.Preset == config.PresetAssistant {
 			observer = assistantObservation{}
 		}
-		return configuredEngine(journal, provider, agent.TextEnvironment(observer), definition.Instructions, artifacts, configuration, onEvent)
+		env := agent.TextEnvironment(observer)
+		if configuration.Preset == config.PresetAssistant && len(configuration.AssistantAccess) > 0 && len(registry.Names()) > 0 {
+			env.Tools = registry
+			env.Gate = personal.ReadGate{Names: registry.Names()}
+		}
+		return configuredEngine(journal, provider, env, definition.Instructions, artifacts, configuration, onEvent)
 	}
 	var registryPort agent.ToolRegistry = registry
 	if configuration.Preset == config.PresetMinimal {

@@ -5,12 +5,12 @@
 
 runtime_host_fixture_json.go: 原 V2 固定内联 JSON 严格解析，公共解析核仅接受显式闭合固定命令，不加载默认配置、文件提示或凭据。
 runtime_host_parallel_batch_fixture_json.go: 批第一/第二项原始配置直接严格解析，只接两种明确固定命令。第二项配置仅供冻结身份核验，不授权运行。
-agent_definition.go: 有界解码单份 YAML。助手预览和执行共用能力清单。
-config.go: 定义执行配置与安全默认值。Agent 字段不从 YAML 解码。
+agent_definition.go: 发现用户目录中的单层角色文件。预览和执行共用能力范围。校验独立只读授权。
+config.go: 定义执行配置与安全默认值。角色和本次访问权不从连接 YAML 解码。
 config_load.go: 合并配置和来源。助手不查找项目配置，不展开提示文件。
-config_fingerprint.go: 将助手定义摘要纳入运行身份。缺省时沿用旧编码。
+config_fingerprint.go: 将助手定义摘要和授权类别纳入运行身份。缺省时沿用旧编码。
 config_resolve.go: 解析模型预设与覆盖优先级。工作区预设不开放助手入口。
-config_validate.go: 校验连接与预算。无工具宿主禁止可执行能力。
+config_validate.go: 校验连接与预算。隔离宿主禁止工作区工具。个人授权须属于所选角色。
 config_test.go: 核对配置装载、校验和指纹兼容。
 config_async_delegate_test.go: 验证异步委派开关对配置和指纹的影响。
 mcp.go: 校验服务器身份、传输配置和执行边界。
