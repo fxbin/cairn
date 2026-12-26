@@ -28,7 +28,7 @@ const text = (value: unknown): value is string =>
 const optionalText = (value: unknown) => value == null || typeof value === "string";
 
 /** App 负责报告事实；桌面仍拒绝不能安全呈现的畸形传输结构。 */
-function validReportShape(value: unknown): boolean {
+export function validReportShape(value: unknown): boolean {
   if (!record(value) || !record(value.evaluation) || value.evaluation.verdict !== "passed" ||
       !Array.isArray(value.evaluation.criteria) || value.evaluation.criteria.length === 0 ||
       !value.evaluation.criteria.every((row) => record(row) && text(row.criterion_id) && text(row.verdict) &&

@@ -68,6 +68,12 @@ import type {
   DecisionAcceptanceCommitRequest,
   DecisionAcceptanceView,
   BoundedConsentView,
+  NativeBoundedAcceptanceRequest,
+  NativeBoundedAcceptanceView,
+  NativeBoundedRunReadRequest,
+  NativeBoundedRunStartRequest,
+  NativeBoundedRunAck,
+  NativeBoundedRunView,
   NativeBoundedConsentBundleRequest,
   NativeBoundedConsentChoiceRequest,
   TaskDetail,
@@ -359,6 +365,16 @@ export const desktop = {
     bridgeMode() === "wails" ? call(() => DesktopAPI.AcceptDecisionAndComplete(request))
       : Promise.reject(new Error("当前连接不支持团队专属验收。")),
   nativeBoundedConsentAvailable: () => bridgeMode() === "wails",
+  readNativeBoundedAcceptance: (request: NativeBoundedRunReadRequest): Promise<NativeBoundedAcceptanceView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadNativeBoundedAcceptance(request)) : Promise.reject(new Error("当前连接不支持本机限定验收。")),
+  acceptNativeBoundedTask: (request: NativeBoundedAcceptanceRequest): Promise<NativeBoundedAcceptanceView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.AcceptNativeBoundedTask(request)) : Promise.reject(new Error("当前连接不支持本机限定验收。")),
+  readNativeBoundedRun: (request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadNativeBoundedRun(request)) : Promise.reject(new Error("当前连接不支持本机限定运行。")),
+  startNativeBoundedRun: (request: NativeBoundedRunStartRequest): Promise<NativeBoundedRunAck> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.StartNativeBoundedRun(request)) : Promise.reject(new Error("当前连接不支持本机限定运行。")),
+  stopNativeBoundedRun: (request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunAck> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.StopNativeBoundedRun(request)) : Promise.reject(new Error("当前连接不支持本机限定运行。")),
   boundedConsentAvailable: (): Promise<boolean> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.NativeBoundedConsentAvailable()) : Promise.resolve(false),
   readNativeBoundedConsent: (request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView> =>

@@ -12,5 +12,6 @@ workflow_decision_delivery_v2.go: 独立 schema1→4 准备及原 Created 后的
 workflow_decision_delivery_acceptance_v1.go: 明确用户接受和专属完成仅合并为 schema4→5 的一次 Task CAS；内联接受凭据绑定原 Task3、Goal、工作流29及独立报告坐标，清空剩余项，不改原绑定、工作流或父目标。
 sqlite/: 以版本比较持久化任务事实，原子提交分配。
 workflow_decision_delivery_bounded_v3.go: 专属 Task schema6 准备1→2 与挂接2→3，原 Goal、计划、Grant 物理身份及时间坐标冻结；无普通完成、迁移、验收或记忆授权。
+workflow_decision_delivery_bounded_acceptance_v3.go: 专属 Task schema7、明确人工接受 v2 凭据与一次3→4完成 CAS；还原原 Task3 只作语义核验，不允许通用完成、授权或 Goal 推进。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

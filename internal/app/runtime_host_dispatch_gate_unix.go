@@ -34,7 +34,7 @@ func AcquireHostControlDispatchGate(ctx context.Context, root *os.Root, required
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	for bounded.Err() == nil {
-		held, err := lock.AcquireExisting(filepath.Join(root.Name(), HostControlDispatchLock))
+		held, err := lock.AcquireExistingPinned(filepath.Join(root.Name(), HostControlDispatchLock), info)
 		if err == nil {
 			current, statErr := os.Lstat(filepath.Join(root.Name(), HostControlDispatchLock))
 			if statErr != nil || !os.SameFile(info, current) {

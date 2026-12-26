@@ -81,14 +81,22 @@ func deriveWorkerDecisionDeliveryBoundedTaskV3(ctx context.Context, input TaskSc
 		return z, errors.Join(ErrTaskConflict, e)
 	}
 	current, assign, _, h, e := readTaskContextRecord(ctx, scope, row.TaskID)
-	if e != nil || h != hash || len(assign) != 0 || !decisionDeliverySyntheticTaskExactV2(current, WorkerDecisionDeliverySyntheticTaskDefinitionV2()) ||
-		phase < 0 || phase > 2 || afterWrite && phase != 2 || current.Revision != row.Plan.TaskRevision+uint64(phase) {
+	if e != nil || h != hash || len(assign) != 0 || phase < 0 || phase > 3 || afterWrite && phase < 2 || phase == 3 && !afterWrite || current.Revision != row.Plan.TaskRevision+uint64(phase) {
 		return z, errors.Join(ErrTaskConflict, e)
 	}
-	if phase == 0 && (current.SchemaVersion != task.SchemaVersion || current.WorkflowBinding != nil) || phase != 0 && (current.SchemaVersion != task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || !current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3()) {
+	planTask := current
+	if phase == 3 {
+		if current.SchemaVersion != task.WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 || current.State != task.Completed {
+			return z, ErrTaskConflict
+		}
+		planTask, e = task.WorkerDecisionThroughReviewBoundedPriorTaskV3(current)
+		if e != nil {
+			return z, e
+		}
+	} else if phase == 0 && (current.SchemaVersion != task.SchemaVersion || current.WorkflowBinding != nil) || phase != 0 && (current.SchemaVersion != task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || !current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3()) {
 		return z, ErrTaskConflict
 	}
-	if current.ValidateSchema() != nil {
+	if current.ValidateSchema() != nil || !decisionDeliverySyntheticTaskExactV2(planTask, WorkerDecisionDeliverySyntheticTaskDefinitionV2()) {
 		return z, ErrTaskConflict
 	}
 	store, e := openWorkflowStoreReadOnly(scope.StateDir, hash)
@@ -103,7 +111,7 @@ func deriveWorkerDecisionDeliveryBoundedTaskV3(ctx context.Context, input TaskSc
 	if e != nil {
 		return z, e
 	}
-	if e = decisionDeliveryDefinitionExactV2(current, def, row.Plan); e != nil {
+	if e = decisionDeliveryDefinitionExactV2(planTask, def, row.Plan); e != nil {
 		return z, e
 	}
 	goalDigest, e := task.WorkerDecisionDeliveryTaskDigestV3(goal)
@@ -123,7 +131,7 @@ func deriveWorkerDecisionDeliveryBoundedTaskV3(ctx context.Context, input TaskSc
 	}
 	if phase != 0 {
 		expected := decisionDeliveryBoundedTaskBindingV3(r)
-		if phase == 2 {
+		if phase >= 2 {
 			if current.WorkflowBinding.DecisionThroughReviewBounded.Consent == nil || current.WorkflowBinding.DecisionThroughReviewBounded.PreparedUpdatedAt == nil {
 				return z, ErrTaskConflict
 			}
