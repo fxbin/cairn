@@ -25,6 +25,7 @@ type DirectoryPicker func(title, defaultPath string) (string, error)
 // 注意：事件出口与目录对话框由桌面入口注入，不导出为前端可调用方法。
 type API struct {
 	recurringReview taskRecurringReviewSlot
+	boundedConsent  nativeBoundedConsentBridge
 	service         app.Service
 	controller      *RunController
 	prefs           *PrefsStore

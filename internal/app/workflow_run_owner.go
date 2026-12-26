@@ -127,6 +127,9 @@ func journalMarksWorkflowRunFrom(ctx context.Context, journal ports.Journal, wor
 	if events[0].Type != domain.EventRunCreated || events[0].WorkspaceHash != workspaceHash || events[0].RunID != runID {
 		return false, fmt.Errorf("%w: invalid run creation while checking workflow ownership", ErrStateCorrupt)
 	}
+	if hasBoundedWorkflowApprovalEventV1(events) {
+		return true, nil
+	}
 	return runCreationMarksWorkflow(events[0])
 }
 
@@ -199,7 +202,7 @@ func rejectTaskParallelControlEventsV2(stateDir, hash string, events []domain.Ev
 	if first.Type != domain.EventRunCreated || first.WorkspaceHash != hash || json.Unmarshal(first.Payload, &created) != nil {
 		return ErrStateCorrupt
 	}
-	if created.TaskRef != nil && (created.TaskRef.MediaType == taskParallelProgramPlanMediaTypeV2 || created.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || created.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 || isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) || isDecisionDeliveryGenericExcludedMedia(created.TaskRef.MediaType)) {
+	if hasBoundedWorkflowApprovalEventV1(events) || created.TaskRef != nil && (created.TaskRef.MediaType == taskParallelProgramPlanMediaTypeV2 || created.TaskRef.MediaType == taskParallelBatchRunMediaTypeV1 || created.TaskRef.MediaType == taskParallelBatchProgramMediaTypeV1 || isTaskParallelBatchSecondRunMediaV2(created.TaskRef.MediaType) || isDecisionDeliveryGenericExcludedMedia(created.TaskRef.MediaType)) {
 		return ErrWorkflowRunControlled
 	}
 	if created.TaskRef == nil || created.TaskRef.MediaType != workflowRunLinkMediaType {
@@ -217,7 +220,7 @@ func rejectTaskParallelControlEventsV2(stateDir, hash string, events []domain.Ev
 	if json.Unmarshal(raw, &marker) != nil {
 		return ErrStateCorrupt
 	}
-	if marker.PlanMode == workflow.TaskParallelPlanMode || marker.PlanMode == workflow.TaskParallelBatchModeV1 || marker.PlanMode == workflow.TaskParallelBatchSecondModeV2 || marker.PlanMode == workflow.TaskParallelDecisionDeliveryModeV1 || marker.PlanMode == workflow.TaskParallelDecisionDeliveryModeV2 || workflow.IsTaskParallelWorkflowIDV2(marker.WorkflowID) {
+	if marker.PlanMode == workflow.TaskParallelPlanMode || marker.PlanMode == workflow.TaskParallelBatchModeV1 || marker.PlanMode == workflow.TaskParallelBatchSecondModeV2 || marker.PlanMode == workflow.TaskParallelDecisionDeliveryModeV1 || marker.PlanMode == workflow.TaskParallelDecisionDeliveryModeV2 || marker.PlanMode == workflow.TaskParallelDecisionDeliveryModeV3 || workflow.IsTaskParallelWorkflowIDV2(marker.WorkflowID) {
 		return ErrWorkflowRunControlled
 	}
 	return nil
@@ -246,14 +249,26 @@ func rejectTaskParallelReservationV2(ctx context.Context, stateDir, workspaceHas
 	return nil
 }
 
-// isDecisionDeliveryGenericExcludedWorkflowV1 只识别两代专属保留实例前缀；即使身份不完整，也不能回退旧通用入口。
+// isDecisionDeliveryGenericExcludedWorkflowV1 只识别专属保留实例前缀；即使身份不完整，也不能回退旧通用入口。
 func isDecisionDeliveryGenericExcludedWorkflowV1(id workflow.ID) bool {
-	return strings.HasPrefix(string(id), workflow.TaskParallelDecisionDeliveryWorkflowIDPrefixV1) || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(id)
+	return strings.HasPrefix(string(id), workflow.TaskParallelDecisionDeliveryWorkflowIDPrefixV1) || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(id) || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV3(id)
 }
 
 // isDecisionDeliveryGenericExcludedMedia 只识别专属创建标记，既不解引用也不授予权限。
 func isDecisionDeliveryGenericExcludedMedia(media string) bool {
-	return media == taskParallelDecisionDeliveryRunMediaTypeV1 || media == taskParallelDecisionThroughReviewRunMediaTypeV2 || media == taskParallelDecisionThroughReviewProgramMediaTypeV2
+	return media == taskParallelDecisionDeliveryRunMediaTypeV1 || media == taskParallelDecisionThroughReviewRunMediaTypeV2 || media == taskParallelDecisionThroughReviewProgramMediaTypeV2 ||
+		media == taskParallelDecisionThroughReviewBoundedRunMediaTypeV3 || media == taskParallelDecisionThroughReviewBoundedProgramMediaTypeV3
+}
+
+// hasBoundedWorkflowApprovalEventV1 即使创建媒体缺损或错误，已存在的新授权事件也不是普通运行依据。
+// 仅作拒绝标记，不解码授权正文，不赋予控制、来源或记忆资格。
+func hasBoundedWorkflowApprovalEventV1(events []domain.Event) bool {
+	for _, event := range events {
+		if event.Type == domain.EventApprovalGrantedBoundedV1 {
+			return true
+		}
+	}
+	return false
 }
 
 // rejectTaskParallelDecisionDeliveryMediaV1 是专属来源的负向检查。不解引用提示制品，不推断执行权。
@@ -267,13 +282,13 @@ func rejectTaskParallelDecisionDeliveryMediaV1(events []domain.Event) error {
 	if events[0].Type != domain.EventRunCreated || json.Unmarshal(events[0].Payload, &created) != nil {
 		return ErrStateCorrupt
 	}
-	if created.TaskRef != nil && isDecisionDeliveryGenericExcludedMedia(created.TaskRef.MediaType) {
+	if hasBoundedWorkflowApprovalEventV1(events) || created.TaskRef != nil && isDecisionDeliveryGenericExcludedMedia(created.TaskRef.MediaType) {
 		return ErrWorkflowRunControlled
 	}
 	return nil
 }
 
-// rejectTaskParallelDecisionDeliveryReservationV1 保留旧模式来源语义，只禁止两代专属领取（包括尚未有 Journal 或错误旧媒体的领取）。
+// rejectTaskParallelDecisionDeliveryReservationV1 保留旧模式来源语义，只禁止专属领取（包括尚未有 Journal 或错误旧媒体的领取）。
 func rejectTaskParallelDecisionDeliveryReservationV1(ctx context.Context, stateDir, workspaceHash string, id domain.RunID) error {
 	if id == "" {
 		return nil
@@ -294,6 +309,13 @@ func rejectTaskParallelDecisionDeliveryReservationV1(ctx context.Context, stateD
 		return ErrWorkflowRunControlled
 	}
 	reserved, err = store.HasTaskParallelDecisionDeliveryRunReservationV2(ctx, workspaceHash, id)
+	if err != nil {
+		return err
+	}
+	if reserved {
+		return ErrWorkflowRunControlled
+	}
+	reserved, err = store.HasTaskParallelDecisionDeliveryRunReservationV3(ctx, workspaceHash, id)
 	if err != nil {
 		return err
 	}

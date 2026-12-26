@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
@@ -614,7 +615,7 @@ func verificationOperations(events []domain.Event, verification incompleteVerifi
 			if record, found := records[operationID]; found {
 				record.approvalRequested = true
 			}
-		case domain.EventApprovalGranted:
+		case domain.EventApprovalGranted, domain.EventApprovalGrantedBoundedV1:
 			record, found := records[operationID]
 			if !found {
 				continue
@@ -1383,7 +1384,15 @@ func (loop *Loop) executeVerificationCommand(ctx context.Context, projection *do
 	if err := loop.append(ctx, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(loop.startedOperationPayload("exec_command", contract.SideEffectProcess, false))}); err != nil {
 		return err
 	}
+	return loop.executeStartedVerificationCommandV1(ctx, projection, input, turnID, operationID, command, beforeObservation, proposal, time.Time{}, time.Time{})
+}
+
+// executeStartedVerificationCommandV1 复用真实已启动固定验证操作；新模式在专属门内先确认 started。
+func (loop *Loop) executeStartedVerificationCommandV1(ctx context.Context, projection *domain.RunProjection, input RunInput, turnID domain.TurnID, operationID domain.OperationID, command VerificationCommand, beforeObservation string, proposal verificationProposalPayload, grantExpiresAt, grantDeadline time.Time) error {
 	commandContext := loop.withProcessStartObserver(ports.WithFixedVerificationCommand(ctx), projection)
+	if !grantExpiresAt.IsZero() && (ctx.Err() != nil || !boundedApprovalDeadlineCurrentV1(time.Now(), grantDeadline, grantExpiresAt)) {
+		return errBoundedApprovalV1
+	}
 	result := redactToolResult(loop.Tools.Execute(commandContext, "exec_command", command.Arguments))
 	if result.Code == contract.CodeTerminationUnconfirmed {
 		return &ports.WaitingReconcileError{RunID: input.RunID, OperationID: operationID, Reason: result.Preview}

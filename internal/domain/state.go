@@ -60,6 +60,9 @@ type RunProjection struct {
 	PendingOperation              *PendingOperation
 	unfinishedVerification        *TurnID
 	unfinishedVerificationID      string
+	boundedApprovalMediaV1        string
+	boundedApprovalUsedV1         bool
+	boundedApprovalExpiresAtV1    time.Time
 	operationFingerprints         map[OperationID]string
 	reconciledFingerprints        map[string]struct{}
 	operations                    map[OperationID]*operationRecord
@@ -201,10 +204,15 @@ const (
 
 // operationRecord 记录回放时验证操作合法性所需的最小内部事实。
 type operationRecord struct {
-	turnID             TurnID
-	state              operationState
-	requiresToolResult bool
-	toolResultAppended bool
+	turnID                  TurnID
+	state                   operationState
+	requiresToolResult      bool
+	boundedProposalV1       boundedApprovalProposalV1
+	boundedAskSequenceV1    uint64
+	boundedAskHashV1        string
+	boundedGrantedV1        bool
+	boundedGrantExpiresAtV1 time.Time
+	toolResultAppended      bool
 	// ToolName 与 SideEffectClass 在 operation_started 时记录，供恢复器定位
 	// 只读并行中断窗口；不进入公开投影。
 	toolName        string
@@ -473,6 +481,7 @@ func (projection *RunProjection) Apply(event Event) error {
 		if err := payload.Build.Validate(); err != nil {
 			return err
 		}
+		projection.boundedApprovalMediaV1 = BoundedApprovalCreatedMediaV1(event)
 		projection.ID = event.RunID
 		projection.Task = payload.Task
 		projection.Workspace = payload.Workspace
@@ -497,6 +506,9 @@ func (projection *RunProjection) Apply(event Event) error {
 		}
 		projection.State = RunRunning
 	case EventRunResumed:
+		if projection.boundedApprovalUsedV1 && !event.OccurredAt.Before(projection.boundedApprovalExpiresAtV1) {
+			return errors.New("bounded resume after grant expiry")
+		}
 		if projection.State != RunRunning || projection.PendingApproval != nil || hasInFlightOperation(projection) {
 			return fmt.Errorf("run_resumed from %s", projection.State)
 		}
@@ -548,6 +560,9 @@ func (projection *RunProjection) Apply(event Event) error {
 			return fmt.Errorf("operation %s was proposed more than once", *event.OperationID)
 		}
 		projection.operations[*event.OperationID] = &operationRecord{state: operationProposed, turnID: *event.TurnID, requiresToolResult: event.Type == EventToolCallProposed}
+		if projection.boundedApprovalMediaV1 != "" {
+			projection.operations[*event.OperationID].boundedProposalV1 = boundedApprovalProposalFromEventV1(event)
+		}
 	case EventAssistantMessageAppended:
 		if projection.State != RunRunning || event.TurnID == nil || projection.CurrentTurn == nil || *event.TurnID != *projection.CurrentTurn {
 			return fmt.Errorf("assistant_message_appended requires the current running turn")
@@ -662,6 +677,29 @@ func (projection *RunProjection) Apply(event Event) error {
 			return fmt.Errorf("decode operation start: %w", err)
 		}
 		sideEffect := payload.SideEffectClass == "workspace" || payload.SideEffectClass == "process"
+		if record.boundedGrantedV1 {
+			if !event.OccurredAt.Before(record.boundedGrantExpiresAtV1) {
+				return errors.New("bounded start after grant expiry")
+			}
+			q := record.boundedProposalV1
+			h := sha256.Sum256([]byte("fixture-result\n"))
+			marker := "sha256:" + hex.EncodeToString(h[:])
+			switch q.tool {
+			case "apply_patch":
+				if payload.ToolName != q.tool || payload.SideEffectClass != "workspace" || payload.MutationBarrier || payload.PlannedPath != "answer.txt" || payload.PlannedBefore != "absent" || payload.PlannedAfter != marker {
+					return errors.New("bounded Writer start differs from grant")
+				}
+			case "exec_command":
+				if payload.ToolName != q.tool || payload.SideEffectClass != "process" || payload.MutationBarrier || payload.PlannedPath != "" || payload.PlannedBefore != "" || payload.PlannedAfter != "" {
+					return errors.New("bounded Program start differs from grant")
+				}
+			default:
+				return errors.New("invalid bounded start")
+			}
+		}
+		if projection.boundedApprovalMediaV1 != "" && sideEffect && !record.boundedGrantedV1 {
+			return errors.New("bounded mode side effect requires bound approval")
+		}
 		// 只读操作（none）可并发 started；副作用操作仍保持单飞行。副作用启动
 		// 要求当前无任何已 started 操作，只读启动要求无副作用飞行中。
 		if sideEffect {
@@ -698,9 +736,20 @@ func (projection *RunProjection) Apply(event Event) error {
 		var payload struct {
 			Effect      string `json:"effect"`
 			Fingerprint string `json:"fingerprint"`
+			Rule        string `json:"rule"`
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			return fmt.Errorf("decode policy decision: %w", err)
+		}
+		if record.boundedGrantedV1 {
+			if !event.OccurredAt.Before(record.boundedGrantExpiresAtV1) {
+				return errors.New("bounded policy after grant expiry")
+			}
+			if payload.Effect != "allow" || payload.Rule != BoundedApprovalPolicyRuleV1 || payload.Fingerprint != projection.operationFingerprints[*event.OperationID] {
+				return errors.New("bound policy source mismatch")
+			}
+		} else if payload.Rule == BoundedApprovalPolicyRuleV1 {
+			return errors.New("bounded allow requires bound grant")
 		}
 		if payload.Fingerprint != "" {
 			if projection.operationFingerprints == nil {
@@ -779,7 +828,35 @@ func (projection *RunProjection) Apply(event Event) error {
 			return fmt.Errorf("decode approval request: %w", err)
 		}
 		projection.PendingApproval = &PendingApproval{OperationID: *event.OperationID, Fingerprint: payload.Fingerprint, Summary: payload.Summary}
+		if projection.boundedApprovalMediaV1 != "" {
+			record.boundedAskSequenceV1 = event.Seq
+			record.boundedAskHashV1 = event.EventHash
+		}
+	case EventApprovalGrantedBoundedV1:
+		if projection.boundedApprovalMediaV1 == "" || projection.boundedApprovalUsedV1 || event.OperationID == nil || event.TurnID == nil || projection.PendingApproval == nil || projection.PendingApproval.OperationID != *event.OperationID || projection.CurrentTurn == nil || *projection.CurrentTurn != *event.TurnID {
+			return errors.New("bounded approval requires sole dedicated pending Ask")
+		}
+		record, exists := projection.operations[*event.OperationID]
+		var p BoundedApprovalGrantedPayloadV1
+		if !exists || record.state != operationAwaitingApprove || json.Unmarshal(event.Payload, &p) != nil || p.Validate() != nil || !event.OccurredAt.Before(p.GrantExpiresAt) {
+			return errors.New("invalid current bounded approval")
+		}
+		q := record.boundedProposalV1
+		if p.Fingerprint != projection.PendingApproval.Fingerprint || p.Fingerprint != projection.operationFingerprints[*event.OperationID] || p.ConfigFingerprint != projection.ConfigFingerprint || p.RunAskSequence != record.boundedAskSequenceV1 || p.RunAskEventHash != record.boundedAskHashV1 || event.Seq != p.RunAskSequence+1 ||
+			p.ToolName != q.tool || p.ArgumentsSHA256 != q.argsHash || p.ArgumentsBytes != q.argsBytes || p.VerificationID != q.verificationID || p.PlanSHA256 != q.planSHA || p.CommandIndex != q.commandIndex ||
+			(p.SlotIndex == 1 && projection.boundedApprovalMediaV1 != BoundedApprovalRunMediaV1) || (p.SlotIndex == 2 && projection.boundedApprovalMediaV1 != BoundedApprovalProgramMediaV1) {
+			return errors.New("bounded approval differs from original Ask")
+		}
+		projection.PendingApproval = nil
+		projection.boundedApprovalUsedV1 = true
+		projection.boundedApprovalExpiresAtV1 = p.GrantExpiresAt
+		record.boundedGrantedV1 = true
+		record.boundedGrantExpiresAtV1 = p.GrantExpiresAt
+		record.state = operationApprovalGranted
 	case EventApprovalGranted, EventApprovalDenied:
+		if event.Type == EventApprovalGranted && projection.boundedApprovalMediaV1 != "" {
+			return errors.New("dedicated bounded mode cannot use ordinary approval")
+		}
 		if event.OperationID == nil || projection.PendingApproval == nil || projection.PendingApproval.OperationID != *event.OperationID {
 			return fmt.Errorf("%s does not match a pending approval", event.Type)
 		}

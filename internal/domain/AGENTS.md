@@ -22,5 +22,7 @@ context_compaction.go: 手动压缩请求与无收益回执的领域边界。
 context_range.go: 从双锚点解析同一日志的连续轮次边界。
 
 context_pin.go: 校验同一运行的文字 Pin 与撤销事件；正文仅用制品引用表示。
+bounded_approval_v1.go: 新专属媒体的有界审批事实与两种固定操作参数、来源和到期坐标。只验证声明和原 Ask，旧交互审批事件不变。
+event.go / state.go: 新 `approval_granted_bounded_v1` 独立载荷和严格回放时序；普通历史不得解释为有界批准，原审批字节兼容。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

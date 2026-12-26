@@ -205,7 +205,16 @@ func VerificationCommandsSucceeded(events []domain.Event, spec VerificationEvide
 				return false
 			}
 			record.approvalRequested = true
+		case domain.EventApprovalGrantedBoundedV1:
+			var p domain.BoundedApprovalGrantedPayloadV1
+			if len(events) == 0 || domain.BoundedApprovalCreatedMediaV1(events[0]) != domain.BoundedApprovalProgramMediaV1 || json.Unmarshal(event.Payload, &p) != nil || p.Validate() != nil || p.SlotIndex != 2 || !record.approvalRequested || record.approvalGranted || p.Fingerprint != record.askFingerprint {
+				return false
+			}
+			record.approvalGranted = true
 		case domain.EventApprovalGranted:
+			if len(events) > 0 && domain.BoundedApprovalCreatedMediaV1(events[0]) != "" {
+				return false
+			}
 			var payload struct {
 				Fingerprint string `json:"fingerprint"`
 			}

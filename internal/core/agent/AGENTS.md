@@ -84,6 +84,8 @@ ui_prompt_telemetry_test.go: 回归 UIPhaseTracker 统计执行和等待区间�
 verification_environment_test.go: 验证固定验证命令在环境不可用时不启动、以独立分类失败关闭且不反馈给模型，审批通过后的续跑同样先核对，环境就绪时照常执行。
 verification_summary.go: VerificationFeedback 生成有界失败摘要。模型反馈不包含私有验收正文。
 verification_summary_test.go: 回归 VerificationFeedback 生成有界失败摘要。模型反馈不包含私有验收正文。
+loop_bounded_approval_v1.go: 专属有界待批操作、现时原 Policy ASK、实际原 Ask 与固定操作精确绑定；短门内一次 Journal 提交及回读，额度到期或结果未知停止，不重试或回退旧审批。
+loop.go / loop_resume.go / loop_scripted.go / loop_verification.go: 有界专属媒体拒绝普通重入；仅已确认的启动事实后执行原操作，实际执行前复核期限，已开始的物理效果不追溯取消。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 

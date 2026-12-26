@@ -65,6 +65,9 @@ import type {
   DecisionAcceptanceBundleRequest,
   DecisionAcceptanceCommitRequest,
   DecisionAcceptanceView,
+  BoundedConsentView,
+  NativeBoundedConsentBundleRequest,
+  NativeBoundedConsentChoiceRequest,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -290,6 +293,12 @@ interface DesktopBindings {
   DecisionAcceptanceAvailable(): Promise<boolean>;
   ReadDecisionAcceptance(request: DecisionAcceptanceBundleRequest): Promise<DecisionAcceptanceView>;
   AcceptDecisionAndComplete(request: DecisionAcceptanceCommitRequest): Promise<DecisionAcceptanceView>;
+  NativeBoundedConsentAvailable(): Promise<boolean>;
+  ReadNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;
+  PrepareNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;
+  RequestNativeBoundedConsent(request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView>;
+  CancelNativeBoundedConsent(request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView>;
+  RevokeNativeBoundedConsent(request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView>;
   TaskTimeline(request: TaskTimelineRequest): Promise<TaskTimelinePage>;
   TaskContext(request: TaskContextReadRequest): Promise<TaskContextResponse>;
   ControlWorkflow(request: WorkflowControlRequest): Promise<WorkflowControlResult>;
