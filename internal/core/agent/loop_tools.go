@@ -82,7 +82,7 @@ func (loop *Loop) resumeDecision(projection domain.RunProjection, call ports.Too
 		if verification.PlanRef != nil {
 			planSHA = verification.PlanRef.SHA256
 		}
-		decision, err := loop.Gate.DecideVerificationWithObservation(verification.Arguments, planSHA, verification.CommandIndex, loop.ConfigFingerprint, verificationObservation)
+		decision, err := loop.decideVerification(verification.Arguments, planSHA, verification.CommandIndex, verificationObservation)
 		if err != nil {
 			return AuthorizationDecision{}, err
 		}
@@ -339,7 +339,7 @@ func (loop *Loop) plannedOperationPayload(call ports.ToolCall) (operationPayload
 	if call.Name != "apply_patch" {
 		return payload, nil
 	}
-	plan, err := loop.Gate.PlanPatch(call.Arguments)
+	plan, err := loop.planPatch(call.Arguments)
 	if err != nil {
 		return operationPayload{}, err
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/domain"
 )
 
@@ -26,10 +27,10 @@ func TestDecisionCheckpointFiresOnceWhenReadOnlyEvidenceAndNoPatch(t *testing.T)
 		{Type: domain.EventTurnOpened},
 		{Type: domain.EventToolCallProposed, Payload: json.RawMessage(`{"tool_name":"read_file","arguments":{"path":"src/a.py"}}`)},
 	}
-	if hasApplyPatchProposal(events) {
+	if hasToolProposal(events, coding.DecisionCheckpoint().StopTool) {
 		t.Fatal("must not see apply_patch")
 	}
-	if !hasReadFileEvidence(events) {
+	if !hasSuccessfulToolEvidence(events, coding.DecisionCheckpoint().EvidenceTool) {
 		t.Fatal("must see read_file")
 	}
 	if decisionCheckpointAlreadyFired(events) {
@@ -45,7 +46,7 @@ func TestDecisionCheckpointSkipsAfterPatchProposalOrAlreadyFired(t *testing.T) {
 		{Type: domain.EventTurnOpened},
 		{Type: domain.EventToolCallProposed, Payload: json.RawMessage(`{"tool_name":"apply_patch","arguments":{}}`)},
 	}
-	if !hasApplyPatchProposal(withPatch) {
+	if !hasToolProposal(withPatch, coding.DecisionCheckpoint().StopTool) {
 		t.Fatal("patch proposal")
 	}
 	fired := []domain.Event{

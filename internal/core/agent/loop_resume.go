@@ -28,8 +28,11 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 	// 输入显式携带仍优先——与 run 的装配语义一致。
 	loop.PriorContext = input.PriorContext
 	loop.PriorContextRef = input.PriorContextRef
-	if loop.Journal == nil || loop.Provider == nil || loop.Tools == nil || loop.Gate == nil {
+	if loop.Journal == nil || loop.Provider == nil {
 		return Result{}, errors.New("agent loop dependencies and policy gate are required")
+	}
+	if err := loop.validateEnvironment(); err != nil {
+		return Result{}, err
 	}
 	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
 	if err != nil {

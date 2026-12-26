@@ -14,7 +14,7 @@ session_identity.go: 将会话身份转换为 Provider 请求元数据。
 session_identity_test.go: 验证身份元数据与空值语义。
 tool_context.go: 单次派发传递固定验证标记。宿主进程建立后按 Journal 启动锚点登记观测。
 workspace_backend.go: 定义工作区后端、版本与受控执行端口。
-workspace_observation.go: 定义工作区验证观察端口。
+workspace_observation.go: EnvironmentObserver 提供宿主摘要。文件宿主沿用 WorkspaceObserver 完整验证视图。
 bounded_approval_v1.go: 专属待批事实与短门内同步单次提交的窄端口；不替代普通 Approval、不单独授予执行权。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

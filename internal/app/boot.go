@@ -1,4 +1,4 @@
-// [INPUT]: 有效配置、固定注册表与显式能力包装。
+// [INPUT]: 有效配置、宿主环境、固定注册表与显式能力包装。
 // [OUTPUT]: 按状态目录绑定普通模型发送回执，提供统一 Boot 和同实例的授权、历史及资源所有权。
 // [POS]: 唯一组合根；钩子校验先于运行资源创建。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -138,11 +138,12 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 			return nil, err
 		}
 	}
-	execTool, err := execToolFor(workspace, cfg)
-	if err != nil {
-		return nil, err
+	if cfg.Preset != config.PresetSideSession {
+		boot.ExecTool, err = execToolFor(workspace, cfg)
+		if err != nil {
+			return nil, err
+		}
 	}
-	boot.ExecTool = execTool
 	journal, err := openJournal(stateDir, hash)
 	if err != nil {
 		return nil, err
@@ -169,7 +170,10 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 	// 命令主目录是本次装配拥有的资源：这里只选定位置，目录在第一条命令启动时才创建，
 	// 从不启动命令的装配不创建目录。普通命令与诊断共用此 Home。MCP
 	// 拿到此前复制的 execTool 值。
-	boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
+	execTool := boot.ExecTool
+	if cfg.Preset != config.PresetSideSession {
+		boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
+	}
 	provider, err := service.withModelState(stateDir).provider(cfg, workspace.Root)
 	if err != nil {
 		return nil, bootAssemblyFailure(boot, err)
@@ -180,6 +184,16 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 		return nil, bootAssemblyFailure(boot, err)
 	}
 	boot.Artifacts = artifacts
+	if cfg.Preset == config.PresetSideSession {
+		// 保留原空目录指纹。执行环境不持有工作区、命令、补丁或可选能力。
+		boot.Registry, err = tools.NewRegistry()
+		if err != nil {
+			return nil, bootAssemblyFailure(boot, err)
+		}
+		boot.Loop = configuredLoop(journal, provider, boot.Registry, nil, nil, artifacts, cfg, onEvent, tools.Workspace{}, nil)
+		boot.bindProviderLimits()
+		return boot, nil
+	}
 	var catalog mcpcapability.Catalog
 	if cfg.MCP != nil && hasEnabledMCP(cfg.MCP) {
 		authDirectory, err := mcpclient.CredentialDirectory()
@@ -261,9 +275,14 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 		}
 	}
 	boot.Loop.Hooks = agentHookRules(hookRules)
-	boot.Loop.RequireProviderUsage = card.StreamingUsage
-	boot.Loop.AllowedProviderStopReasons = append([]string(nil), card.StopReasons...)
+	boot.bindProviderLimits()
 	return boot, nil
+}
+
+// bindProviderLimits 确保无工具和文件环境都遵从相同准入卡。
+func (boot *Boot) bindProviderLimits() {
+	boot.Loop.RequireProviderUsage = boot.ProviderCard.StreamingUsage
+	boot.Loop.AllowedProviderStopReasons = append([]string(nil), boot.ProviderCard.StopReasons...)
 }
 
 // assembleRecoveryBoot 只装配确定性恢复控制面需要的工作区、Journal 与排他锁；

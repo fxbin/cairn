@@ -10,17 +10,11 @@ package app
 import (
 	"errors"
 
-	"github.com/fxbin/cairn/internal/contract"
+	"github.com/fxbin/cairn/internal/app/internal/verification"
 )
 
-// ValidatedFindings 是一次独立验证经核验后的结果。只有 Confirmed 且阻塞的
-// 发现才驱动返工；Inconclusive 保留为待调查，不等于没有问题。
-type ValidatedFindings struct {
-	Confirmed    []contract.Finding `json:"confirmed"`
-	Inconclusive []contract.Finding `json:"inconclusive"`
-	Rejected     []contract.Finding `json:"rejected"`
-	BlockingIDs  []string           `json:"blocking_ids"`
-}
+// ValidatedFindings 只以已确认且阻塞的发现驱动返工。
+type ValidatedFindings = verification.ValidatedFindings
 
 // ValidateVerifierFindings 收束独立只读审查的待核验发现。制品存在只证明
 // 引用真实，不能证明具体缺陷；未经确定性复核的发现一律保留为未定论。
