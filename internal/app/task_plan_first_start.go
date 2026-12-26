@@ -25,6 +25,7 @@ type PreparedTaskFirstStartOptions struct {
 	hostLaunchDigest   string
 	manualHost         bool
 	fanoutRoots        *goalFanoutRoots
+	continuationGuard  *goalContinuationGuardV1
 }
 
 // firstStartGoalBinding 只在调用者显式选择目标首启时携带清单，不授予通用启动或重试权限。
@@ -58,8 +59,11 @@ func (service Service) StartPreparedTaskWorkflow(ctx context.Context, scope Task
 	if !attached {
 		return view, ErrTaskConflict
 	}
+	if options.continuationGuard != nil {
+		return service.driveTaskWorkflowReviewed(ctx, scope, view, options.OnEvent, firstDispatchSequence, nil, options.continuationGuard)
+	}
 	if options.fanoutRoots != nil {
-		return service.driveTaskWorkflowReviewed(ctx, scope, view, nil, firstDispatchSequence, options.fanoutRoots)
+		return service.driveTaskWorkflowReviewed(ctx, scope, view, nil, firstDispatchSequence, options.fanoutRoots, nil)
 	}
 	if options.goal != nil || options.manualHost {
 		return service.driveTaskWorkflowAtSequence(ctx, scope, view, options.OnEvent, firstDispatchSequence)

@@ -93,6 +93,7 @@ type nativeBoundedConsentBridge struct {
 	acceptReview    *studioBoundedAcceptanceAnchor
 	acceptAttempted bool
 	coldObserved    bool
+	preparation     *nativeBoundedPreparationSelection
 }
 
 // AttachNativeBoundedConsent 仅由启动的原生桌面壳注入控制器，不绑定到 Wails。
@@ -149,15 +150,20 @@ func studioNativeBoundedScope(req NativeBoundedConsentBundleRequest) (studioNati
 		return b, app.TaskScope{}, launch, bad
 	}
 	cfg := b.Config
-	u, err := url.Parse(cfg.Provider.BaseURL)
-	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || net.ParseIP(u.Hostname()) != nil ||
-		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.RawPath != "" || u.Opaque != "" ||
-		credential.ValidateEnvReference(cfg.Provider.APIKeyEnv) != nil || len(cfg.Resolution) != 0 || len(cfg.Modes) != 0 || cfg.Provider.Use != "" ||
-		len(cfg.Provider.Presets) != 0 || cfg.MCP != nil || cfg.Skills != nil || len(cfg.Policy.EnvAllow) != 0 || len(cfg.Hooks) != 0 || cfg.Prompt != (config.PromptConfig{}) ||
-		config.Validate(cfg) != nil || cfg.Fingerprint() != launch.Provider.ConfigFingerprint || cfg.Fingerprint() != id.BaseConfigFingerprint {
+	if !studioNativeBoundedConfigValid(cfg) || cfg.Fingerprint() != launch.Provider.ConfigFingerprint || cfg.Fingerprint() != id.BaseConfigFingerprint {
 		return b, app.TaskScope{}, launch, bad
 	}
 	return b, app.TaskScope{Workspace: b.Workspace, StateDir: b.StateDir, Config: cfg}, launch, nil
+}
+
+// studioNativeBoundedConfigValid 限定明确非密钥配置，禁止默认配置加载或扩展能力。
+func studioNativeBoundedConfigValid(cfg config.Config) bool {
+	u, err := url.Parse(cfg.Provider.BaseURL)
+	return err == nil && u != nil && u.Scheme == "https" && u.Hostname() != "" && net.ParseIP(u.Hostname()) == nil &&
+		u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawFragment == "" && u.RawPath == "" && u.Opaque == "" &&
+		credential.ValidateEnvReference(cfg.Provider.APIKeyEnv) == nil && len(cfg.Resolution) == 0 && len(cfg.Modes) == 0 && cfg.Provider.Use == "" &&
+		len(cfg.Provider.Presets) == 0 && cfg.MCP == nil && cfg.Skills == nil && len(cfg.Policy.EnvAllow) == 0 && len(cfg.Hooks) == 0 && cfg.Prompt == (config.PromptConfig{}) &&
+		config.Validate(cfg) == nil
 }
 
 // studioNativeBoundedReviewValid 核对来自同一实际 App 控制器的审阅；不接受前端构造的 review。
@@ -214,7 +220,7 @@ func (service *Service) PrepareNativeBoundedConsent(ctx context.Context, req Nat
 	}
 	selected := &nativeBoundedConsentSelection{workspace: b.Workspace, bundleHash: sha256.Sum256([]byte(req.BundleJSON))}
 	bridge.mu.Lock()
-	if bridge.selection != nil || bridge.coldObserved {
+	if bridge.selection != nil || bridge.coldObserved || bridge.preparation != nil && (!bridge.preparation.attempted || bridge.preparation.bundleHash != selected.bundleHash) {
 		bridge.mu.Unlock()
 		return NativeBoundedConsentView{}, errInvalid("native selection already exists; inspect it without preparing again")
 	}

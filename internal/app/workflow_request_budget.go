@@ -18,6 +18,9 @@ import (
 
 // restoreWorkflowRequestLimit 恢复及对账都从 Run 创建制品回查归属，直接 resume 也不能重置额度。
 func restoreWorkflowRequestLimit(ctx context.Context, stateDir string, boot *Boot, first domain.Event, link workflowRunLink) error {
+	if err := rejectResidentMiniMaxControlV1(stateDir); err != nil {
+		return err
+	}
 	store, err := openWorkflowStoreReadOnly(stateDir, boot.WorkspaceHash)
 	if err != nil {
 		return err

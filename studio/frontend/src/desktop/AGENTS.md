@@ -13,4 +13,6 @@ types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排�
 wails-api.ts: 绑定生成方法，并保护原生与 HTTP 传输入口；团队专属验收只接原生显式冻结包和同一已核验的明确决定。
 client.ts / types.ts / wails-api.ts: 限定同意只传工作区、冻结包或当前挑战/审阅摘要，不传同意真值或外部 Host；不支持的桥接拒绝，不回退模拟授权，同意桥不启动；专属新原生运行/停止和验收只传原冻结包、宿主定位及当前审阅/签发摘要；重启仅冷读，不恢复授权。
 
+client.ts / types.ts / wails-api.ts: 原生限定任务准备桥仅传既有非密钥包和原审阅摘要；HTTP 拒绝，不恢复历史授权。
+
 [PROTOCOL]: Update this header on change, then check AGENTS.md

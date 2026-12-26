@@ -89,6 +89,7 @@ type WorkflowResumeOptions struct {
 	Sequence            uint64
 	builderAgentInitial bool
 	fanoutRoots         *goalFanoutRoots
+	continuationGuard   *goalContinuationGuardV1
 }
 
 // WorkflowAcceptOptions 描述通过人工审批门所需的输入。
@@ -121,6 +122,7 @@ type workflowExecution struct {
 	taskIO              workflow.StepIO
 	onEvent             EventSink
 	builderAgentInitial bool
+	continuationGuard   *goalContinuationGuardV1
 }
 
 // workflowFixedPlanSteps 返回固定顺序计划：执行 → 冻结验证 → 人工审批门。
@@ -152,6 +154,9 @@ func workflowPlanDigest(steps []workflow.StepSpec, taskSHA256, configFingerprint
 // （审批、对账、accept 门）时如实返回对应错误，绝不自动授权或重试不确定副
 // 作用。计划含验证步骤而冻结验证命令为空时创建即失败关闭，不写任何状态。
 func (service Service) WorkflowRun(ctx context.Context, options WorkflowRunOptions) (WorkflowOutcome, error) {
+	if err := rejectResidentMiniMaxControlV1(options.StateDir); err != nil {
+		return WorkflowOutcome{}, err
+	}
 	if options.Config.Preset == config.PresetMinimal {
 		return WorkflowOutcome{}, ErrWorkflowDisabled
 	}
@@ -227,6 +232,9 @@ func (service Service) WorkflowRun(ctx context.Context, options WorkflowRunOptio
 // 闭），再从链重放唯一确定当前位置并对账回填、续跑或顺序推进；uncertain
 // 步骤在其绑定 run 进入终态前拒绝推进。
 func (service Service) WorkflowResume(ctx context.Context, options WorkflowResumeOptions) (WorkflowOutcome, error) {
+	if err := rejectResidentMiniMaxControlV1(options.StateDir); err != nil {
+		return WorkflowOutcome{}, err
+	}
 	if workflow.IsTaskParallelWorkflowIDV2(options.WorkflowID) {
 		return WorkflowOutcome{}, ErrWorkflowRunControlled
 	}
@@ -254,11 +262,19 @@ func (service Service) WorkflowResume(ctx context.Context, options WorkflowResum
 	execution := workflowExecution{
 		service: service, store: store, workspacePath: options.Workspace, workspaceHash: hash,
 		stateDir: options.StateDir, configuration: options.Config, onEvent: options.OnEvent,
-		builderAgentInitial: options.builderAgentInitial,
+		builderAgentInitial: options.builderAgentInitial, continuationGuard: options.continuationGuard,
 	}
 	snapshot, err := execution.reload(ctx, options.WorkflowID)
 	if err != nil {
 		return WorkflowOutcome{}, err
+	}
+	if options.continuationGuard != nil {
+		if options.fanoutRoots != nil || snapshot.Definition == nil || snapshot.LastSeq != firstDispatchSequence || options.Sequence != firstDispatchSequence || snapshot.TaskID != string(options.continuationGuard.review.Next.Checkpoint.TaskID) || snapshot.Paused || snapshot.ResumeIndex != 0 || len(snapshot.Steps) == 0 || snapshot.Steps[0].State != workflow.StepPending {
+			return WorkflowOutcome{}, workflow.ErrConflict
+		}
+		if err := options.continuationGuard.verifyAttached(ctx, service, TaskScope(scope), options.WorkflowID); err != nil {
+			return WorkflowOutcome{}, err
+		}
 	}
 	if snapshot.Definition != nil {
 		if options.Sequence != 0 && snapshot.LastSeq != options.Sequence {
@@ -318,6 +334,9 @@ func (service Service) WorkflowResume(ctx context.Context, options WorkflowResum
 // 部成功时，显式写入步骤成功并收束工作流为 completed；授权来源随步骤事件
 // 记录。其余状态一律拒绝，不存在任何自动通过路径。
 func (service Service) WorkflowAccept(ctx context.Context, options WorkflowAcceptOptions) (WorkflowOutcome, error) {
+	if err := rejectResidentMiniMaxControlV1(options.StateDir); err != nil {
+		return WorkflowOutcome{}, err
+	}
 	if workflow.IsTaskParallelWorkflowIDV2(options.WorkflowID) {
 		return WorkflowOutcome{}, ErrWorkflowRunControlled
 	}

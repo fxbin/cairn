@@ -267,6 +267,14 @@ func (execution workflowExecution) startBoundStepRun(ctx context.Context, snapsh
 		if err := execution.requireActiveTaskWorkflow(ctx, snapshot); err != nil {
 			return err
 		}
+		if execution.continuationGuard != nil && snapshot.LastSeq == firstDispatchSequence {
+			if snapshot.ResumeIndex != 0 || node.ID != taskWorkerStepID || node.Kind != workflow.StepKindExecute || previous != "" || len(snapshot.Attempts[node.ID]) != 0 {
+				return ErrTaskConflict
+			}
+			if err := execution.continuationGuard.verifyAttached(ctx, execution.service, TaskScope{Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: execution.configuration}, snapshot.WorkflowID); err != nil {
+				return err
+			}
+		}
 		if goalMemoryText != "" {
 			// bind 在原 Run 的工作区锁下，先复核记忆、原准备与实质输入，再记录创建事件。
 			fresh, err := execution.service.recheckGoalWorkerMemory(ctx, TaskScope{Workspace: execution.workspacePath, StateDir: execution.stateDir, Config: execution.configuration},

@@ -68,6 +68,9 @@ type RewindOptions struct {
 // 同计划的未收口回退 run 可在审批中断后幂等续跑，悬挂副作用须先对账。每个
 // 反放补丁独立走 提议 → 策略 → 必要时审批 → operation_started → 结果 事件链。
 func (service Service) Rewind(ctx context.Context, options RewindOptions) (outcome RunResult, err error) {
+	if err := rejectResidentMiniMaxControlV1(options.StateDir); err != nil {
+		return RunResult{}, err
+	}
 	if len(options.Runs) == 0 {
 		return RunResult{}, errors.New("rewind requires at least one run")
 	}
