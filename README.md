@@ -83,6 +83,8 @@ CI 失败或取消时，用普通 `pr-ci-observe` 查看运行状态。已结束
 
 ### 恢复首次派发前中断的任务
 
+普通目标的单项续批可以减少单独准备/首启步骤。先将已验收的 A 交接和独立保存的 B 计划交给 `task review-goal-continuation <accepted-handoff.json> --match-plan <B:任务修订:定义修订> --max-model-requests N --workspace <路径> --state-dir <路径>`，stdout 重定向到新的 review.json；stderr 展示原冻结合同、计划与摘要。该审阅不创建绑定或运行。操作者确认同一摘要后，使用 `task start-reviewed-goal-continuation <review.json> --confirm-digest <原审阅摘要> --reason <明确决定> --workspace <路径> --state-dir <路径>` 一次性准备并首启原 B；决定默认从本次调用起算 15 分钟，可明确提供原 UTC `--accepted-at`，不可延长原决定。限额只计逻辑模型请求、不计 HTTP 重试，调用者明确选择不等于已认证真人，也不代替工具审批、Reviewer 或人工验收。任何未知/中断/输出失败，仅用同一 review.json 的 `task goal-continuation-status` 冷核原领取及任务，不自动重试、换候选或改走旧首启；无领取或读取失败也不等于可安全重试。本入口不用于专属 Runtime 保留范围。
+
 如果目标任务已挂接、Worker 还没开始就退出，可在同一工作区和状态目录重发原来的 `task start-goal-next`，保留原交接文件。如不记得原参数，用 `task resume-goal-handoff <handoff.json> --locate-prepared --workspace <目录> --state-dir <目录>` 只读找回清单摘要、首启所用任务修订、工作流 ID 与定义修订。不要换清单，也不要把当前任务修订填成原准备修订。只有原目标摘要与工作流的创建链头仍完全匹配、尚无启动记录时，才会接回同一个工作流。
 
 Worker 已起跑则走原目标的显式继续入口；若有待对账操作，先核对已有操作记录，不重发首启。这个恢复不跳过人工验收，不会自动开始下一项。缺少原目标摘要的旧绑定、换目标，以及已创建但未完成挂接的实例，都不适用。

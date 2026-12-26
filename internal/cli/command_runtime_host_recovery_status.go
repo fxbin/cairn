@@ -16,6 +16,9 @@ const runtimeHostRecoveryStatusUsage = "<run-id> --operation <id> (--started-has
 
 // runtimeHostRecovery 只读校验已知摘要，或按指定 Run 和操作编号找回唯一启动摘要。
 func (command Command) runtimeHostRecovery(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] == "inspect" {
+		return command.runtimeHostRecoveryInspect(ctx, args[1:])
+	}
 	const label = "runtime-host recovery status"
 	if len(args) == 0 || args[0] != "status" {
 		fmt.Fprintf(command.Stderr, "Usage: cairn %s %s [--json]\n", label, runtimeHostRecoveryStatusUsage)

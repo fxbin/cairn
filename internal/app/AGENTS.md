@@ -23,6 +23,8 @@ runtime_host_service_stop.go: 锁内记录本机停止请求；可精确限制�
 runtime_host_selection.go: 明确首启前在原私有目录登记单任务选择；不证明已经启动、可恢复或可接管。
 runtime_host_service_status.go: 冷读有界私有宿主原单任务选择、停止、关闭及监督槽回执，不读取模型或工作流。
 runtime_host_recovery_status.go: 分开呈现原命令日志阶段、围栏代次和原待决操作的瞬时观测，不加载配置或恢复执行。
+runtime_host_resident_recovery_inspect.go / _darwin.go / _unsupported.go: 原宿主仅观察租约内核对 SQLite 子目录/文件实体与原派发回执、任务工作流链头、首 Worker 与原过程启动归属，双读漂移失败关闭；不授予执行权、不判当前验证。
+runtime_host_resident_recovery_db_darwin.go: 仅联合恢复观察的 SQLite 子目录及数据库/sidecar 私有实体前后检查，静态链接拒绝；不保证 SQLite 内部连接描述符或任意同账号路径交换。
 runtime_host_observation.go: 按明确 Run 只读投影持久阶段、工作流归属、操作活性与同快照恢复证据，不授予续跑或接管权限。
 
 AGENTS.md: 模块职责地图与文件成员入口。
@@ -379,3 +381,5 @@ runtime_host_resident_owner_darwin_v1.go、runtime_host_resident_owner_types_v1.
 workflow_bounded_operation_grant_v1.go: 未来任务限定操作清单的私有审阅、实际待批事实与授权槽使用审阅接缝；不接线既有审批生产者、不执行工具、不把来源声明当成已认证用户或 Core 授权。
 workflow_worker_decision_delivery_v1_test.go: 合成无网络角色/物理顺序/语义反例。 纯合成稳定拒绝码、不可重试及零语义结果。 512/1024 原有效边界、超限与标准/未知停止原因固定码，不输出未接受语义。
 workflow_worker_decision_delivery_isolation_test.go: 纯合成声明验证决策交付专属归属、负向历史、通用控制及旧记忆资格隔离，不执行实际 Run。
+
+task_goal_continuation_codec_v1.go: 只解析完整类型化原审阅及摘要，复核并展示同一 B 合同与计划，没有授权或执行。

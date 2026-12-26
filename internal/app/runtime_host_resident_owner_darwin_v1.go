@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -197,10 +198,29 @@ func residentOwnerBytes(root *os.Root, name string) ([]byte, error) {
 	if !residentPrivateFile(before) {
 		return nil, ErrResidentHostOwnerUnknown
 	}
-	body, err := readHostReceipt(root, name, residentOwnerReceiptMaxV1)
-	after, e := root.Lstat(name)
-	if err != nil || e != nil || !residentPrivateFile(after) || !os.SameFile(before, after) ||
-		!before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() || int64(len(body)) != after.Size() {
+	return readResidentOwnerPinned(root, name, before)
+}
+
+// readResidentOwnerPinned 核对实际只读描述符就是 outer 观察的同一私有文件，防止两层路径读取的 A-B-A。
+func readResidentOwnerPinned(root *os.Root, name string, expected os.FileInfo) ([]byte, error) {
+	if !residentPrivateFile(expected) || expected.Size() < 0 || expected.Size() > residentOwnerReceiptMaxV1 {
+		return nil, ErrResidentHostOwnerUnknown
+	}
+	file, err := openRuntimeHostReceipt(root, name)
+	if err != nil {
+		return nil, ErrResidentHostOwnerUnknown
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !residentPrivateFile(opened) || !os.SameFile(expected, opened) || opened.Size() != expected.Size() || !opened.ModTime().Equal(expected.ModTime()) {
+		return nil, ErrResidentHostOwnerUnknown
+	}
+	body, err := io.ReadAll(io.LimitReader(file, residentOwnerReceiptMaxV1+1))
+	held, heldErr := file.Stat()
+	after, readErr := root.Lstat(name)
+	if err != nil || heldErr != nil || readErr != nil || !residentPrivateFile(held) || !residentPrivateFile(after) ||
+		!os.SameFile(expected, held) || !os.SameFile(expected, after) || !expected.ModTime().Equal(held.ModTime()) || !expected.ModTime().Equal(after.ModTime()) ||
+		expected.Size() != held.Size() || expected.Size() != after.Size() || int64(len(body)) != expected.Size() {
 		return nil, ErrResidentHostOwnerUnknown
 	}
 	return body, nil
@@ -422,8 +442,9 @@ func InspectResidentHostOwner(scope RuntimeHostControlScope, hostID string, sele
 
 // ResidentHostRecoveryObserver 持有仅供检查原 Journal 的实体锁；无启动、记录所有者或恢复执行接口。
 type ResidentHostRecoveryObserver struct {
-	observation ResidentHostOwnerObservation
-	release     func() error
+	observation     ResidentHostOwnerObservation
+	release         func() error
+	inspectDispatch func(ResidentHostLaunchAttempt, string) error
 }
 
 // AcquireResidentHostRecovery 独占原实体锁，并在两轮精确原记录及确定缺席证据下允许冷查；不创建或替换任何记录。
@@ -451,8 +472,38 @@ func AcquireResidentHostRecovery(scope RuntimeHostControlScope, hostID string, s
 		!residentScopeUnchanged(scope, base, baseInfo, lockInfo) {
 		return deny()
 	}
+	host, hostInfo, err := OpenRuntimeHostPrivateDirectory(base, hostID)
+	if err != nil || !residentPrivateDir(hostInfo) {
+		if host != nil {
+			_ = host.Close()
+		}
+		return deny()
+	}
+	inspectDispatch := func(attempt ResidentHostLaunchAttempt, digest string) error {
+		if !residentScopeUnchanged(scope, base, baseInfo, lockInfo) {
+			return ErrResidentHostRecoveryBlocked
+		}
+		current, err := base.Lstat(hostID)
+		if err != nil || !os.SameFile(hostInfo, current) || !residentPrivateDir(current) {
+			return ErrResidentHostRecoveryBlocked
+		}
+		raw, err := residentOwnerBytes(host, residentOwnerReceiptV1)
+		pinned, pinErr := decodeResidentOwner(raw)
+		if err != nil || pinErr != nil || pinned != first {
+			return ErrResidentHostRecoveryBlocked
+		}
+		r, err := readResidentOriginal(scope, base, lockInfo, hostID, selection, attemptDigest)
+		if err != nil || r != first || processowner.ObserveBirthIdentity(r.Owner) != processowner.BirthAbsent || digest != attemptDigest || VerifyResidentHostDispatch(base, host, attempt, digest) != nil {
+			return ErrResidentHostRecoveryBlocked
+		}
+		after, err := base.Lstat(hostID)
+		if err != nil || !os.SameFile(hostInfo, after) || !residentScopeUnchanged(scope, base, baseInfo, lockInfo) {
+			return ErrResidentHostRecoveryBlocked
+		}
+		return nil
+	}
 	return &ResidentHostRecoveryObserver{observation: ResidentHostOwnerObservation{Receipt: first, OwnerState: processowner.BirthAbsent, LeaseState: ResidentLeaseFree,
-		RecoveryOnlyEligible: true, DispatchAuthorized: false, RequiresOriginalJournalReview: true}, release: release}, nil
+		RecoveryOnlyEligible: true, DispatchAuthorized: false, RequiresOriginalJournalReview: true}, release: func() error { return errors.Join(host.Close(), release()) }, inspectDispatch: inspectDispatch}, nil
 }
 
 // Observation 返回获得恢复观察锁时的原记录，不宣称仍未发生后续 Journal 变化。
@@ -470,5 +521,6 @@ func (observer *ResidentHostRecoveryObserver) Close() error {
 	}
 	release := observer.release
 	observer.release = nil
+	observer.inspectDispatch = nil
 	return release()
 }
