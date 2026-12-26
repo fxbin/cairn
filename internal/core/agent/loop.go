@@ -1,5 +1,5 @@
 // [INPUT]: Provider、Journal、工具和显式上下文及生命周期端口。
-// [OUTPUT]: 串行驱动运行、恢复、模型请求准入、空截断失败、安全点合并和资源释放。
+// [OUTPUT]: 串行驱动运行、恢复、单次请求与剩余输出额度、空截断失败、安全点合并和资源释放。
 // [POS]: 单 Agent 主循环，不创建协议客户端。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -39,6 +39,8 @@ type Loop struct {
 	// WorkflowModelRequestAllowance 是扣除其它 Run 已准入次数后的本 Run 总额。
 	// nil 表示不限，指向零则只允许结算既有请求及其工具，不再开启下一轮。
 	WorkflowModelRequestAllowance *uint64
+	// NoReplayOnInterrupt 阻止真实客户端在历史请求结果未知时重新发送。
+	NoReplayOnInterrupt bool
 	// Guard 阈值：零值回落默认；显式配置经 fingerprintView 进入配置指纹。
 	GuardConsecutiveFailures   int
 	GuardPeriodicWindow        int
@@ -348,6 +350,9 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		if ctx.Err() != nil {
 			return loop.persistCancellation(ctx, &projection, input, nil)
 		}
+		if loop.MaxOutputTokens > 0 && usage.OutputTokens >= loop.MaxOutputTokens {
+			return loop.persistBudgetExceeded(ctx, &projection, input, "output_tokens")
+		}
 		if limit := loop.WorkflowModelRequestAllowance; limit != nil && usage.ModelRequests >= *limit {
 			return loop.persistBudgetExceeded(ctx, &projection, input, domain.BudgetWorkflowModelRequests)
 		}
@@ -396,9 +401,13 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 		if err := loop.append(ctx, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventModelRequestStarted, TurnID: &turnID, AttemptID: &attemptID, Payload: mustJSON(modelRequestPayload{Provider: providerKind, Model: loop.Model})}); err != nil {
 			return Result{}, err
 		}
-		// Journal 已确认准入；适配器内部重试不是新请求。
+		// 仅已落盘的尝试进入传输层。冷恢复从同一日志扣除已结算输出。
 		usage.ModelRequests++
-		response, err := loop.callModel(ctx, requestMessages)
+		attempt := ports.ModelAttempt{RunID: input.RunID, ID: attemptID}
+		if loop.MaxOutputTokens > 0 {
+			attempt.RemainingOutput = loop.MaxOutputTokens - usage.OutputTokens
+		}
+		response, err := loop.callModel(ports.WithModelAttempt(ctx, attempt), requestMessages)
 		if err != nil {
 			if ctx.Err() != nil {
 				return loop.persistCancellation(ctx, &projection, input, &turnID)

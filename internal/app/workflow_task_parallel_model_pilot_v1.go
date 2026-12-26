@@ -1,5 +1,5 @@
 // [INPUT]: 明确 MiniMax 路由、空白私有合成工作区、当前准入与已审 V2 首波。
-// [OUTPUT]: 独立准入探测、单次真实双根入口、独立通过审阅高输出试点的准入以及无正文 transport/Journal 复核。
+// [OUTPUT]: 可在传输前持久化发送意图的独立准入探测、单次真实双根入口、独立通过审阅高输出试点的准入以及无正文 transport/Journal 复核。
 // [POS]: 不替代普通 Provider、原 V2 fixture、Task 验收或通用生产执行权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -383,9 +383,12 @@ func (o *taskParallelPilotTraceObserverV1) snapshot(ctx context.Context, outcome
 	return o.value
 }
 
+// taskParallelPilotAuditV1 串行记录传输槽。驻留探测另在出网前持久化意图。
 type taskParallelPilotAuditV1 struct {
-	mu   sync.Mutex
-	rows []TaskParallelModelPilotPhysicalRequestV1
+	beforeSend                func(uint64, []byte) error
+	probeState, probeProtocol string
+	mu                        sync.Mutex
+	rows                      []TaskParallelModelPilotPhysicalRequestV1
 }
 
 func (a *taskParallelPilotAuditV1) snapshot() []TaskParallelModelPilotPhysicalRequestV1 {
@@ -401,6 +404,7 @@ type taskParallelPilotTransportV1 struct {
 	audit          *taskParallelPilotAuditV1
 }
 
+// RoundTrip 在同一临界区核对物理次数并保留请求，失败时不访问下游。
 func (t *taskParallelPilotTransportV1) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil || req.Method != http.MethodPost || req.URL.String() != t.endpoint || req.GetBody == nil || t.audit == nil || t.next == nil {
 		return nil, ErrTaskConflict
@@ -422,7 +426,7 @@ func (t *taskParallelPilotTransportV1) RoundTrip(req *http.Request) (*http.Respo
 			count++
 		}
 	}
-	if count >= t.cap {
+	if count >= t.cap || (t.audit.beforeSend != nil && (req.Context().Err() != nil || t.audit.beforeSend(count+1, raw) != nil)) {
 		t.audit.mu.Unlock()
 		return nil, ErrTaskConflict
 	}
@@ -432,7 +436,11 @@ func (t *taskParallelPilotTransportV1) RoundTrip(req *http.Request) (*http.Respo
 	t.audit.mu.Unlock()
 	// 仅给原物理请求附加无正文观测；保持同一传输、截止、请求身份和一次尝试。
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), observer.hooks()))
-	resp, err := t.next.RoundTrip(traced)
+	next := t.next
+	if t.role == "probe" && t.audit.probeState != "" && t.audit.beforeSend == nil {
+		next = modelSendTransport{stateDir: t.audit.probeState, protocol: t.audit.probeProtocol, next: next}
+	}
+	resp, err := next.RoundTrip(traced)
 	if err != nil || resp == nil || resp.Body == nil {
 		outcome := pilotTraceRoundTripErrorV1
 		if err == nil {
@@ -787,7 +795,8 @@ func selectedTaskParallelPilotProviderReviewV1(scope TaskScope, route string, hi
 	return ReviewTaskParallelModelPilotProviderV1(scope, route)
 }
 
-func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string, high bool, wrap func(ports.Provider) ports.Provider) (TaskParallelModelPilotProbeV1, error) {
+// checkTaskParallelModelPilotProviderSelectedV1 仅在独占领取后装配探测器，完成后持久化已核对的两次传输。
+func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string, high bool, wrap func(ports.Provider, *os.Root, *taskParallelPilotAuditV1) ports.Provider) (TaskParallelModelPilotProbeV1, error) {
 	// 专属保留状态不能借普通 probe 生成同一入场回执。
 	if residentMiniMaxScopeRequiredV1(scope.StateDir) && wrap == nil {
 		return TaskParallelModelPilotProbeV1{}, ErrTaskConflict
@@ -809,13 +818,13 @@ func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context
 		return TaskParallelModelPilotProbeV1{}, err
 	}
 	defer reserved.Close()
-	audit := &taskParallelPilotAuditV1{}
+	audit := &taskParallelPilotAuditV1{probeState: scope.StateDir, probeProtocol: scope.Config.Provider.Protocol}
 	result, err := service.checkProviderWithFactory(ctx, CheckProviderOptions{Config: scope.Config, Workspace: scope.Workspace, StateDir: scope.StateDir, ProbeTools: true}, func(cfg config.Config, _ string) (ports.Provider, error) {
 		client, err := providerFor(cfg, review, "probe", taskParallelModelPilotProbeCapV1, audit, secret)
 		if err != nil || wrap == nil {
 			return client, err
 		}
-		return wrap(client), nil
+		return wrap(client, reserved, audit), nil
 	})
 	if result.Error != "" {
 		result.Error = "reviewed model pilot probe failed"
