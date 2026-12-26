@@ -23,3 +23,7 @@ func (command Command) runtimeHostResidentStart(context.Context, []string) int {
 func (command Command) runtimeHostResidentChild(context.Context, []string) int {
 	return ExitDenied
 }
+
+func (command Command) runtimeHostResidentMiniMaxCommand(context.Context, string, []string) int {
+	return ExitDenied
+}

@@ -110,6 +110,9 @@ func (service Service) CheckSingleTaskPlanAdmission(ctx context.Context, scope T
 
 // PrepareReviewedTaskWorkflow 持久化用户明确确认的绑定意图，不创建实例或启动模型。
 func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope TaskScope, id TaskID, anchor TaskPlanReviewAnchor, configFingerprint string) (TaskView, error) {
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return TaskView{}, err
+	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return TaskView{}, err
@@ -128,6 +131,9 @@ func (service Service) PrepareReviewedTaskWorkflow(ctx context.Context, scope Ta
 // prepareReviewedTaskWorkflowLocked 在调用方持有同一工作区锁并确认配置后复用既有准备绑定。
 // 它不创建实例或执行计划；普通任务与目标下一项共用同一准入、版本和落库路径。
 func (service Service) prepareReviewedTaskWorkflowLocked(ctx context.Context, scope TaskScope, hash string, id TaskID, anchor TaskPlanReviewAnchor, configFingerprint string) (TaskView, error) {
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return TaskView{}, err
+	}
 	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), false)
 	if err != nil {
 		return TaskView{}, err

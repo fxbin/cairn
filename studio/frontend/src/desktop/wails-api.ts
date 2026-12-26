@@ -72,6 +72,9 @@ import type {
   NativeBoundedRunStartRequest,
   NativeBoundedRunAck,
   NativeBoundedRunView,
+  NativeBoundedPreparationRequest,
+  NativeBoundedPreparationCommitRequest,
+  NativeBoundedPreparationView,
   NativeBoundedConsentBundleRequest,
   NativeBoundedConsentChoiceRequest,
   TaskDetail,
@@ -304,6 +307,9 @@ interface DesktopBindings {
   ReadNativeBoundedRun(request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunView>;
   StartNativeBoundedRun(request: NativeBoundedRunStartRequest): Promise<NativeBoundedRunAck>;
   StopNativeBoundedRun(request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunAck>;
+  ReviewNativeBoundedPreparation(request: NativeBoundedPreparationRequest): Promise<NativeBoundedPreparationView>;
+  PrepareNativeBoundedTask(request: NativeBoundedPreparationCommitRequest): Promise<NativeBoundedPreparationView>;
+  ReadNativeBoundedPreparation(request: NativeBoundedPreparationRequest): Promise<NativeBoundedPreparationView>;
   NativeBoundedConsentAvailable(): Promise<boolean>;
   ReadNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;
   PrepareNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;

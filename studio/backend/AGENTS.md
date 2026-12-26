@@ -70,6 +70,8 @@ api_native_bounded_run.go: 独立原生精确签发后单次显式启动；应�
 api_native_bounded_acceptance.go: 专属 schema7 冷核原报告与 Task4 CAS，未知仅冷读，不结束 Workflow 或推进 Goal。
 api_native_bounded_consent_native.go / api_native_bounded_consent_unavailable.go: 真实原生组合与不支持平台明确拒绝；不暴露认证真值、回调或不透明授权对象给 Wails 前端。
 
+api_native_bounded_preparation.go: 只读既有合成 Task1/Goal1 原审阅、一次 Task2 CAS 及冷核冻结启动包；不创建 Host、认证或模型请求。新进程冷查不恢复授权。
+
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 api_context_recall.go: 只读桥接单 Run 和同会话前驱的可见历史检索。

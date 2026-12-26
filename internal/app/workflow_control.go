@@ -125,6 +125,9 @@ func (execution workflowExecution) recordWorkflowRetry(ctx context.Context, snap
 
 // changeWorkflow 在实例互斥区内重新核对客户端链头。
 func (service Service) changeWorkflow(ctx context.Context, options WorkflowControlOptions, action func(workflowExecution, *workflow.Snapshot, string) (WorkflowOutcome, error)) (WorkflowOutcome, error) {
+	if err := rejectResidentMiniMaxControlV1(options.Scope.StateDir); err != nil {
+		return WorkflowOutcome{}, err
+	}
 	reason, err := validWorkflowReason(options.Reason)
 	if err != nil {
 		return WorkflowOutcome{}, err

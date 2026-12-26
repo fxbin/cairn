@@ -32,6 +32,7 @@ type ResidentHostLaunchAttempt struct {
 	ScopeDigest       string                  `json:"scope_digest"`
 	ConfigFingerprint string                  `json:"config_fingerprint"`
 	MaxModelRequests  uint64                  `json:"max_model_requests"`
+	PilotDigest       string                  `json:"pilot_digest,omitempty"`
 }
 
 // residentDigest 返回对原规范回执的定长摘要。
@@ -62,6 +63,12 @@ func (scope RuntimeHostControlScope) ResidentHostOriginalDirectories(workspace, 
 
 // PreviewResidentHostLaunch 在父子两端重新复核原手动首启，返回不可变的窄启动意图。
 func (service Service) PreviewResidentHostLaunch(ctx context.Context, scope TaskScope, control RuntimeHostControlScope, hostID string, selection RuntimeHostSelectedTask) (ResidentHostLaunchAttempt, error) {
+	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
+		return ResidentHostLaunchAttempt{}, err
+	}
+	return service.previewResidentHostLaunch(ctx, scope, control, hostID, selection)
+}
+func (service Service) previewResidentHostLaunch(ctx context.Context, scope TaskScope, control RuntimeHostControlScope, hostID string, selection RuntimeHostSelectedTask) (ResidentHostLaunchAttempt, error) {
 	if scope.Workspace != control.Workspace || scope.StateDir != control.StateDir || !control.RuntimeHostWorkspaceUnchanged() || !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) {
 		return ResidentHostLaunchAttempt{}, ErrTaskConflict
 	}
@@ -82,7 +89,7 @@ func (service Service) PreviewResidentHostLaunch(ctx context.Context, scope Task
 // residentAttemptBytes 验证原坐标和所有冻结摘要，仅返回规范、有界回执。
 func residentAttemptBytes(attempt ResidentHostLaunchAttempt) ([]byte, error) {
 	if attempt.Version != 1 || !ValidRuntimeHostControlID(attempt.HostID) || !validRuntimeHostSelection(attempt.Selection) ||
-		!validResidentDigest(attempt.ScopeDigest) || !validResidentDigest(attempt.ConfigFingerprint) || attempt.MaxModelRequests == 0 {
+		!validResidentDigest(attempt.ScopeDigest) || !validResidentDigest(attempt.ConfigFingerprint) || attempt.MaxModelRequests == 0 || (attempt.PilotDigest != "" && (!validResidentDigest(attempt.PilotDigest) || attempt.MaxModelRequests != residentMiniMaxRequestCapV1)) {
 		return nil, errors.New("invalid resident launch attempt")
 	}
 	body, err := json.Marshal(attempt)

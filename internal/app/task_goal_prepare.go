@@ -26,6 +26,11 @@ type GoalNextPreparation struct {
 // PrepareGoalNextTask 只准备操作者指明且现在仍待审的那一项。
 // 重复调用不会跳到其它任务，目标、前序及候选任何一方不再满足条件时拒绝准备。
 func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope, handoff []byte, choice GoalNextPreparation) (TaskView, error) {
+	return service.prepareGoalNextTask(ctx, scope, handoff, choice, nil)
+}
+
+// prepareGoalNextTask 续批专属领取在原工作区锁内复核，普通明确准备保持既有合同。
+func (service Service) prepareGoalNextTask(ctx context.Context, scope TaskScope, handoff []byte, choice GoalNextPreparation, guard *goalContinuationGuardV1) (TaskView, error) {
 	if !taskPlannerTextAllowed(string(choice.TaskID)) || !validIssueDigest(choice.SequenceDigest) || !validIssueDigest(choice.PlanDigest) {
 		return TaskView{}, fmt.Errorf("%w: an explicit next task, sequence and reviewed plan are required", ErrTaskConflict)
 	}
@@ -39,6 +44,9 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 			return TaskView{}, err
 		}
 	}
+	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
+		return TaskView{}, err
+	}
 	if choice.ConfigFingerprint == "" || choice.ConfigFingerprint != scope.Config.Fingerprint() {
 		return TaskView{}, ErrConfigDrift
 	}
@@ -47,6 +55,20 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 		return TaskView{}, err
 	}
 	defer lease.Release()
+	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
+		return TaskView{}, err
+	}
+	if guard != nil {
+		if err := guard.verifySelection(choice.TaskID, handoff, choice.SequenceDigest); err != nil {
+			return TaskView{}, err
+		}
+		if choice.PlanDigest != guard.review.Admission.Anchor.Digest || choice.ConfigFingerprint != guard.review.Admission.ConfigFingerprint || choice.MemoryReviewDigest != "" {
+			return TaskView{}, ErrTaskConflict
+		}
+	}
+	if err := guard.verify(ctx, service, scope); err != nil {
+		return TaskView{}, err
+	}
 	scan, err := service.scanGoalHandoff(ctx, scope, handoff)
 	if err != nil {
 		return TaskView{}, err
@@ -67,6 +89,12 @@ func (service Service) PrepareGoalNextTask(ctx context.Context, scope TaskScope,
 		if evaluated.Digest != choice.MemoryReviewDigest {
 			return TaskView{}, fmt.Errorf("%w: predecessor memory evidence no longer matches the reviewed digest", ErrTaskConflict)
 		}
+	}
+	if err := guard.verify(ctx, service, scope); err != nil {
+		return TaskView{}, err
+	}
+	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
+		return TaskView{}, err
 	}
 	return service.prepareReviewedTaskWorkflowLocked(ctx, scope, hash, next.TaskID, plan, choice.ConfigFingerprint)
 }
