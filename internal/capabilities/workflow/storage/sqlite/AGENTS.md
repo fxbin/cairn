@@ -29,5 +29,7 @@ worker_decision_handoff_v1_test.go: 独立临时 SQLite 精确链、并发冲突
 store.go: 单连接 SQLite、迁移校验、CAS 追加、实例列表、Run 归属查找与完整性检查。已观察取消先于解码，不代表内容损坏。
 scan_cancellation_test.go: 真实查询和已观察取消窗口回归。字段损坏仍拒绝。
 store_test.go: 持久化、只读不建库、链头冲突与损坏拒绝回归。
+task_parallel_decision_delivery_bounded_v3.go: 同表 schema7 的严格独立链、精确 CAS、实际新审批意图坐标及跨世代领取/Run/creation 排重；旧 codec 不变。
+bounded_workflow_operation_grant_v2.go: 私有独立 SQLite 有界双槽及撤销，物理文件身份、精确链头、期限和单次消费；提交未知不重试，不宣称跨库原子执行。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

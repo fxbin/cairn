@@ -64,11 +64,11 @@ func loadTaskParallelEventsV2(ctx context.Context, tx *sql.Tx, id workflow.ID) (
 	const maxRead = workflow.TaskParallelDecisionDeliveryMaxEventsV2 + 1
 	// schema4/5/6 原始负载必须是实际写入的 BLOB；schema5/6 限制原负载大小，旧行仍使用原有解码。
 	rows, err := tx.QueryContext(ctx, `SELECT schema_version, event_id, workflow_id, workspace_hash, seq, occurred_at, event_type,
-		CASE WHEN schema_version IN (?, ?, ?) AND typeof(payload_json) <> 'blob' THEN NULL
-		WHEN schema_version IN (?, ?) AND length(payload_json) > ? THEN NULL ELSE payload_json END,
+		CASE WHEN schema_version IN (?, ?, ?, ?) AND typeof(payload_json) <> 'blob' THEN NULL
+		WHEN schema_version IN (?, ?, ?) AND length(payload_json) > ? THEN NULL ELSE payload_json END,
 		prev_hash, event_hash FROM workflow_events WHERE workflow_id = ? ORDER BY seq ASC LIMIT ?`,
-		workflow.TaskParallelBatchSecondEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2,
-		workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2, taskParallelDecisionDeliveryStorePayloadMaxV1, id, maxRead)
+		workflow.TaskParallelBatchSecondEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV3,
+		workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV3, taskParallelDecisionDeliveryStorePayloadMaxV1, id, maxRead)
 	if err != nil {
 		return nil, err
 	}
@@ -168,8 +168,8 @@ func taskParallelOwnerIDsV2(ctx context.Context, tx *sql.Tx, workspace string, r
 			return nil, err
 		}
 	}
-	query := `SELECT DISTINCT e.workflow_id FROM workflow_events e, json_each(CAST(e.payload_json AS TEXT), '$.claims') c WHERE e.workspace_hash = ? AND e.event_type IN (?, ?, ?, ?, ?) AND ((? != '' AND json_extract(c.value, '$.run_id') = ?) OR (? != '' AND json_extract(c.value, '$.creation_event_id') = ?))`
-	args := []any{workspace, workflow.TaskParallelWaveClaimedV2, workflow.TaskParallelBatchWaveClaimedV1, workflow.TaskParallelBatchSecondWaveClaimedV2, workflow.TaskParallelDecisionDeliveryWaveClaimedV1, workflow.TaskParallelDecisionDeliveryWaveClaimedV2, runID, runID, creationID, creationID}
+	query := `SELECT DISTINCT e.workflow_id FROM workflow_events e, json_each(CAST(e.payload_json AS TEXT), '$.claims') c WHERE e.workspace_hash = ? AND e.event_type IN (?, ?, ?, ?, ?, ?) AND ((? != '' AND json_extract(c.value, '$.run_id') = ?) OR (? != '' AND json_extract(c.value, '$.creation_event_id') = ?))`
+	args := []any{workspace, workflow.TaskParallelWaveClaimedV2, workflow.TaskParallelBatchWaveClaimedV1, workflow.TaskParallelBatchSecondWaveClaimedV2, workflow.TaskParallelDecisionDeliveryWaveClaimedV1, workflow.TaskParallelDecisionDeliveryWaveClaimedV2, workflow.TaskParallelDecisionDeliveryWaveClaimedV3, runID, runID, creationID, creationID}
 	if includeLegacy {
 		query += ` UNION SELECT DISTINCT workflow_id FROM workflow_events WHERE workspace_hash = ? AND event_type = ? AND ((? != '' AND json_extract(CAST(payload_json AS TEXT), '$.run_id') = ?) OR (? != '' AND json_extract(CAST(payload_json AS TEXT), '$.creation_event_id') = ?))`
 		args = append(args, workspace, workflow.EventStepStarted, runID, runID, creationID, creationID)
@@ -408,6 +408,12 @@ func taskParallelReservationsWithDeliverySlotsTxV1(ctx context.Context, tx *sql.
 		if len(events) == 0 {
 			return nil, nil, fmt.Errorf("%w: missing task parallel v2 reservation chain", ErrPersistedContent)
 		}
+		if workflow.IsTaskParallelDecisionDeliveryWorkflowIDV3(id) {
+			if err := scanTaskParallelDecisionDeliveryReservationsV3(events, id, workspace, claimed, creationIDs, slots); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		if workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(id) {
 			if err := scanTaskParallelDecisionDeliveryReservationsV2(events, id, workspace, claimed, creationIDs, slots); err != nil {
 				return nil, nil, err
@@ -465,11 +471,11 @@ func taskParallelReservationsWithDeliverySlotsTxV1(ctx context.Context, tx *sql.
 
 // 同一保留世代识别表供普通追加拒绝和全工作区负向保留扫描共用。
 // 不能只看首行或前缀：损坏的外来标识/后续混入事件仍必须失败关闭。
-const taskParallelReservedEventPredicateV2 = "(schema_version IN (?, ?, ?, ?, ?) OR event_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?))"
+const taskParallelReservedEventPredicateV2 = "(schema_version IN (?, ?, ?, ?, ?, ?) OR event_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?))"
 
 func taskParallelReservedEventArgsV2() []any {
 	return []any{
-		workflow.TaskParallelEventSchemaV2, workflow.TaskParallelBatchEventSchemaV1, workflow.TaskParallelBatchSecondEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2,
+		workflow.TaskParallelEventSchemaV2, workflow.TaskParallelBatchEventSchemaV1, workflow.TaskParallelBatchSecondEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV1, workflow.TaskParallelDecisionDeliveryEventSchemaV2, workflow.TaskParallelDecisionDeliveryEventSchemaV3,
 		workflow.TaskParallelCreatedV2, workflow.TaskParallelWaveClaimedV2, workflow.TaskParallelRunBoundV2,
 		workflow.TaskParallelAttemptObservedV2, workflow.TaskParallelGateDecidedV2, workflow.TaskParallelFinishedV2,
 		workflow.TaskParallelBatchCreatedV1, workflow.TaskParallelBatchWaveClaimedV1, workflow.TaskParallelBatchRunBoundV1,
@@ -484,6 +490,7 @@ func taskParallelReservedEventArgsV2() []any {
 		workflow.TaskParallelDecisionDeliveryProposalV2, workflow.TaskParallelDecisionDeliverySupersessionV2, workflow.TaskParallelDecisionDeliveryWriterAskObservedV2,
 		workflow.TaskParallelDecisionDeliveryWriterApprovalPinnedV2, workflow.TaskParallelDecisionDeliveryWriterObservedV2, workflow.TaskParallelDecisionDeliveryProgramAskObservedV2,
 		workflow.TaskParallelDecisionDeliveryProgramApprovalPinnedV2, workflow.TaskParallelDecisionDeliveryProgramObservedV2, workflow.TaskParallelDecisionDeliveryReviewReadObservedV2, workflow.TaskParallelDecisionDeliveryReviewerObservedV2,
+		workflow.TaskParallelDecisionDeliveryCreatedV3, workflow.TaskParallelDecisionDeliveryWaveClaimedV3, workflow.TaskParallelDecisionDeliveryRunBoundV3, workflow.TaskParallelDecisionDeliveryDispatchPinnedV3, workflow.TaskParallelDecisionDeliveryRootObservedV3, workflow.TaskParallelDecisionDeliveryQuestionV3, workflow.TaskParallelDecisionDeliveryProposalV3, workflow.TaskParallelDecisionDeliverySupersessionV3, workflow.TaskParallelDecisionDeliveryWriterAskObservedV3, workflow.TaskParallelDecisionDeliveryWriterApprovalPinnedV3, workflow.TaskParallelDecisionDeliveryWriterObservedV3, workflow.TaskParallelDecisionDeliveryProgramAskObservedV3, workflow.TaskParallelDecisionDeliveryProgramApprovalPinnedV3, workflow.TaskParallelDecisionDeliveryProgramObservedV3, workflow.TaskParallelDecisionDeliveryReviewReadObservedV3, workflow.TaskParallelDecisionDeliveryReviewerObservedV3,
 	}
 }
 

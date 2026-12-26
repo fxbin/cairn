@@ -40,6 +40,8 @@ schedule_test.go: 触发、错过策略、运行缺失、并发与所有者回�
 step.go: 步骤状态机与恢复位置。不确定副作用先对账。
 step_test.go: 步骤迁移、取消、恢复与重复身份回归。
 storage/: 能力内的持久化叶子入口。
+task_parallel_decision_delivery_bounded_v3.go: 新 schema7 独立29阶段声明，固定原始身份与准备修订，绑定唯一 Host、Task2、GrantPin、实际 Ask 和消费坐标；不复用旧交互批准，只到待人工验收。
+bounded_workflow_operation_grant_v2.go: 独立固定双槽签发/消费/撤销声明链，限时绑定准备任务、计划、范围、宿主与物理存储；声明本身不认证本机用户或授予实际效果。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 

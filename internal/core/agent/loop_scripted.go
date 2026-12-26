@@ -45,6 +45,11 @@ func (loop *Loop) runScriptedToolPlan(ctx context.Context, input RunInput, appro
 	if err != nil {
 		return Result{}, err
 	}
+	if len(events) > 0 && domain.BoundedApprovalCreatedMediaV1(events[0]) != "" {
+		if domain.BoundedApprovalCreatedMediaV1(events[0]) != domain.BoundedApprovalProgramMediaV1 || len(events) != 2 || events[1].Type != domain.EventRunStarted || len(calls) != 0 || approval != (ports.Approval{}) {
+			return Result{RunID: input.RunID}, errBoundedApprovalV1
+		}
+	}
 	projection, err := domain.Replay(events)
 	if err != nil {
 		return Result{}, err
