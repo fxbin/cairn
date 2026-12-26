@@ -1,3 +1,8 @@
+// [INPUT]: 已校验的执行配置与 Journal。
+// [OUTPUT]: 冻结投影和运行结果。
+// [POS]: 助手只冻结角色身份摘要，不保存角色正文。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package app
 
 import (
@@ -48,7 +53,12 @@ func marshalFrozenRunConfig(configuration config.Config, configFingerprint strin
 			StopReasons: append([]string(nil), declared.StopReasons...),
 		}
 	}
+	var agentDigest string
+	if configuration.Agent != nil {
+		agentDigest = configuration.Agent.Fingerprint()
+	}
 	frozen, err := contract.NewFrozenRunConfig(configFingerprint, contract.FrozenConfigProjection{
+		AgentDigest:   agentDigest,
 		ConfigVersion: configuration.Version,
 		Preset:        preset,
 		Profile:       profile,

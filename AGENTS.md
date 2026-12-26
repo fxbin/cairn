@@ -1,6 +1,6 @@
 # Cairn 开发指南
 
-Cairn 以 Go 事件溯源引擎驱动编码 Agent、无工具讨论和受控工作流。依赖版本见 `go.mod` 和前端锁文件，命令见 `cairn --help`。
+Cairn 以 Go 事件溯源引擎驱动编码 Agent、个人助手、旁路讨论和受控工作流。依赖版本见 `go.mod` 和前端锁文件，命令见 `cairn --help`。
 
 ## 日常协作
 
@@ -20,12 +20,14 @@ Cairn 以 Go 事件溯源引擎驱动编码 Agent、无工具讨论和受控工�
 | `internal/core/agent`、`internal/domain`、`internal/contract` | 单写入者执行循环、事件回放和只读投影 |
 | `internal/config`、`internal/runtime` | 配置、凭据、模型准入、策略、工具、沙箱和工作区锁 |
 | `internal/ports`、`internal/adapters` | 窄接口、SQLite 事件存储与外部协议 |
-| `internal/capabilities` | 任务、工作流、记忆、决策、Skills、MCP、Hooks 与遥测 |
+| `internal/capabilities` | 编码与助手工作台、任务、工作流、记忆、决策、Skills、MCP、Hooks 与遥测 |
 | `internal/benchmark`、`test` | 隔离评测、架构、故障注入与端到端验收 |
 
 ## 执行引擎与用例边界
 
 - Core 只引用共享合同。宿主经 NewLoop 注入模型、角色与执行环境。文件宿主使用完整验证观察。无工具讨论通过 TextEnvironment 绑定原观察摘要。补丁规划和验证命令必须经同一策略实例的专用端口。编码工作台提供默认角色及检查点。
+- AgentDefinition 描述版本、身份、角色和能力。App 按宿主限定可用能力。定义不能授予权限。助手定义摘要进入运行指纹与清单。工作区 YAML 不得选择助手宿主。
+- 个人助手使用独立状态根和无工具环境。只从用户配置或显式文件解析连接。会话前情由已核验的本会话问答和本地日期组成。当前项目规约、凭据与工具不参与装配。
 - App 根组合运行资源与用例。子包不得引用根包或交互层。审阅用例可读取交付合同。目标用例复用任务规划锚点。验收判定只依赖共享合同和领域事件。专属试点和兼容分流留在 App 私有目录。
 - CLI、TUI 和 Studio 通过 App 进入业务用例。桌面各平台的生产导入统一接受架构检查。
 
@@ -57,6 +59,7 @@ go test ./test/e2e -tags=e2e -count=1
 
 ## 分层文档入口
 
+- [进程入口](cmd/cairn/AGENTS.md)、[配置解析](internal/config/AGENTS.md) 与 [个人助手工作台](internal/capabilities/workbench/assistant/AGENTS.md)。
 - [桌面入口](studio/AGENTS.md)、[编码工作台](internal/capabilities/workbench/coding/AGENTS.md) 与 [应用私有用例](internal/app/internal/AGENTS.md)。
 
 - [模型协议](internal/adapters/provider/AGENTS.md) 与 [端口](internal/ports/AGENTS.md)。

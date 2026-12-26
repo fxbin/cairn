@@ -1,3 +1,8 @@
+// [INPUT]: 有效配置和已解析助手定义。
+// [OUTPUT]: 运行身份摘要。
+// [POS]: 缺少定义时保留旧指纹。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // v4 冻结配置指纹。
 // Author: fxbin
 package config
@@ -12,7 +17,9 @@ import (
 	"github.com/fxbin/cairn/internal/runtime/provider"
 )
 
+// fingerprintView 固定执行配置的编码顺序。
 type fingerprintView struct {
+	AgentDigest  string                       `json:"agent_digest,omitempty"`
 	Version      int                          `json:"version"`
 	Profile      string                       `json:"profile"`
 	Preset       string                       `json:"preset"`
@@ -84,6 +91,9 @@ func (config Config) Fingerprint() string {
 		Prompt:       promptFingerprint(config.Prompt),
 		Guard:        config.Guard,
 		ActiveMode:   config.ActiveMode,
+	}
+	if config.Agent != nil {
+		view.AgentDigest = config.Agent.Fingerprint()
 	}
 	encoded, err := json.Marshal(view)
 	if err != nil {

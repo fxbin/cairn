@@ -93,7 +93,10 @@ provider_check_test.go: 验证Provider两轮探测、失败关闭与证据保存
 provider_test.go: 验证Provider目录、配置、准入及Preset显式命令。
 render.go: CLI 输出渲染与退出码映射。
 review_regression_test.go: 回归模型筛选、内容模板与Preset安全写入。
-root.go: CLI 入口、分发与核心子命令。
+root.go: 分发编码和助手入口，统一追踪输出错误。
+usage.go: 根帮助集中列出子命令、作用域和退出码。
+assistant.go: 解析助手专用选项，分派对话、历史、定义、准入和中断收尾。
+assistant_test.go: 回归用户配置隔离、角色校验、交互续聊和脚本输出。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
 session.go: 会话查询、分叉与续链命令。context 预览默认前情，未显式传入 --config 时不加载当前模型配置；snapshot 只读读取安全点。
 session_context_turns.go: 只读查询会话轮次及关闭锚点；默认不加载当前模型配置，显式 --config 仍须有效。

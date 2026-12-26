@@ -1,5 +1,5 @@
 // [INPUT]: 工作区配置字段与安全默认值。
-// [OUTPUT]: Provider、Policy 与独立旁路预设标识。
+// [OUTPUT]: Provider、Policy、隔离预设和运行时定义。
 // [POS]: App 使用同一配置合同冻结各类运行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -31,15 +31,17 @@ const (
 
 // Config 汇集一次 Cairn 运行的全部非敏感配置。
 type Config struct {
-	Version   int             `yaml:"version"`
-	Profile   string          `yaml:"profile"`
-	Preset    string          `yaml:"preset"`
-	Provider  ProviderConfig  `yaml:"provider"`
-	Workspace WorkspaceConfig `yaml:"workspace"`
-	Policy    PolicyConfig    `yaml:"policy"`
-	Tools     ToolsConfig     `yaml:"tools"`
-	Hooks     []HookConfig    `yaml:"hooks,omitempty"`
-	Prompt    PromptConfig    `yaml:"prompt,omitempty"`
+	// Agent 仅由独立助手入口绑定。工作区 YAML 无法选择此定义。
+	Agent     *contract.AgentDefinition `yaml:"-" json:"-"`
+	Version   int                       `yaml:"version"`
+	Profile   string                    `yaml:"profile"`
+	Preset    string                    `yaml:"preset"`
+	Provider  ProviderConfig            `yaml:"provider"`
+	Workspace WorkspaceConfig           `yaml:"workspace"`
+	Policy    PolicyConfig              `yaml:"policy"`
+	Tools     ToolsConfig               `yaml:"tools"`
+	Hooks     []HookConfig              `yaml:"hooks,omitempty"`
+	Prompt    PromptConfig              `yaml:"prompt,omitempty"`
 	// Guard 覆盖循环熔断阈值；缺省使用默认值且不改变指纹。
 	Guard *GuardConfig `yaml:"guard,omitempty"`
 	// ActiveMode 选择 modes 中的命名装配块；空值表示不套用 mode。
@@ -88,6 +90,7 @@ const (
 	PresetBenchmark = "benchmark"
 	// PresetSideSession 冻结用户旁路讨论的无工具运行身份。
 	PresetSideSession = "side-session"
+	PresetAssistant   = "assistant"
 )
 
 // resolveProviderConnection 解析 provider.use 与 presets：use 设置时必须命中

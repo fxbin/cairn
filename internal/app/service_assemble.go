@@ -1,4 +1,4 @@
-// [INPUT]: 宿主角色、应用配置、组合工具视图与能力实例。
+// [INPUT]: 宿主定义、应用配置、组合工具视图与能力实例。
 // [OUTPUT]: 装配禁止重发未知模型尝试的执行循环、历史投影、释放参与者和 Core 端口。
 // [POS]: 运行与恢复共用的 Loop 接线，缺失能力源失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -214,15 +214,20 @@ func verificationCommands(configuration config.VerificationConfig) ([]agent.Veri
 // artifacts 为具体存储；nil 时不注入端口。minimal 只注入基础工具方法集，
 // 其余组合沿用可选能力识别；Hooks 由 Boot 注入已校验的冻结投影。
 func configuredLoop(journal ports.Journal, provider ports.Provider, registry assembledToolRegistry, gate agent.Authorizer, verification []agent.VerificationCommand, artifacts *artifact.Store, configuration config.Config, onEvent EventSink, bootWorkspace tools.Workspace, skillTool *skills.Skill) agent.Loop {
-	if configuration.Preset == config.PresetSideSession {
-		return configuredEngine(journal, provider, agent.TextEnvironment(sideSessionObservation{}), configuration.Prompt.Resolved, artifacts, configuration, onEvent)
+	definition := engineDefinition(configuration)
+	if !definition.Has(contract.CapabilityWorkspace) {
+		var observer ports.EnvironmentObserver = sideSessionObservation{}
+		if configuration.Preset == config.PresetAssistant {
+			observer = assistantObservation{}
+		}
+		return configuredEngine(journal, provider, agent.TextEnvironment(observer), definition.Instructions, artifacts, configuration, onEvent)
 	}
 	var registryPort agent.ToolRegistry = registry
 	if configuration.Preset == config.PresetMinimal {
 		registryPort = minimalToolRegistry{ToolRegistry: registry}
 	}
 	env := agent.Environment{Tools: registryPort, Gate: gate, Observer: bootWorkspace.ObservationView(configuration.Verification.VolatilePaths)}
-	loop := configuredEngine(journal, provider, env, coding.SystemPrompt(configuration.Prompt.Resolved), artifacts, configuration, onEvent)
+	loop := configuredEngine(journal, provider, env, definition.Instructions, artifacts, configuration, onEvent)
 	loop.ContextCheckpointPrefix = coding.ContextCheckpointPrefix
 	loop.Verification = verification
 	loop.VerificationAutoAfterPatch = configuration.Verification.AutoAfterPatch

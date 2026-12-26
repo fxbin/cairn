@@ -1,5 +1,5 @@
 // [INPUT]: 已解析配置、预设与权限字段。
-// [OUTPUT]: 核对预算、权限、工具及旁路配置合同。
+// [OUTPUT]: 核对预算、权限、工具、角色绑定和无工具预设合同。
 // [POS]: 应用层和冻结配置校验复用规则。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -53,14 +53,28 @@ func Validate(config Config) error {
 		return fmt.Errorf("profile must be %s or %s", ProfileDefault, ProfileComplex)
 	}
 	switch config.Preset {
-	case "", PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark, PresetSideSession:
+	case "", PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark, PresetSideSession, PresetAssistant:
 	default:
 		return fmt.Errorf("unknown preset %q (supported: %s, %s, %s, %s)", config.Preset, PresetMinimal, PresetCoding, PresetReadOnly, PresetBenchmark)
 	}
-	if config.Preset == PresetSideSession && (config.Tools != (ToolsConfig{}) || config.MCP != nil || config.Skills != nil ||
+	if config.Preset == PresetAssistant {
+		if config.Agent == nil {
+			return errors.New("assistant definition required")
+		}
+		resolved, err := ResolveAssistantDefinition(*config.Agent)
+		if err != nil || resolved.Fingerprint() != config.Agent.Fingerprint() || config.Prompt.Resolved != resolved.Instructions {
+			return errors.New("invalid assistant definition binding")
+		}
+	} else if config.Agent != nil {
+		return errors.New("unexpected assistant definition")
+	}
+	if ToolFreePreset(config.Preset) && (config.Tools != (ToolsConfig{}) || config.MCP != nil || config.Skills != nil ||
 		len(config.Hooks) != 0 || len(config.Verification.Commands) != 0 || config.Verification.AutoAfterPatch ||
 		config.Policy.Exec != "deny" || config.Policy.Write != "deny" || config.Telemetry.Enabled ||
 		config.Context.TaskHandoff != nil || config.Context.DecisionCheckpoint != nil) {
+		if config.Preset == PresetAssistant {
+			return errors.New("assistant requires an isolated tool-free configuration")
+		}
 		return errors.New("side session requires an isolated tool-free configuration")
 	}
 	if config.Tools.VerificationFilesOnly && (config.Preset != PresetReadOnly ||

@@ -1,4 +1,4 @@
-// [INPUT]: 已核验的配置、凭据来源及模型发送目录。
+// [INPUT]: 已核验的配置、宿主限定的凭据来源及模型发送目录。
 // [OUTPUT]: 内置四协议客户端，禁止自动重试和重定向。
 // [POS]: 普通发送经独占意图，专属试点仍由专用传输核验。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -81,6 +81,8 @@ func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration
 		if pilot != nil {
 			// 已由当前显式授权入口解析唯一进程环境引用，不回退并不重复解析。
 			apiKey = pilotSecret
+		} else if configuration.Preset == config.PresetAssistant {
+			apiKey, err = assistantCredential(configuration.Provider.APIKeyEnv)
 		} else {
 			apiKey, err = providerCredential(workspacePath, configuration.Provider.APIKeyEnv)
 		}
