@@ -111,6 +111,9 @@ func main() {
 		URL:              "/",
 	})
 
+	// 只在受信原生桌面安装系统同意控制器；不启动 Host、模型或工具。
+	attachBoundedNativeConsent(api, window)
+
 	// 注入宿主标记，供前端区分真实 Wails 与演示桥；不授予额外权限。
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		window.ExecJS(`window.__CAIRN_HOST__ = "wails";`)

@@ -7,6 +7,7 @@ package domain
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -60,6 +61,7 @@ const (
 	EventPolicyDecided                   EventType = "policy_decided"
 	EventApprovalRequested               EventType = "approval_requested"
 	EventApprovalGranted                 EventType = "approval_granted"
+	EventApprovalGrantedBoundedV1        EventType = "approval_granted_bounded_v1"
 	EventApprovalDenied                  EventType = "approval_denied"
 	EventOperationStarted                EventType = "operation_started"
 	EventOperationSucceeded              EventType = "operation_succeeded"
@@ -144,10 +146,11 @@ var payloadSchemas = map[EventType]map[string]struct{}{
 	EventVerificationCommandProposed: {
 		"payload_version": {}, "verification_id": {}, "command_index": {}, "tool_name": {}, "arguments": {}, "arguments_ref": {}, "fingerprint": {}, "plan_ref": {},
 	},
-	EventPolicyDecided:     {"payload_version": {}, "effect": {}, "rule": {}, "rule_id": {}, "fingerprint": {}, "summary": {}, "reason": {}, "failure_code": {}, "failure_data": {}},
-	EventApprovalRequested: {"payload_version": {}, "fingerprint": {}, "summary": {}, "rule": {}, "rule_id": {}, "workspace_observation": {}},
-	EventApprovalGranted:   {"payload_version": {}, "fingerprint": {}, "actor": {}},
-	EventApprovalDenied:    {"payload_version": {}, "fingerprint": {}, "actor": {}, "reason": {}, "stop_cause": {}},
+	EventPolicyDecided:            {"payload_version": {}, "effect": {}, "rule": {}, "rule_id": {}, "fingerprint": {}, "summary": {}, "reason": {}, "failure_code": {}, "failure_data": {}},
+	EventApprovalRequested:        {"payload_version": {}, "fingerprint": {}, "summary": {}, "rule": {}, "rule_id": {}, "workspace_observation": {}},
+	EventApprovalGranted:          {"payload_version": {}, "fingerprint": {}, "actor": {}},
+	EventApprovalGrantedBoundedV1: {"payload_version": {}, "authorization_source": {}, "user_decision_id": {}, "user_decision_proof_sha256": {}, "consent_review_digest": {}, "grant_digest": {}, "workflow_id": {}, "execution_digest": {}, "host_launch_sha256": {}, "claim_event_hash": {}, "approval_scope_digest": {}, "workflow_ask_event_hash": {}, "workflow_approval_event_hash": {}, "grant_consume_event_hash": {}, "fingerprint": {}, "arguments_sha256": {}, "config_fingerprint": {}, "workspace_observation": {}, "run_ask_event_hash": {}, "tool_name": {}, "verification_id": {}, "plan_sha256": {}, "slot_index": {}, "workflow_approval_sequence": {}, "grant_consume_sequence": {}, "run_ask_sequence": {}, "arguments_bytes": {}, "command_index": {}, "store_device": {}, "store_inode": {}, "grant_expires_at": {}},
+	EventApprovalDenied:           {"payload_version": {}, "fingerprint": {}, "actor": {}, "reason": {}, "stop_cause": {}},
 	EventOperationStarted: {
 		"payload_version": {}, "tool_name": {}, "kind": {}, "side_effect_class": {}, "mutation_barrier": {}, "request_ref": {}, "planned_path": {}, "planned_before": {}, "planned_after": {}, "planned_before_ref": {}, "owner_pid": {}, "owner_scope": {},
 	},
@@ -706,6 +709,15 @@ func validatePayloadSemantics(eventType EventType, raw json.RawMessage, object m
 		if err := validateOptionalPayloadDigestField(eventType, object, "workspace_observation"); err != nil {
 			return err
 		}
+	case EventApprovalGrantedBoundedV1:
+		if len(object) != len(payloadSchemas[EventApprovalGrantedBoundedV1]) {
+			return errors.New("incomplete bounded approval payload")
+		}
+		var p BoundedApprovalGrantedPayloadV1
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return err
+		}
+		return p.Validate()
 	case EventApprovalGranted:
 		if err := validateRequiredPayloadDigest(eventType, object, "fingerprint"); err != nil {
 			return err

@@ -368,7 +368,8 @@ func loadTaskWorkflowHistory(ctx context.Context, stateDir, hash string, current
 // isDecisionThroughReviewGenericExcludedBindingV2 拒绝新专属任务进入旧通用投影、迁移和验收。
 func isDecisionThroughReviewGenericExcludedBindingV2(binding *task.WorkflowBinding) bool {
 	return binding != nil && (binding.PlanMode == workflow.TaskParallelDecisionDeliveryModeV2 ||
-		binding.DecisionThroughReview != nil || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(workflow.ID(binding.WorkflowID)))
+		binding.DecisionThroughReview != nil || workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(workflow.ID(binding.WorkflowID)) ||
+		binding.HasWorkerDecisionDeliveryBoundedV3())
 }
 
 // validateTaskWorkflowBinding 核对已保存的绑定形状与版本推进。

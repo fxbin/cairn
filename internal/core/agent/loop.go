@@ -109,6 +109,8 @@ type Loop struct {
 	// 供工具调用预算检查复用，避免每次工具调用都全量重载事件日志。
 	startedOperations      int
 	startedOperationsKnown bool
+	// boundedContinuationV1 仅当前专属 Writer 真实原操作后同一进程继续内部循环。
+	boundedContinuationV1 bool
 	// steeringInbox 是安全点 steering 的线程安全投递口；Loop 在工具批次结束
 	// 后、下一次模型请求前排空并持久化消费。TUI/回调只投递请求，不直接写
 	// Journal，保持单写入者边界。
@@ -293,6 +295,15 @@ func (loop *Loop) run(ctx context.Context, input RunInput) (Result, error) {
 	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
 	if err != nil {
 		return Result{}, err
+	}
+	// 专属新模式不允许普通模型入口重入持久历史。仅全新初始 Agent 或
+	// 当前已确认原 Writer 授权后同进程内部续接；Program 从不走模型入口。
+	if len(events) > 0 {
+		if media := domain.BoundedApprovalCreatedMediaV1(events[0]); media != "" {
+			if media != domain.BoundedApprovalRunMediaV1 || (!loop.boundedContinuationV1 && (len(events) != 2 || events[1].Type != domain.EventRunStarted)) {
+				return Result{RunID: input.RunID}, errBoundedApprovalV1
+			}
+		}
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -189,7 +190,7 @@ const guardIssueSource = `
 
 // Create 插入初始任务版本，禁止覆盖已有任务。
 func (store *Store) Create(ctx context.Context, current task.Task) error {
-	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.WorkerDecisionThroughReviewAcceptance != nil || current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() || current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 {
+	if current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3() || current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.WorkerDecisionThroughReviewAcceptance != nil || current.WorkflowBinding.HasGoalParallelBatchSecondV2() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() || current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 {
 		return task.ErrConflict
 	}
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
@@ -237,7 +238,7 @@ func decodeTask(body []byte, id task.ID, revision uint64) (task.Task, error) {
 	if err := current.ValidateSchema(); err != nil {
 		return task.Task{}, err
 	}
-	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 {
+	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 {
 		canonical, err := json.Marshal(current)
 		if err != nil || !bytes.Equal(canonical, body) {
 			return task.Task{}, task.ErrConflict
@@ -286,14 +287,18 @@ func (store *Store) Read(ctx context.Context, id task.ID) (task.Task, []task.Ass
 		}
 		assignments = append(assignments, assignment)
 	}
-	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 {
+	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 {
 		if rowErr := errors.Join(rows.Err(), rows.Close()); rowErr != nil {
 			return task.Task{}, nil, rowErr
 		}
 		if len(assignments) != 0 {
 			return task.Task{}, nil, task.ErrConflict
 		}
-		if err := verifyWorkerDecisionThroughReviewGoalV1(ctx, tx, current); err != nil {
+		if current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 {
+			if err := verifyWorkerDecisionDeliveryBoundedGoalV3(ctx, tx, current); err != nil {
+				return task.Task{}, nil, err
+			}
+		} else if err := verifyWorkerDecisionThroughReviewGoalV1(ctx, tx, current); err != nil {
 			return task.Task{}, nil, err
 		}
 	}
@@ -431,6 +436,56 @@ func verifyWorkerDecisionThroughReviewGoalV1(ctx context.Context, tx *sql.Tx, cu
 	return nil
 }
 
+// CommitWorkerDecisionDeliveryBoundedPreparationV3 仅显式新模式的准备 CAS 原子核对父 Goal，尚无同意/执行。
+func (store *Store) CommitWorkerDecisionDeliveryBoundedPreparationV3(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.WorkerDecisionDeliveryBoundedCASPrepareV3)
+}
+
+// CommitWorkerDecisionDeliveryBoundedAttachmentV3 只提交 App 已核原 Created 和实际同意 pin 的唯一挂接。
+// 原 Task2/Goal 行和零分配在同一事务比较，过期或旧模式拒绝。
+func (store *Store) CommitWorkerDecisionDeliveryBoundedAttachmentV3(ctx context.Context, current task.Task) error {
+	return store.commit(ctx, current, nil, task.WorkerDecisionDeliveryBoundedCASAttachV3)
+}
+
+// verifyWorkerDecisionDeliveryBoundedGoalV3 核对原普通父 Goal 的完整语义和零分配，不写入该行。
+func verifyWorkerDecisionDeliveryBoundedGoalV3(ctx context.Context, tx *sql.Tx, current task.Task) error {
+	b := current.WorkflowBinding
+	if b == nil || b.DecisionThroughReviewBounded == nil {
+		return task.ErrConflict
+	}
+	d := b.DecisionThroughReviewBounded
+	if d.GoalID == current.ID {
+		return task.ErrConflict
+	}
+	var revision uint64
+	var raw []byte
+	err := tx.QueryRowContext(ctx, "SELECT revision, body FROM tasks WHERE id = ?", d.GoalID).Scan(&revision, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return task.ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	goal, err := decodeTask(raw, d.GoalID, revision)
+	if err != nil || goal.SchemaVersion != task.SchemaVersion || goal.Revision != d.GoalRevision || goal.State != task.Active ||
+		goal.WorkspaceHash != current.WorkspaceHash || goal.Definition.IssueSource != nil || goal.WorkflowBinding != nil || goal.Completion != nil || goal.WorkerDecisionThroughReviewAcceptance != nil {
+		return task.ErrConflict
+	}
+	canonical, err := json.Marshal(goal)
+	digest, digestErr := task.WorkerDecisionDeliveryTaskDigestV3(goal)
+	if err != nil || digestErr != nil || !bytes.Equal(canonical, raw) || digest != d.GoalDigest {
+		return task.ErrConflict
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM assignments WHERE task_id = ?", goal.ID).Scan(&count); err != nil {
+		return err
+	}
+	if count != 0 {
+		return task.ErrConflict
+	}
+	return nil
+}
+
 func (store *Store) commit(ctx context.Context, current task.Task, assignment *task.Assignment, action task.GoalParallelBatchCASActionV1) error {
 	current.Definition.IssueSource = current.Definition.IssueSource.Clone()
 	previous := current.Revision
@@ -457,7 +512,7 @@ func (store *Store) commit(ctx context.Context, current task.Task, assignment *t
 	if err != nil {
 		return err
 	}
-	if (saved.SchemaVersion != current.SchemaVersion && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 && action == task.WorkerDecisionDeliveryCASPrepareV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && action == task.WorkerDecisionDeliveryCASPrepareV2) && !(saved.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 && action == task.WorkerDecisionThroughReviewCASCompleteV1)) || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
+	if (saved.SchemaVersion != current.SchemaVersion && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 && action == task.WorkerDecisionDeliveryCASPrepareV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && action == task.WorkerDecisionDeliveryCASPrepareV2) && !(saved.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 && action == task.WorkerDecisionThroughReviewCASCompleteV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 && action == task.WorkerDecisionDeliveryBoundedCASPrepareV3)) || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
 		return task.ErrConflict
 	}
 	if err := task.ValidateGoalParallelBatchTransitionForV1(saved, current, assignment != nil, action); err != nil {
@@ -474,7 +529,23 @@ func (store *Store) commit(ctx context.Context, current task.Task, assignment *t
 			return err
 		}
 	}
-	if current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() || current.WorkflowBinding.HasGoalParallelBatchV1() && (!saved.WorkflowBinding.HasGoalParallelBatchV1() || action != task.GoalParallelBatchCASOrdinaryV1) {
+	if action == task.WorkerDecisionDeliveryBoundedCASPrepareV3 || action == task.WorkerDecisionDeliveryBoundedCASAttachV3 {
+		canonical, err := json.Marshal(saved)
+		if err != nil || !bytes.Equal(canonical, prior) {
+			return task.ErrConflict
+		}
+		if err := verifyWorkerDecisionDeliveryBoundedGoalV3(ctx, tx, current); err != nil {
+			return err
+		}
+		if action == task.WorkerDecisionDeliveryBoundedCASAttachV3 {
+			consent := current.WorkflowBinding.DecisionThroughReviewBounded.Consent
+			now := time.Now().UTC()
+			if consent == nil || now.Before(consent.IssuedAt) || !now.Before(consent.ExpiresAt) {
+				return task.ErrConflict
+			}
+		}
+	}
+	if current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3() || current.WorkflowBinding.HasWorkerDecisionDeliveryV1() || current.WorkflowBinding.HasWorkerDecisionDeliveryV2() || current.WorkflowBinding.HasGoalParallelBatchV1() && (!saved.WorkflowBinding.HasGoalParallelBatchV1() || action != task.GoalParallelBatchCASOrdinaryV1) {
 		var count int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM assignments WHERE task_id = ?", current.ID).Scan(&count); err != nil {
 			return err
@@ -482,6 +553,9 @@ func (store *Store) commit(ctx context.Context, current task.Task, assignment *t
 		if count != 0 {
 			return task.ErrConflict
 		}
+	}
+	if action == task.WorkerDecisionDeliveryBoundedCASAttachV3 && !time.Now().UTC().Before(current.WorkflowBinding.DecisionThroughReviewBounded.Consent.ExpiresAt) {
+		return task.ErrConflict
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE tasks SET revision = ?, body = ? WHERE id = ? AND revision = ?", current.Revision, body, current.ID, previous)
 	if err != nil {

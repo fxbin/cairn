@@ -41,5 +41,6 @@ verification_scope.go: VerificationScope 冻结验证对象身份、版本、标
 coverage_manifest.go: CoverageManifest 逐对象状态、分母保护、证据复用与保守失效；覆盖与结论分离。
 finding.go: Finding 结构化发现与复核状态机；高风险复核删除须有依据，不强制代码路径。
 acceptance_evaluation.go: 多级验收结论 Passed/Failed/Unknown/NotApplicable/Waived；Unknown 不转 Passed，Waived 不等于 Passed。
+verification_evidence.go: 有界专属程序的独立审批来源和启动事实只在新媒体上核对，旧验证合同保持原样。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
