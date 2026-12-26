@@ -1,5 +1,5 @@
 // [INPUT]: 明确原生工作区及非密钥冻结启动包、进程内选定 Host 与独立挑战。
-// [OUTPUT]: 实际本机同意审阅、签发、只读状态和撤销；不提供启动或工具控制。
+// [OUTPUT]: 实际本机同意审阅、签发、只读状态和撤销；启动由独立专属入口负责。
 // [POS]: 只使用 App 受信原生控制器；HTTP/server/非 cgo 无入口，前端不提交认证真值。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 //
@@ -67,6 +67,7 @@ type NativeBoundedConsentView struct {
 	LaunchReviewDigest string                                    "json:\"launch_review_digest,omitempty\""
 	PreparedTaskDigest string                                    "json:\"prepared_task_digest,omitempty\""
 	GoalDigest         string                                    "json:\"goal_digest,omitempty\""
+	StartAttempted     bool                                      `json:"start_attempted,omitempty"`
 	GrantDigest        string                                    "json:\"grant_digest,omitempty\""
 	IssuedAt           string                                    "json:\"issued_at,omitempty\""
 	ExpiresAt          string                                    "json:\"expires_at,omitempty\""
@@ -81,13 +82,17 @@ type nativeBoundedConsentSelection struct {
 	requestAttempted bool
 	cancelAttempted  bool
 	revokeAttempted  bool
+	run              *nativeBoundedRunAttempt
 }
 
 // nativeBoundedConsentBridge 保留当前进程唯一明确选择；不把历史数据库回执恢复为权限。
 type nativeBoundedConsentBridge struct {
-	mu         sync.Mutex
-	controller *app.NativeBoundedConsentControllerV2
-	selection  *nativeBoundedConsentSelection
+	mu              sync.Mutex
+	controller      *app.NativeBoundedConsentControllerV2
+	selection       *nativeBoundedConsentSelection
+	acceptReview    *studioBoundedAcceptanceAnchor
+	acceptAttempted bool
+	coldObserved    bool
 }
 
 // AttachNativeBoundedConsent 仅由启动的原生桌面壳注入控制器，不绑定到 Wails。
@@ -209,7 +214,7 @@ func (service *Service) PrepareNativeBoundedConsent(ctx context.Context, req Nat
 	}
 	selected := &nativeBoundedConsentSelection{workspace: b.Workspace, bundleHash: sha256.Sum256([]byte(req.BundleJSON))}
 	bridge.mu.Lock()
-	if bridge.selection != nil {
+	if bridge.selection != nil || bridge.coldObserved {
 		bridge.mu.Unlock()
 		return NativeBoundedConsentView{}, errInvalid("native selection already exists; inspect it without preparing again")
 	}
@@ -248,6 +253,10 @@ func (service *Service) ReadNativeBoundedConsent(ctx context.Context, req Native
 	bridge.mu.Lock()
 	selected := bridge.selection
 	if selected == nil {
+		if bridge.coldObserved {
+			bridge.mu.Unlock()
+			return NativeBoundedConsentView{Version: 3, State: "unconfirmed", Workspace: req.Workspace}, nil
+		}
 		bridge.mu.Unlock()
 		return NativeBoundedConsentView{Version: 3, State: "unselected", Workspace: req.Workspace}, nil
 	}
@@ -271,12 +280,15 @@ func (service *Service) ReadNativeBoundedConsent(ctx context.Context, req Native
 		return NativeBoundedConsentView{}, errInvalid("native selection changed; stop and inspect")
 	}
 	requested, cancelled, revoked := selected.requestAttempted, selected.cancelAttempted, selected.revokeAttempted
+	started := selected.run != nil
 	bridge.mu.Unlock()
 	// 传输回执未知而原生状态尚未前进时，不再允许同一动作。
 	if s.State == "pending" && (requested || cancelled) || s.State == "issued" && revoked {
 		return NativeBoundedConsentView{Version: 3, State: "unconfirmed", Workspace: req.Workspace}, nil
 	}
-	return studioNativeBoundedView(*r, s)
+	v, e := studioNativeBoundedView(*r, s)
+	v.StartAttempted = started
+	return v, e
 }
 
 // nativeBoundedConsentChoice 只查当前同进程持有的挑战，拒绝任何外部 Host、审阅或认证结果。
@@ -318,7 +330,7 @@ func (service *Service) claimNativeBoundedConsentAttempt(r app.NativeBoundedCons
 		s.cancelAttempted = true
 	case "revoke":
 		// 若取消迟到而原生已签发，独立的明确撤销不能被旧取消尝试阻断。
-		if s.revokeAttempted {
+		if s.revokeAttempted || s.run != nil && !s.run.active {
 			return false
 		}
 		s.revokeAttempted = true

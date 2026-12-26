@@ -13,7 +13,7 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64
 const taskID = (v: unknown): v is string => typeof v === "string" && /^task_[a-zA-Z0-9_-]{1,128}$/.test(v);
 const prefix = "wf_task_parallel_v2_decision_through_review_bounded_v3_";
 const states = ["pending", "authenticating", "issued", "cancelled", "revoked", "burned", "revoking", "expired"] as const;
-const anchorKeys = ["challenge_id", "review_digest", "host_id", "workflow_id", "task_id", "task_revision", "goal_id", "goal_revision", "workspace_hash", "host_launch_sha256", "process_epoch_digest", "launch_review_digest", "prepared_task_digest", "goal_digest", "grant_digest", "issued_at", "expires_at", "slots"];
+const anchorKeys = ["challenge_id", "review_digest", "host_id", "workflow_id", "task_id", "task_revision", "goal_id", "goal_revision", "workspace_hash", "host_launch_sha256", "process_epoch_digest", "launch_review_digest", "prepared_task_digest", "goal_digest", "grant_digest", "issued_at", "expires_at", "slots", "start_attempted"];
 const utcTime = (v: unknown): v is string => typeof v === "string" &&
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(v) && Number.isFinite(Date.parse(v));
 
@@ -28,6 +28,7 @@ export function validBoundedConsentView(v: unknown, workspace: string): v is Bou
       typeof v.workflow_id !== "string" || !v.workflow_id.startsWith(prefix) || !hash(v.workflow_id.slice(prefix.length)) ||
       !taskID(v.task_id) || !taskID(v.goal_id) || v.task_id === v.goal_id || v.task_revision !== 2 || v.goal_revision !== 1 ||
       ![v.review_digest,v.workspace_hash,v.host_launch_sha256,v.process_epoch_digest,v.launch_review_digest,v.prepared_task_digest,v.goal_digest].every(digest) ||
+      (v.start_attempted !== undefined && typeof v.start_attempted !== "boolean") ||
       (v.grant_digest !== undefined && !digest(v.grant_digest)) ||
       (v.state === "issued" && !digest(v.grant_digest)) ||
       !utcTime(v.issued_at) || !utcTime(v.expires_at) ||
@@ -75,6 +76,6 @@ export default function DecisionBoundedConsentSummary({value,workspace}:{value:u
       {value.slots!.map((slot)=><p key={slot.index}>槽 {slot.index} · 参数 <code>{slot.arguments_sha256}</code> ({slot.arguments_bytes} 字节) · 范围 <code>{slot.approval_scope_digest}</code> · 预期结果 <code>{slot.expected_target_sha256}</code>。</p>)}
       {value.grant_digest && <p>原有授权回执摘要（非工具执行证明）：<code>{value.grant_digest}</code>。</p>}
     </details>
-    <p>每槽最多一次；当前页面不启动模型或任务，不批准最终人工验收、推进目标、写入记忆。撤销、失效、过期或无法核对时停止，不自动重试或返回普通审批。</p>
+    <p>每槽最多一次；同意清单本身不启动模型或任务，不批准最终人工验收、推进目标、写入记忆。撤销、失效、过期或无法核对时停止，不自动重试或返回普通审批。</p>
   </section>;
 }

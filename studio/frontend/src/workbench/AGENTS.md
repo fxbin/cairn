@@ -65,7 +65,9 @@ WorkflowsView.tsx: 浏览定义、权威历史与自主 Task。用跨视图提�
 WorkflowVerificationSummary.tsx: 投影逐标准报告、覆盖与可追溯 Run。
 composerContext.ts: 将显式引用组织成当前输入。
 workflowConversation.ts: 校验草案形状并按 App 状态展示执行。
-DecisionBoundedConsentPanel.tsx: 独立原生同意清单与明确请求、只读状态、取消及撤销；精确座标、过期/未知失败关闭，不启模型、任务或工具。
+DecisionBoundedConsentPanel.tsx: 独立原生同意清单与明确请求、只读状态、取消及撤销；精确座标、过期/未知失败关闭，同意清单本身不启动；专属操作由独立面板负责。
+DecisionBoundedRunPanel.tsx: 显式原 Host 冷查、同进程一次启动/停止；不推断存活，未知不得重试。
+DecisionBoundedAcceptancePanel.tsx: 独立原关闭宿主专属报告查证和明确 Task 完成选择；仅冷核未知回执，不推进 Goal。
 DecisionBoundedConsentSummary.tsx: 独立渲染两槽原范围及只读回执，畸形状态不显示授权，不提供操作控件；签发非实际执行。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

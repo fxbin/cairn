@@ -356,9 +356,12 @@ workflow_worker_decision_through_review_run_v2.go: 新版本专属领取、绑�
 workflow_worker_decision_through_review_provider_v2.go: 原无重试真实请求路径的角色和序号约束；第二次请求仅使用同一 Run 实际工具结果，不授权。 高预算只放宽新显式生成 token 限额，原可见正文、工具参数和固定验证字节边界、角色及停止条件保持原样。
 workflow_worker_decision_through_review_evidence_v2.go: 实际唯一标记、固定程序验证、独立审查和冷读证据；以原日志与制品核验，不以报告替代事实。
 task_goal_decision_delivery_bounded_v3.go: 新 schema7 专属 Task/Goal 当前快照、只读准备及精确准备和挂接；与旧验收、Goal 推进和 Memory 分隔。
+task_goal_decision_delivery_bounded_acceptance_v3.go: 独立 schema7 明确人工接受与单次 Task 完成 CAS，冷核原29事件、五个 Run、两槽 Grant、关闭宿主和确切报告；原 Goal、工作流、Grant 与运行事实不变，不自动推进或授权。
 workflow_bounded_operation_grant_v2.go: 原生同进程有界同意审阅与不透明一次性句柄合同；不接受通用前端布尔值或旧审批作为来源。
 workflow_bounded_operation_grant_v2_darwin.go: Darwin 专属同进程 Host 准备及限时同意控制器、精确挑战/签发/撤销、原始物理 Grant 与当前 Task/Goal/Host 校验；消费短门在未知结果时停止，不复用旧授权。
 workflow_bounded_operation_grant_v2_unsupported.go: 非支持平台明确拒绝原生有界同意及运行入口，不回退通用授权。
+runtime_host_bounded_close_v1.go: 专属原生限定 Host 在已存在物理 dispatch gate 内先核对生命周期取消标记再独占关闭；迟到停止或不可信锁失败关闭，不进入任务/权限。
+runtime_host_resident_v1.go: 居留宿主仅独占登记原准备意图、派发尝试和执行器返回；不发放授权或推断 Task/Goal 终态。
 runtime_host_decision_through_review_bounded_v3.go: 新独立 Host ownership/专属有界授权句柄和实际工作流启动绑定，不注册普通控制或自动启动。
 workflow_worker_decision_through_review_bounded_v3.go: 独立 schema7 双根、决策、固定双槽审批与独立 Reviewer，停待人工验收，不完成 Task/Goal、注入 Memory 或自动派发。
 workflow_worker_decision_through_review_bounded_run_v3.go: 新媒体专属真实 Run 领取绑定和原物理请求回读，保留原派发与资源界限。
@@ -366,6 +369,9 @@ workflow_worker_decision_through_review_bounded_approval_v3.go: 原始 Ask、现
 workflow_worker_decision_through_review_bounded_evidence_v3.go: 实际独立 Run、原始标记、固定验证及 Reviewer 的冷读；核对 Task3、Created、Grant 和两种新审批来源，不以报告替代事实。
 task_goal_decision_delivery_acceptance_v3.go: 独立明确人工判定与单次 Task 完成 CAS，重核原头、实际报告、宿主关闭、标记和原 Task/Goal；保留 schema6 的 29 条事件与原 Goal 行，完成后专属冷读，不使用通用完成入口、不自动派发或接受下一项。
 memory_task_decision_through_review_v3.go: 仅从专属已接受冷读重核当前原现场和明确选定来源，生成有界、可过期、非授权来源元数据；不写 Memory、不注入上下文、不宣称实际经验收益。
+memory_task_decision_through_review_experience_v1.go: 仅专属已接受固定标准的有界制品登记、撤销和明确一次性无工具旁路前情；一小时从原审查终态起算，不进入通用记忆、任务/Goal 验收或任何授权。
+workflow_builder_agent_team_v1.go: 独立本机合成双根 Agent Team：严格动态 DAG、私有投影独立 Run、只读实证、一次性领取与专属冷读等待人审；不装配真实 Provider、不接普通工作流或 Task、不授予权限。
+runtime_host_resident_owner_darwin_v1.go、runtime_host_resident_owner_types_v1.go、runtime_host_resident_owner_unsupported_v1.go: 宿主独占租约、实际出生身份及固定 inode 的恢复观察；结算仍需原 Journal 审阅，不授予派发或转移权限。
 workflow_bounded_operation_grant_v1.go: 未来任务限定操作清单的私有审阅、实际待批事实与授权槽使用审阅接缝；不接线既有审批生产者、不执行工具、不把来源声明当成已认证用户或 Core 授权。
 workflow_worker_decision_delivery_v1_test.go: 合成无网络角色/物理顺序/语义反例。 纯合成稳定拒绝码、不可重试及零语义结果。 512/1024 原有效边界、超限与标准/未知停止原因固定码，不输出未接受语义。
 workflow_worker_decision_delivery_isolation_test.go: 纯合成声明验证决策交付专属归属、负向历史、通用控制及旧记忆资格隔离，不执行实际 Run。

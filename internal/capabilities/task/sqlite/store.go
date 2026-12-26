@@ -238,7 +238,7 @@ func decodeTask(body []byte, id task.ID, revision uint64) (task.Task, error) {
 	if err := current.ValidateSchema(); err != nil {
 		return task.Task{}, err
 	}
-	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 {
+	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 {
 		canonical, err := json.Marshal(current)
 		if err != nil || !bytes.Equal(canonical, body) {
 			return task.Task{}, task.ErrConflict
@@ -287,7 +287,7 @@ func (store *Store) Read(ctx context.Context, id task.ID) (task.Task, []task.Ass
 		}
 		assignments = append(assignments, assignment)
 	}
-	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 {
+	if current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || current.SchemaVersion == task.WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 {
 		if rowErr := errors.Join(rows.Err(), rows.Close()); rowErr != nil {
 			return task.Task{}, nil, rowErr
 		}
@@ -398,6 +398,15 @@ func (store *Store) CommitWorkerDecisionThroughReviewCompletionV1(ctx context.Co
 		return task.ErrConflict
 	}
 	return store.commit(ctx, current, nil, task.WorkerDecisionThroughReviewCASCompleteV1)
+}
+
+// CommitWorkerDecisionThroughReviewBoundedCompletionV3 仅一次新世代人工接受 CAS，不修改目标或工作流。
+func (store *Store) CommitWorkerDecisionThroughReviewBoundedCompletionV3(ctx context.Context, current task.Task, expectedPriorDigest, expectedGoalDigest string) error {
+	r := current.WorkerDecisionThroughReviewAcceptance
+	if r == nil || current.Revision != 3 || r.Version != 2 || r.PriorTaskDigest != expectedPriorDigest || r.GoalDigest != expectedGoalDigest {
+		return task.ErrConflict
+	}
+	return store.commit(ctx, current, nil, task.WorkerDecisionThroughReviewBoundedCASCompleteV3)
 }
 
 // verifyWorkerDecisionThroughReviewGoalV1 在原事务内重读确切的普通父目标与零分配；前缀依据只来自已验收的子任务。
@@ -512,13 +521,13 @@ func (store *Store) commit(ctx context.Context, current task.Task, assignment *t
 	if err != nil {
 		return err
 	}
-	if (saved.SchemaVersion != current.SchemaVersion && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 && action == task.WorkerDecisionDeliveryCASPrepareV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && action == task.WorkerDecisionDeliveryCASPrepareV2) && !(saved.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 && action == task.WorkerDecisionThroughReviewCASCompleteV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 && action == task.WorkerDecisionDeliveryBoundedCASPrepareV3)) || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
+	if (saved.SchemaVersion != current.SchemaVersion && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV1 && action == task.WorkerDecisionDeliveryCASPrepareV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && action == task.WorkerDecisionDeliveryCASPrepareV2) && !(saved.SchemaVersion == task.WorkerDecisionDeliverySchemaVersionV2 && current.SchemaVersion == task.WorkerDecisionDeliveryAcceptedSchemaVersionV3 && action == task.WorkerDecisionThroughReviewCASCompleteV1) && !(saved.SchemaVersion == task.SchemaVersion && current.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 && action == task.WorkerDecisionDeliveryBoundedCASPrepareV3) && !(saved.SchemaVersion == task.WorkerDecisionDeliveryBoundedSchemaVersionV3 && current.SchemaVersion == task.WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 && action == task.WorkerDecisionThroughReviewBoundedCASCompleteV3)) || !saved.Definition.IssueSource.Equal(current.Definition.IssueSource) {
 		return task.ErrConflict
 	}
 	if err := task.ValidateGoalParallelBatchTransitionForV1(saved, current, assignment != nil, action); err != nil {
 		return err
 	}
-	if action == task.WorkerDecisionThroughReviewCASCompleteV1 {
+	if action == task.WorkerDecisionThroughReviewCASCompleteV1 || action == task.WorkerDecisionThroughReviewBoundedCASCompleteV3 {
 		canonical, err := json.Marshal(saved)
 		digest, digestErr := task.WorkerDecisionDeliveryTaskDigestV3(saved)
 		if err != nil || digestErr != nil || !bytes.Equal(canonical, prior) || current.WorkerDecisionThroughReviewAcceptance == nil ||

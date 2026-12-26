@@ -65,7 +65,9 @@ service_side_discussion.go: 旁路历史、独立取消及片段合并通过 App
 types.go: Wails 请求、回执和共享事件形状。
 workflow_runtime.go: 创建实例后调用 App 推进。投送持久状态和 Run 通知。
 workspace.go: 规范化工作区路径与只读信息。
-api_native_bounded_consent.go: 只接真实 App 同进程 Host 和固定新 schema7 非密钥包的审阅、准备、请求、状态、取消及撤销；未知结果只读，不重复、无启动入口。
+api_native_bounded_consent.go: 只接真实 App 同进程 Host 和固定新 schema7 非密钥包的审阅、准备、请求、状态、取消及撤销；未知结果只读，不重复；同意桥不负责启动。
+api_native_bounded_run.go: 独立原生精确签发后单次显式启动；应用生命周期取消、原 Host 停止与关闭回执、冷核可信待人审证据，未知回执不重试、不复活权限。
+api_native_bounded_acceptance.go: 专属 schema7 冷核原报告与 Task4 CAS，未知仅冷读，不结束 Workflow 或推进 Goal。
 api_native_bounded_consent_native.go / api_native_bounded_consent_unavailable.go: 真实原生组合与不支持平台明确拒绝；不暴露认证真值、回调或不透明授权对象给 Wails 前端。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

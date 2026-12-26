@@ -553,6 +553,15 @@ func (service Service) ReadWorkerDecisionThroughReviewBoundedEvidenceV3(ctx cont
 // 仅专属已验收读者可传真实 Task4；返回的执行证据仍标记原 Created 所绑定的历史挂接修订，不宣告当前任务状态。
 func (service Service) readDecisionThroughReviewBoundedHistoryV3(ctx context.Context, scope TaskScope, handoff []byte, choice WorkerDecisionThroughReviewBoundedLaunchReviewV3, a workerDecisionDeliveryBoundedTaskArtifactsV3) (WorkerDecisionThroughReviewBoundedEvidenceV3, error) {
 	var zero WorkerDecisionThroughReviewBoundedEvidenceV3
+	current := a.Task
+	accepted := current.SchemaVersion == task.WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3
+	if accepted {
+		prior, err := task.WorkerDecisionThroughReviewBoundedPriorTaskV3(current)
+		if err != nil {
+			return zero, err
+		}
+		a.Task = prior
+	}
 	if a.Task.SchemaVersion != task.WorkerDecisionDeliveryBoundedSchemaVersionV3 || a.Task.State != task.Active || a.Task.Revision != 3 || a.Task.Completion != nil {
 		return zero, ErrTaskUnverified
 	}
@@ -669,8 +678,12 @@ func (service Service) readDecisionThroughReviewBoundedHistoryV3(ctx context.Con
 	if e = requireDecisionThroughReviewBoundedCurrentMarkerV3(a.Scope, s.WriterObserved.WorkspaceObservation); e != nil {
 		return zero, e
 	}
-	again, e := readWorkerDecisionDeliveryBoundedTaskV3(ctx, scope, a.Task.ID, handoff, choice.Provider, true, true)
-	if e != nil || !reflect.DeepEqual(again.Task, a.Task) || !reflect.DeepEqual(again.Goal, a.Goal) || again.Review != a.Review {
+	phase := 2
+	if accepted {
+		phase = 3
+	}
+	again, e := deriveWorkerDecisionDeliveryBoundedTaskV3(ctx, scope, a.Task.ID, handoff, choice.Provider, phase, true)
+	if e != nil || !reflect.DeepEqual(again.Task, current) || !reflect.DeepEqual(again.Goal, a.Goal) || again.Review != a.Review {
 		return zero, errors.Join(ErrTaskConflict, e)
 	}
 	fresh, e := store.ReadTaskParallelDecisionDeliveryV3(ctx, a.Review.WorkflowID, a.DefinitionJSON)
