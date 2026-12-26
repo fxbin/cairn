@@ -25,6 +25,7 @@ func (command Command) runtimeHostCommand(ctx context.Context, args []string) in
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service wait <host-id> --workspace <path> --state-dir <path> --timeout <duration> [--json]")
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service stop <host-id> --workspace <path> --state-dir <path> [--expect-slot <n>]")
 		fmt.Fprintf(command.Stdout, "       cairn runtime-host recovery status %s [--json]\n", runtimeHostRecoveryStatusUsage)
+		fmt.Fprintf(command.Stdout, "       cairn runtime-host recovery inspect %s [--json]\n", runtimeHostRecoveryInspectUsage)
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host attend --workspace <path> --state-dir <path> [--config <path>]")
 		return ExitOK
 	}
