@@ -1,3 +1,8 @@
+// [INPUT]: 已核验的配置、凭据来源及模型发送目录。
+// [OUTPUT]: 内置四协议客户端，禁止自动重试和重定向。
+// [POS]: 普通发送经独占意图，专属试点仍由专用传输核验。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // Provider 构造工厂：按协议装配适配器与能力卡；新通过审阅高输出由独立显式工厂校验。
 // Author: fxbin
 package app
@@ -47,6 +52,7 @@ func (service Service) providerWithDecisionThroughReviewRequestPolicyV2(cfg conf
 	return service.providerWithSelectedReviewedRequestPolicyV1(cfg, "", refuseBuilderRedirect, true, false, &review, transport, secret, true)
 }
 
+// providerWithSelectedReviewedRequestPolicyV1 固定单次发送，专属试点保留原有传输边界。
 func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration config.Config, workspacePath string, checkRedirect func(*http.Request, []*http.Request) error, singleAttempt, noCredential bool, pilot *TaskParallelModelPilotProviderReviewV1, transport http.RoundTripper, pilotSecret string, throughReview bool) (ports.Provider, error) {
 	validate := validateTaskParallelModelPilotProviderV1
 	if throughReview {
@@ -94,11 +100,17 @@ func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration
 	if err != nil {
 		return nil, fmt.Errorf("resolve provider card for stream requirements: %w", err)
 	}
+	if checkRedirect == nil {
+		checkRedirect = refuseBuilderRedirect
+	}
+	if transport == nil && !noCredential {
+		transport = modelSendTransport{stateDir: service.modelStateDir, protocol: protocol}
+	}
 	// 协议静态分派：未知协议失败关闭，不做自动降级或故障转移。
 	switch protocol {
 	case config.ProtocolOpenAIChatCompletions:
 		client := openaicompat.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: singleAttempt,
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: true,
 			HTTPClient: &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: openaicompat.Requirements{
 				RequireUsage:       card.StreamingUsage,
@@ -117,7 +129,7 @@ func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration
 		return client, nil
 	case config.ProtocolAnthropicMessages:
 		client := anthropicmessages.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: pilot != nil && singleAttempt,
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: true,
 			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: anthropicmessages.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
@@ -132,7 +144,7 @@ func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration
 		return client, nil
 	case config.ProtocolOpenAIResponses:
 		client := openairesponses.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: true,
 			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: openairesponses.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}
@@ -147,7 +159,7 @@ func (service Service) providerWithSelectedReviewedRequestPolicyV1(configuration
 		return client, nil
 	case config.ProtocolGeminiGenerate:
 		client := geminigen.Client{
-			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey,
+			BaseURL: configuration.Provider.BaseURL, APIKey: apiKey, DisableRetry: true,
 			HTTPClient:   &http.Client{Timeout: timeout, CheckRedirect: checkRedirect, Transport: transport},
 			Requirements: geminigen.Requirements{RequireUsage: card.StreamingUsage, AllowedStopReasons: append([]string(nil), card.StopReasons...)},
 		}

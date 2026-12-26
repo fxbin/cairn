@@ -1,3 +1,8 @@
+// [INPUT]: 模型消息及本次尝试的剩余输出额度。
+// [OUTPUT]: anthropicmessages 协议流，按应用层策略限制发送次数。
+// [POS]: 只转换协议，不创建运行或分配新的预算。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // Package anthropicmessages 将 Anthropic Messages API（anthropic-version
 // 2023-06-01，官方文档 2026-10-18 冻结）的 SSE 流适配为 ports.Provider。
 // 首版覆盖文本流、工具参数增量拼接、工具结果往返、停止原因、usage、取消、
@@ -110,7 +115,7 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 	if maxTokens <= 0 {
 		maxTokens = defaultMaxTokens
 	}
-	payload.MaxTokens = maxTokens
+	payload.MaxTokens = ports.BoundModelOutput(ctx, maxTokens)
 	if err := applyGeneration(&payload, client); err != nil {
 		return &ProviderError{Kind: "invalid_request", Cause: err}
 	}

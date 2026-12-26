@@ -1,6 +1,6 @@
 //go:build darwin
 
-// [INPUT]: 私有空白合成工作区、已持久双程准入、严格准备 Task 与选定凭据文件。
+// [INPUT]: 私有空白合成工作区、已持久双程准入及累计输出、严格准备 Task 与选定凭据文件。
 // [OUTPUT]: 单次居留首步审阅和保留、独立 Worker 结果；不推进 Program、Review 或验收。
 // [POS]: Darwin 专属一次性模型试点；以原 Host 租约、Task/Run 及物理传输事实实现失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -53,7 +53,7 @@ func residentMiniMaxExactScopeV1(scope TaskScope) (TaskParallelModelPilotProvide
 	}
 	cfg := scope.Config
 	url := strings.TrimRight(cfg.Provider.BaseURL, "/")
-	if (url != "https://api.minimax.io/anthropic" && url != "https://api.minimaxi.com/anthropic") ||
+	if (url != "https://api.minimax.cn/anthropic" && url != "https://api.minimax.io/anthropic" && url != "https://api.minimaxi.com/anthropic") ||
 		cfg.Provider.Generation == nil || cfg.Provider.Generation.TemperatureMilli != nil || cfg.Provider.Generation.TopPMilli != nil ||
 		cfg.Provider.Generation.ReasoningEffort != "" || cfg.Provider.Generation.ToolChoice != "" {
 		return TaskParallelModelPilotProviderReviewV1{}, RuntimeHostControlScope{}, ErrTaskConflict
@@ -87,7 +87,7 @@ func (service Service) ProbeResidentMiniMaxProviderV1(ctx context.Context, scope
 
 // residentMiniMaxReviewBytesV1 只产生规范有限的审阅记录，禁止输入伪造摘要、额度或旧模式。
 func residentMiniMaxReviewBytesV1(review ResidentMiniMaxPilotReviewV1) ([]byte, error) {
-	if review.Version != 1 || review.BusinessRequestCap != residentMiniMaxRequestCapV1 ||
+	if !validResidentDigest(review.ProbeReceiptSHA256) || !residentWorkerFits(review.ProbeOutputTokens, review.Provider.MaxOutputTokens) || review.Version != 1 || review.BusinessRequestCap != residentMiniMaxRequestCapV1 ||
 		review.Provider.Route != TaskParallelDecisionThroughReviewDirectV2 || !validRuntimeHostSelection(review.Selection) {
 		return nil, ErrTaskConflict
 	}
@@ -152,7 +152,11 @@ func (service Service) ReviewResidentMiniMaxPilotV1(ctx context.Context, scope T
 		return ResidentMiniMaxPilotReviewV1{}, ErrTaskConflict
 	}
 	decision, evidence, err := taskParallelModelPilotAdmissionV1(scope, provider.WorkspaceHash, provider)
-	if err != nil || readResidentMiniMaxStrictProbeV2(scope, provider, evidence) != nil {
+	if err != nil {
+		return ResidentMiniMaxPilotReviewV1{}, ErrTaskConflict
+	}
+	proof, spent, err := readResidentMiniMaxStrictProbeV2(scope, provider, evidence)
+	if err != nil || !residentWorkerFits(spent, provider.MaxOutputTokens) {
 		return ResidentMiniMaxPilotReviewV1{}, ErrTaskConflict
 	}
 	pathSHA, credentialIdentity, err := residentMiniMaxCredentialIdentityV1(scope, credentialFile)
@@ -164,7 +168,7 @@ func (service Service) ReviewResidentMiniMaxPilotV1(ctx context.Context, scope T
 		PlanDigest: view.WorkflowBinding.ReviewedPlanDigest, PromptSHA256: residentDigest([]byte(def.Nodes[0].Prompt)),
 		AdmissionDecision: decision, AdmissionEvidence: evidence, WorkspaceIdentity: residentObjectIdentity(control.workspaceInfo),
 		StateIdentity: residentObjectIdentity(control.stateInfo), CredentialPathSHA256: pathSHA, CredentialIdentity: credentialIdentity,
-		BusinessRequestCap: residentMiniMaxRequestCapV1,
+		ProbeReceiptSHA256: proof, ProbeOutputTokens: spent, BusinessRequestCap: residentMiniMaxRequestCapV1,
 	})
 }
 

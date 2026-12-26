@@ -88,6 +88,7 @@ promotion_metrics.go: 从冻结评测记录提取晋升指标摘要。
 promotion_trust_test.go: 拒绝缺少可信验证证据的旧评测结果。
 provider.go: Provider 命令分派。应用层执行探测、配置与准入。
 provider_check.go: 解析探测旗标并输出结果。CheckProvider 执行业务。
+provider_probe_budget_test.go: 公共探测入口核验两程共享额度和发送意图数量。
 provider_check_test.go: 验证Provider两轮探测、失败关闭与证据保存。
 provider_test.go: 验证Provider目录、配置、准入及Preset显式命令。
 render.go: CLI 输出渲染与退出码映射。

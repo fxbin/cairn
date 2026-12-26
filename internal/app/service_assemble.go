@@ -1,5 +1,5 @@
 // [INPUT]: 应用配置、组合工具视图与能力实例。
-// [OUTPUT]: 装配同源的历史投影、释放参与者和 Core 端口。
+// [OUTPUT]: 装配禁止重发未知模型尝试的执行循环、历史投影、释放参与者和 Core 端口。
 // [POS]: 运行与恢复共用的 Loop 接线，缺失能力源失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -222,7 +222,8 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		artifactPort = artifacts
 	}
 	loop := agent.Loop{
-		Journal: journal, Provider: provider, Tools: registryPort, Gate: gate,
+		NoReplayOnInterrupt: true,
+		Journal:             journal, Provider: provider, Tools: registryPort, Gate: gate,
 		Model: configuration.Provider.Model, ConfigFingerprint: configuration.Fingerprint(),
 		ProviderKind: providerKindForProtocol(configuration.Provider.Protocol),
 		MaxTurns:     configuration.Budget.MaxTurns, MaxToolCalls: configuration.Budget.MaxToolCalls,

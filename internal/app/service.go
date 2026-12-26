@@ -1,4 +1,4 @@
-// [INPUT]: 依赖运行输入、冻结配置与Boot。
+// [INPUT]: 依赖模型发送记录目录、运行输入、冻结配置与Boot。
 // [OUTPUT]: 提供新运行、前情与Journal驱动结果。
 // [POS]: 普通运行与脚本步骤共用创建锁。在创建事件绑定分配、验收制品和可选工作流请求上限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -41,6 +41,7 @@ type EventSink func(domain.Event)
 
 // Service 组合应用层用例所需的可替换 Provider 构造器。
 type Service struct {
+	modelStateDir         string
 	residentMiniMaxPermit *residentMiniMaxMutationPermitV1
 	NewProvider           func(config.Config) (ports.Provider, error)
 	liveness              *operationLiveness

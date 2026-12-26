@@ -27,6 +27,7 @@ hook_contract_test.go: 回归 HookRule 表达受限钩子动作。权限收紧�
 loop.go: Loop 串行推进模型、工具和 Journal。终态与可信验证证据分别记录。
 loop_async_delegate.go: AsyncChildSet 跟踪进程内子运行信号。父 Loop 在安全点吸收持久化终态。
 loop_async_delegate_test.go: 回归 AsyncChildSet 跟踪进程内子运行信号。父 Loop 在安全点吸收持久化终态。
+loop_send_budget_test.go: 中断重入不重派，冷启动按已使用输出量限制下次请求。
 loop_budget.go: 从持久化事件重建准入次数和用量。受限 Run 在下一次模型调用前检查，已准入响应仍可结算。
 loop_budget_recovery_test.go: 验证恢复入口重建用量并拒绝超预算执行。
 loop_context_merge.go: 在安全点唯一消费持久化合并，严格核对正文制品。恢复使用同一输入前缀。
@@ -43,12 +44,12 @@ loop_model.go: Provider 请求冻结工具规格并收集完整响应。连续�
 loop_parallel.go: ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_parallel_test.go: 回归 ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_patch_feedback_test.go: 验证过期补丁反馈与重新读取后的唯一写入。
-loop_resume.go: Resume 重放历史并恢复审批。悬挂副作用先对账，只读中断补写结果。
+loop_resume.go: Resume 重放历史并恢复审批。悬挂副作用先对账，只读中断补写结果。应用装配时，未结算模型尝试终止为未知，不自动重发。
 loop_resume_cancel.go: CancellationRepair 补齐取消请求和终态。恢复不猜测副作用结果。
 loop_resume_index.go: ToolEventIndex 配对历史调用与模型响应。索引只消费 Journal。
 loop_resume_repair.go: OperationRepair 补齐未启动终态和缺失回执。已启动副作用不自动重试。
 loop_resume_terminal.go: TerminalRepair 根据持久化证据补齐运行终态。缺少事实时拒绝收尾，空截断重建失败而非成功。
-loop_resume_test.go: 回归 Resume 重放历史并恢复审批。悬挂副作用先对账，只读中断补写结果。
+loop_resume_test.go: 回归 Resume 重放历史并恢复审批。悬挂副作用先对账，只读中断补写结果。应用装配时，未结算模型尝试终止为未知，不自动重发。
 loop_scripted.go: 固定工具计划复用授权和验证链。恢复从操作终态核验成功，失败关闭运行。
 loop_scripted_test.go: 回归 ScriptedPlan 不调用模型。固定工具计划复用授权、恢复和验证链。
 loop_secret_compaction_test.go: 验证压缩与重放不把旧凭据写入模型上下文。
