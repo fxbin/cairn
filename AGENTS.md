@@ -23,6 +23,12 @@ Cairn 是用 Go 实现的事件溯源编码 Agent。依赖版本见 `go.mod` 和
 | `internal/capabilities` | 任务、工作流、记忆、决策、Skills、MCP、Hooks 与遥测 |
 | `internal/benchmark`、`test` | 隔离评测、架构、故障注入与端到端验收 |
 
+## 执行引擎与用例边界
+
+- Core 只引用共享合同。宿主经端口注入角色、工具、授权和观察。编码工作台提供产品默认提示。显式角色优先。
+- App 根组合运行资源与用例。子包不得引用根包或交互层。审阅用例可读取交付合同。专属试点和兼容分流留在 App 私有目录。
+- CLI、TUI 和 Studio 通过 App 进入业务用例。桌面各平台的生产导入统一接受架构检查。
+
 ## 保持不变的边界
 
 - Run 事实以 Event Journal 为准。修改事件或存储时核对写入、回放、兼容性、哈希链和冷恢复。Domain 不依赖外部设施。`--json` 标准输出只写 NDJSON。
@@ -50,6 +56,8 @@ go test ./test/e2e -tags=e2e -count=1
 交付说明实际验证范围、失败和跳过项。区分离线测试、真实模型、原生交互和发布结果。
 
 ## 分层文档入口
+
+- [桌面入口](studio/AGENTS.md)、[编码工作台](internal/capabilities/workbench/coding/AGENTS.md) 与 [应用私有用例](internal/app/internal/AGENTS.md)。
 
 - [模型协议](internal/adapters/provider/AGENTS.md) 与 [端口](internal/ports/AGENTS.md)。
 - [事件持久化](internal/adapters/journal/sqlite/AGENTS.md)。

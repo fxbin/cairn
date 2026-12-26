@@ -1,7 +1,7 @@
 # studio/backend/
 > L2 | Parent: ../../AGENTS.md
 
-桌面桥接把绑定调用转换为 App 用例。
+桌面桥接把绑定调用转换为 App 用例。工作流数据与受限配置校验经 App 提供。禁止直接导入 Runtime、Core 或能力实现。
 App 拥有运行、持久任务和工作流事实。
 控制器保留进程内取消句柄。桌面视图与运行控制共用 App 存活观测。
 
@@ -72,9 +72,17 @@ api_native_bounded_consent_native.go / api_native_bounded_consent_unavailable.go
 
 api_native_bounded_preparation.go: 只读既有合成 Task1/Goal1 原审阅、一次 Task2 CAS 及冷核冻结启动包；不创建 Host、认证或模型请求。新进程冷查不恢复授权。
 
-[PROTOCOL]: Update this header on change, then check AGENTS.md
-
 api_context_recall.go: 只读桥接单 Run 和同会话前驱的可见历史检索。
 api_context_pin.go: 暴露主 Run 显式固定、查看活动元数据和撤销，不传出制品路径。
 
 api_context_compact.go: 桌面只读预览及明确双锚／前缀确认，提交只返回排队标识。
+api_goal_draft.go: Studio 只读下一批任务简报，不透出 Run 凭据或可执行命令。
+api_goal_draft_native.go: 允许通过原生绑定读取目标续批草案。
+api_goal_draft_server.go: 在后端禁用原生专属草案查询。
+api_task_decision_acceptance.go: 专属实际冷核报告与 Task 完成回执，不提供普通运行或其他 Task 的控制。
+api_task_decision_acceptance_native.go: 原生专属团队验收桥可用性。
+api_task_decision_acceptance_unavailable.go: 在不可用平台关闭原生团队验收桥。
+api_task_recurring_review_native.go: 仅原生的手动验收后提示开关。
+api_task_recurring_review_server.go: 关闭原生专属的周期验收后提示。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

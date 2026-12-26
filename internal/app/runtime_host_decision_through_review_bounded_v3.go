@@ -1,4 +1,4 @@
-// [INPUT]: schema7 exact selected private Host for one new bounded mode.
+// [INPUT]: 宿主控制用例提供本机身份核验。schema7 exact selected private Host for one new bounded mode.
 // [OUTPUT]: existing short-dispatch gate with independent exact WID check; never grants.
 // [POS]: only explicit new mode, no generic route.
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -7,10 +7,12 @@ package app
 import (
 	"context"
 	"encoding/hex"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"os"
 	"path/filepath"
 	"strings"
+
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
+	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // OpenRuntimeHostParallelDecisionDeliveryThroughReviewBoundedClaimGateV3 仅接受新通过审阅实例的 exact WID。
@@ -24,11 +26,11 @@ func OpenRuntimeHostParallelDecisionDeliveryThroughReviewBoundedClaimGateV3(ctx 
 	}
 	tail, ok := strings.CutPrefix(selection.Workflow, workflow.TaskParallelDecisionDeliveryWorkflowIDPrefixV3)
 	raw, err := hex.DecodeString(tail)
-	if root == nil || !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) || !ok || err != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
+	if root == nil || !ValidRuntimeHostControlID(hostID) || !hostctrl.ValidSelection(selection) || !ok || err != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	scope, err := ResolveRuntimeHostControlScope(workspace, stateDir)
-	if err != nil || filepath.Clean(root.Name()) != filepath.Join(scope.StateDir, scope.dir, hostID) {
+	if err != nil || filepath.Clean(root.Name()) != hostctrl.ControlPath(scope, hostID) {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	base, err := scope.OpenRuntimeHostControlBase(false)
@@ -44,7 +46,7 @@ func OpenRuntimeHostParallelDecisionDeliveryThroughReviewBoundedClaimGateV3(ctx 
 	if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
-	selectionInfo, err := root.Lstat(runtimeHostSelectionFile)
+	selectionInfo, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil {
 		return nil, ErrRuntimeHostParallelV2Control
 	}

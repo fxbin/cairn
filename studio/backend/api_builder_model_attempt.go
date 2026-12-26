@@ -1,4 +1,4 @@
-// [INPUT]: 明确工作区、唯一尝试 ID、固定图与独立模型发送确认。
+// [INPUT]: 经 App 读取工作流合同。明确工作区、唯一尝试 ID、固定图与独立模型发送确认。
 // [OUTPUT]: 选择保存的最小模型证据，不暴露请求或结果原文。
 // [POS]: 冷读不依赖启用模型，不恢复或重新发送请求。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderModelAttemptRequest 不接受其他工作区或隐式最近尝试。
@@ -50,7 +49,7 @@ type BuilderModelAttemptDesktopView struct {
 // PreviewStudioBuilderModelAttempt 独立审阅本地证据选择，不发请求。
 func (service *Service) PreviewStudioBuilderModelAttempt(ctx context.Context, request BuilderModelAttemptPreviewRequest) (app.BuilderModelAttemptReview, error) {
 	if service.namedBuilderDataSource == "" {
-		return app.BuilderModelAttemptReview{}, workflow.ErrConflict
+		return app.BuilderModelAttemptReview{}, app.ErrWorkflowDefinitionConflict
 	}
 	scope, err := builderReviewScope(request.BuilderReviewLookup)
 	if err != nil {
@@ -66,7 +65,7 @@ func (service *Service) PreviewStudioBuilderModelAttempt(ctx context.Context, re
 // RunStudioBuilderModelAttempt 执行已同意的发送与最小证据，重复 ID 不发送。
 func (service *Service) RunStudioBuilderModelAttempt(ctx context.Context, request BuilderModelAttemptConfirmation) (app.BuilderModelDataExecution, error) {
 	if service.namedBuilderDataSource == "" {
-		return app.BuilderModelDataExecution{}, workflow.ErrConflict
+		return app.BuilderModelDataExecution{}, app.ErrWorkflowDefinitionConflict
 	}
 	scope, err := builderReviewScope(request.BuilderReviewLookup)
 	if err != nil {
@@ -81,8 +80,8 @@ func (service *Service) RunStudioBuilderModelAttempt(ctx context.Context, reques
 
 // ReadStudioBuilderModelAttempt 冷读证据，即使重新打开时没有启用任何模型。
 func (service *Service) ReadStudioBuilderModelAttempt(ctx context.Context, request BuilderModelAttemptRequest) (BuilderModelAttemptDesktopView, error) {
-	if request.Workspace == "" || !workflow.DefinitionID(request.AttemptID).Valid() {
-		return BuilderModelAttemptDesktopView{}, workflow.ErrConflict
+	if request.Workspace == "" || !app.WorkflowDefinitionID(request.AttemptID).Valid() {
+		return BuilderModelAttemptDesktopView{}, app.ErrWorkflowDefinitionConflict
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, "")
 	if err != nil {

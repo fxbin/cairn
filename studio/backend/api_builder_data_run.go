@@ -1,4 +1,4 @@
-// [INPUT]: 显式工作区、冻结草案、文本绑定及独立运行确认。
+// [INPUT]: 经 App 读取工作流合同。显式工作区、冻结草案、文本绑定及独立运行确认。
 // [OUTPUT]: 实际文本运算结果，或用户明确选择的最小回执摘要。
 // [POS]: 不启动 Agent、工具或排期，不读取工作区文本。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,14 +11,13 @@ import (
 	"encoding/json"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderDataRunRequest 指定冻结草案和操作员明确提供的数据绑定。
 type BuilderDataRunRequest struct {
 	BuilderReviewLookup
-	DraftDigest string                        `json:"draft_digest"`
-	Bindings    []workflow.BuilderDataBinding `json:"bindings"`
+	DraftDigest string                   `json:"draft_digest"`
+	Bindings    []app.BuilderDataBinding `json:"bindings"`
 }
 
 // BuilderDataRunConfirmation 携带同一审阅摘要，以及单独明确的本地回执选择。
@@ -35,7 +34,7 @@ func builderDataRunOptions(request BuilderDataRunRequest) (app.BuilderDataOption
 	}
 	var bytes int
 	for _, binding := range request.Bindings {
-		if !workflow.DefinitionID(binding.NodeID).Valid() || len(binding.Operation) > 32 {
+		if !app.WorkflowDefinitionID(binding.NodeID).Valid() || len(binding.Operation) > 32 {
 			return app.BuilderDataOptions{}, errInvalid("invalid data binding")
 		}
 		if binding.Text != nil {
@@ -46,7 +45,7 @@ func builderDataRunOptions(request BuilderDataRunRequest) (app.BuilderDataOption
 		}
 	}
 	payload, err := json.Marshal(struct {
-		Bindings []workflow.BuilderDataBinding `json:"bindings"`
+		Bindings []app.BuilderDataBinding `json:"bindings"`
 	}{Bindings: request.Bindings})
 	return app.BuilderDataOptions{
 		DraftID: request.DraftID, Revision: request.Revision, DraftDigest: request.DraftDigest, Bindings: payload,

@@ -1,4 +1,4 @@
-// [INPUT]: 专属新模式已审原合成 Task、独立 MiniMax 准入及同一显式 active Host。
+// [INPUT]: 宿主控制用例提供本机身份核验。专属新模式已审原合成 Task、独立 MiniMax 准入及同一显式 active Host。
 // [OUTPUT]: 两个真实研究 Run、原来源绑定 D1/D2、唯一实际 Writer 原 Ask、独立冷读证据。
 // [POS]: 显式合成试点入口；不授权或执行工具、恢复、尾链、Task/Goal 完成；旧路由不变。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
@@ -130,11 +131,11 @@ func OpenRuntimeHostParallelDecisionDeliveryClaimGateV1(ctx context.Context, wor
 	}
 	tail, ok := strings.CutPrefix(selection.Workflow, workflow.TaskParallelDecisionDeliveryWorkflowIDPrefixV1)
 	raw, decodeErr := hex.DecodeString(tail)
-	if root == nil || !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) || !ok || decodeErr != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
+	if root == nil || !ValidRuntimeHostControlID(hostID) || !hostctrl.ValidSelection(selection) || !ok || decodeErr != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	scope, e := ResolveRuntimeHostControlScope(workspace, stateDir)
-	if e != nil || filepath.Clean(root.Name()) != filepath.Join(scope.StateDir, scope.dir, hostID) {
+	if e != nil || filepath.Clean(root.Name()) != hostctrl.ControlPath(scope, hostID) {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	base, e := scope.OpenRuntimeHostControlBase(false)
@@ -150,7 +151,7 @@ func OpenRuntimeHostParallelDecisionDeliveryClaimGateV1(ctx context.Context, wor
 	if e != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
-	si, e := root.Lstat(runtimeHostSelectionFile)
+	si, e := root.Lstat(hostctrl.SelectionFile)
 	if e != nil {
 		return nil, ErrRuntimeHostParallelV2Control
 	}

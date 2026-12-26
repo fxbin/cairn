@@ -1,4 +1,4 @@
-// [INPUT]: 本地候选、可选的独立交付摘要与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
+// [INPUT]: 通过 App 审阅用例核对。本地候选、可选的独立交付摘要与离线 PR 快照，或单次指定的 PR、运行编号及源提交。
 // [OUTPUT]: 离线快照标识、可选的只读复查命令或显式 CI 观测结果。
 // [POS]: 仅显式 CI 观测访问 GitHub，不提交或签发授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -18,13 +18,14 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/app/review"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 )
 
 type pullSnapshotInput struct {
-	Anchor app.PRAuditAnchor
-	Pull   app.PRAuditPullSnapshot
-	Run    app.PRAuditRunSnapshot
+	Anchor review.PRAuditAnchor
+	Pull   review.PRAuditPullSnapshot
+	Run    review.PRAuditRunSnapshot
 }
 
 // taskPRSnapshotCheck 只从 Cairn 现查严格交付证据，外部输入不能提供任务回执。
@@ -41,7 +42,7 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 	flags := command.appFlags(label, "<task-id> --head <full-sha1> --expect-seq <n> [independent frozen-Issue/PR/CI anchor flags]")
 	var sourceFlags taskCreateSourceFlags
 	sourceFlags.register(flags)
-	var expected app.PRAuditAnchor
+	var expected review.PRAuditAnchor
 	var taskDigests stringListFlag
 	flags.Var(&taskDigests, "expect-task-digest", "strict mode only: independently retained task_digest from Issue-bound delivery-check")
 	positive := func(name string, dst *uint64) {
@@ -151,9 +152,9 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 		return exitFor(err)
 	}
 	// CheckTaskDelivery 已前后采样比较。离线输入在取证开始前已完整冻结于内存。
-	var report app.PRAuditReport
+	var report review.PRAuditReport
 	if observed == nil {
-		report, err = app.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
+		report, err = review.ReviewPullEvidence(input.Anchor, local, local, input.Pull, input.Run)
 	} else {
 		view, readErr := getTask(ctx, scope, id)
 		if readErr != nil {
@@ -165,7 +166,7 @@ func (command Command) taskPRSnapshotCheckWithEvidence(ctx context.Context, args
 			fmt.Fprintln(command.Stderr, label+" failed: frozen Issue source or current human gate does not match delivery evidence")
 			return ExitFailed
 		}
-		report, err = app.ReviewFrozenIssuePullEvidence(*frozen, *observed, input.Anchor, local, local, input.Pull, input.Run)
+		report, err = review.ReviewFrozenIssuePullEvidence(*frozen, *observed, input.Anchor, local, local, input.Pull, input.Run)
 	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
@@ -325,9 +326,9 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 			}
 			return command.taskPRCheckoutCatalogObserve(ctx, label, pull, run, attempt, head, base, premerge, checkoutEvidence, flags.jsonOutput)
 		}
-		observe := app.ObserveCairnPRCheckRuns
+		observe := review.ObserveCairnPRCheckRuns
 		if premerge {
-			observe = app.ObserveCairnPRPremerge
+			observe = review.ObserveCairnPRPremerge
 		}
 		obs, err := observe(ctx, pull, run, attempt, head, base)
 		if err != nil {
@@ -345,7 +346,7 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 		fmt.Fprintln(command.Stderr, label+" --expect-base and --expect-attempt are only valid with --check-runs")
 		return ExitUsage
 	}
-	obs, err := app.ObserveCairnPRCI(ctx, pull, run, head)
+	obs, err := review.ObserveCairnPRCI(ctx, pull, run, head)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed:", err)
 		return ExitFailed
@@ -359,9 +360,9 @@ func (command Command) taskPRCIObserve(ctx context.Context, args []string) int {
 
 // taskPRCheckoutCatalogObserve 只显示同次比对过的目录信息，不推断归档内容或授予权限。
 func (command Command) taskPRCheckoutCatalogObserve(ctx context.Context, label string, pull, run, attempt uint64, head, base string, premerge, checkoutEvidence, jsonOutput bool) int {
-	observe := app.ObserveCairnPRCheckoutCatalog
+	observe := review.ObserveCairnPRCheckoutCatalog
 	if checkoutEvidence {
-		observe = app.ObserveCairnPRCheckoutEvidence
+		observe = review.ObserveCairnPRCheckoutEvidence
 	}
 	obs, err := observe(ctx, pull, run, attempt, head, base, premerge)
 	if err != nil {
@@ -380,7 +381,7 @@ func (command Command) taskPRCheckoutCatalogObserve(ctx context.Context, label s
 }
 
 // writeCairnPRCIObservation 在只读摘要后定位已结束的非成功作业，不改变证据或授权判定。
-func writeCairnPRCIObservation(out io.Writer, obs app.PRCIObservation) {
+func writeCairnPRCIObservation(out io.Writer, obs review.PRCIObservation) {
 	fmt.Fprintf(out, "PR #%d run=%d attempt=%d: %s/%s; PR association verified=%t; tested checkout unverified; no merge authorization\n",
 		obs.Pull, obs.Run, obs.Attempt, obs.Status, obs.Conclusion, obs.RunAssociationVerified)
 	if obs.Status != "completed" || obs.Conclusion == "success" {

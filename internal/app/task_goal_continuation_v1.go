@@ -1,4 +1,4 @@
-// [INPUT]: 原普通 Goal 已验收交接、独立冻结 B 子任务与新限额、显式审阅选择。
+// [INPUT]: 宿主控制用例提供本机身份核验。原普通 Goal 已验收交接、独立冻结 B 子任务与新限额、显式审阅选择。
 // [OUTPUT]: 一次严格限定的准备及首启尝试、不可覆盖领取回执和原任务冷读。
 // [POS]: 不移交原审批或记忆，不自动审批、恢复、重试、验收或派发其它任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,6 +15,7 @@ import (
 	"os"
 	"time"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -290,7 +291,7 @@ func (g *goalContinuationGuardV1) verify(ctx context.Context, service Service, s
 	if err != nil || !os.SameFile(g.claimInfo, ci) {
 		return errors.Join(ErrTaskConflict, err)
 	}
-	got, err := readHostReceipt(base, name, goalContinuationReceiptLimit)
+	got, err := hostctrl.ReadReceipt(base, name, goalContinuationReceiptLimit)
 	if err != nil || !bytes.Equal(got, g.body) {
 		return errors.Join(ErrTaskConflict, err)
 	}
@@ -413,7 +414,7 @@ func (service Service) StartReviewedGoalContinuationV1(ctx context.Context, inpu
 			return err
 		}
 		info, statErr := state.Stat()
-		if statErr != nil || !os.SameFile(control.stateInfo, info) {
+		if statErr != nil || !os.SameFile(hostctrl.StateIdentity(control), info) {
 			_ = state.Close()
 			return errors.Join(ErrTaskConflict, statErr)
 		}
@@ -424,7 +425,7 @@ func (service Service) StartReviewedGoalContinuationV1(ctx context.Context, inpu
 		if err := writeResidentReceipt(base, name, body); err != nil {
 			return err
 		}
-		got, err := readHostReceipt(base, name, goalContinuationReceiptLimit)
+		got, err := hostctrl.ReadReceipt(base, name, goalContinuationReceiptLimit)
 		if err != nil || !bytes.Equal(got, body) {
 			return errors.Join(ErrTaskConflict, err)
 		}
@@ -482,7 +483,7 @@ func (service Service) ReadGoalContinuationV1(ctx context.Context, input TaskSco
 	if err != nil {
 		return GoalContinuationObservationV1{}, err
 	}
-	body, err := readHostReceipt(base, name, goalContinuationReceiptLimit)
+	body, err := hostctrl.ReadReceipt(base, name, goalContinuationReceiptLimit)
 	if err != nil || len(body) == 0 {
 		return GoalContinuationObservationV1{}, errors.Join(ErrTaskConflict, err)
 	}
@@ -520,7 +521,7 @@ func (service Service) ReadGoalContinuationV1(ctx context.Context, input TaskSco
 	if err != nil || !os.SameFile(ci, afterClaim) {
 		return result, errors.Join(ErrTaskConflict, err)
 	}
-	afterBody, err := readHostReceipt(currentBase, name, goalContinuationReceiptLimit)
+	afterBody, err := hostctrl.ReadReceipt(currentBase, name, goalContinuationReceiptLimit)
 	_, _, actualScope, scopeErr := goalContinuationScopeV1(scope)
 	if err != nil || !bytes.Equal(body, afterBody) || scopeErr != nil || actualScope != digest {
 		return result, errors.Join(ErrTaskConflict, err, scopeErr)

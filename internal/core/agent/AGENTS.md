@@ -1,7 +1,7 @@
 # internal/core/agent/
 > L2 | Parent: ../../../AGENTS.md
 
-单 Agent 执行语义。模型、工具和能力只经端口接入。
+通用单 Agent 执行语义。宿主通过 SystemPrompt 注入角色。空白角色使用通用提示。模型、工具和能力只经端口接入。
 Journal 是唯一运行事实源。恢复不自动重试未确认操作。
 
 ## 成员
@@ -40,7 +40,7 @@ loop_events.go: EventSink 只广播成功追加的事件。消息重建配对历
 loop_exec_feedback_test.go: 验证失败进程的事件、反馈和摘要一致脱敏。
 loop_guard.go: LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
 loop_guard_test.go: 回归 LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
-loop_model.go: Provider 请求冻结工具规格并收集完整响应。连续性制品与用量独立校验；明确 token/上下文截断且无正文或工具调用时不认作有结果。
+loop_model.go: 合并宿主角色和冻结规约。Provider 请求冻结工具规格并收集完整响应。连续性制品与用量独立校验；明确 token/上下文截断且无正文或工具调用时不认作有结果。
 loop_parallel.go: ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_parallel_test.go: 回归 ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。
 loop_patch_feedback_test.go: 验证过期补丁反馈与重新读取后的唯一写入。
@@ -88,8 +88,10 @@ verification_summary_test.go: 回归 VerificationFeedback 生成有界失败摘�
 loop_bounded_approval_v1.go: 专属有界待批操作、现时原 Policy ASK、实际原 Ask 与固定操作精确绑定；短门内一次 Journal 提交及回读，额度到期或结果未知停止，不重试或回退旧审批。
 loop.go / loop_resume.go / loop_scripted.go / loop_verification.go: 有界专属媒体拒绝普通重入；仅已确认的启动事实后执行原操作，实际执行前复核期限，已开始的物理效果不追溯取消。
 
-[PROTOCOL]: Update this header on change, then check AGENTS.md
-
 context_range.go: 重放区间摘要，保留未选消息及用户和验证事实。
 
 context_schedule.go: 安全点按已选范围、历史覆盖和配置确定压缩候选。
+acceptance_test.go: 回归验收标准、检查绑定与证据判定。
+role_test.go: 验证无编码工具时的模型请求、运行终态和历史回放。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

@@ -1,4 +1,4 @@
-// [INPUT]: 专用 batch-v1 第一项的真实审核选择和私有原 Host 控制根。
+// [INPUT]: 宿主控制用例提供本机身份核验。专用 batch-v1 第一项的真实审核选择和私有原 Host 控制根。
 // [OUTPUT]: 仅与原停止请求互斥的 schema3 领取 CAS 门；不签发执行或恢复权限。
 // [POS]: 独立于旧 V2 的模式和选择；不读取或使用正常关闭证据。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -55,7 +56,7 @@ func runtimeHostParallelBatchDigestV1(value string) bool {
 
 func validRuntimeHostParallelBatchSelectionV1(s RuntimeHostParallelBatchSelectionV1) bool {
 	if s.Version != 1 || s.PlanMode != task.GoalParallelBatchBindingModeV1 || s.Ordinal != 1 || s.AcceptedPrefix != 0 || s.Total != 2 ||
-		!validRuntimeHostSelection(s.Task) || !workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(s.Task.Workflow)) ||
+		!hostctrl.ValidSelection(s.Task) || !workflow.IsTaskParallelBatchWorkflowIDV1(workflow.ID(s.Task.Workflow)) ||
 		!taskPlannerTextAllowed(string(s.GoalTaskID)) || s.GoalTaskID == s.Task.Task || s.GoalRevision == 0 ||
 		s.PredecessorSourceRef != nil || !runtimeHostParallelBatchDigestV1(s.BatchDigest) || !runtimeHostParallelBatchDigestV1(s.TargetPinDigest) ||
 		!runtimeHostParallelBatchDigestV1(s.BatchPlanRef.SHA256) || s.BatchPlanRef.Bytes <= 0 || s.BatchPlanRef.Bytes > runtimeHostParallelBatchSelectionMaxV1 ||
@@ -79,7 +80,7 @@ func WriteRuntimeHostParallelBatchSelectionV1(root *os.Root, hostID string, sele
 	if err != nil || !ri.IsDir() || ri.Mode().Perm() != 0700 {
 		return ErrRuntimeHostParallelBatchV1Control
 	}
-	old, err := readRuntimeHostSelection(root, hostID)
+	old, err := hostctrl.ReadSelection(root, hostID)
 	if err != nil || old == nil || *old != selection.Task {
 		return errors.Join(ErrRuntimeHostParallelBatchV1Control, err)
 	}
@@ -120,7 +121,7 @@ func readRuntimeHostParallelBatchSelectionV1(root *os.Root, hostID string) (Runt
 	if err != nil || !validRuntimeHostV2EvidenceFile(before) {
 		return empty, nil, ErrRuntimeHostParallelBatchV1Control
 	}
-	raw, err := readHostReceipt(root, runtimeHostParallelBatchSelectionFileV1, runtimeHostParallelBatchSelectionMaxV1)
+	raw, err := hostctrl.ReadReceipt(root, runtimeHostParallelBatchSelectionFileV1, runtimeHostParallelBatchSelectionMaxV1)
 	after, ae := root.Lstat(runtimeHostParallelBatchSelectionFileV1)
 	if err != nil || ae != nil || !validRuntimeHostV2EvidenceFile(after) || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
 		return empty, nil, ErrRuntimeHostParallelBatchV1Control
@@ -154,7 +155,7 @@ func OpenRuntimeHostParallelBatchV1ClaimGate(ctx context.Context, workspace, sta
 		return nil, ErrRuntimeHostParallelBatchV1Control
 	}
 	scope, err := ResolveRuntimeHostControlScope(workspace, state)
-	if err != nil || filepath.Clean(root.Name()) != filepath.Join(scope.StateDir, scope.dir, hostID) {
+	if err != nil || filepath.Clean(root.Name()) != hostctrl.ControlPath(scope, hostID) {
 		return nil, errors.Join(ErrRuntimeHostParallelBatchV1Control, err)
 	}
 	base, err := scope.OpenRuntimeHostControlBase(false)
@@ -170,7 +171,7 @@ func OpenRuntimeHostParallelBatchV1ClaimGate(ctx context.Context, workspace, sta
 	if err != nil || !ri.IsDir() || ri.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelBatchV1Control
 	}
-	si, err := root.Lstat(runtimeHostSelectionFile)
+	si, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil || !validRuntimeHostV2EvidenceFile(si) {
 		return nil, ErrRuntimeHostParallelBatchV1Control
 	}
@@ -201,7 +202,7 @@ func (gate *RuntimeHostParallelBatchV1ClaimGate) sameControlFiles() bool {
 		v, err := gate.root.Lstat(n)
 		return err == nil && validRuntimeHostV2EvidenceFile(v) && os.SameFile(original, v) && original.Size() == v.Size() && original.ModTime().Equal(v.ModTime())
 	}
-	return same(runtimeHostSelectionFile, gate.selectionInfo) && same(runtimeHostParallelBatchSelectionFileV1, gate.batchInfo) && same(HostControlDispatchLock, gate.lockInfo)
+	return same(hostctrl.SelectionFile, gate.selectionInfo) && same(runtimeHostParallelBatchSelectionFileV1, gate.batchInfo) && same(HostControlDispatchLock, gate.lockInfo)
 }
 
 func (gate *RuntimeHostParallelBatchV1ClaimGate) check(ctx context.Context) error {
@@ -232,7 +233,7 @@ func (gate *RuntimeHostParallelBatchV1ClaimGate) check(ctx context.Context) erro
 	if err != nil || !pathInfo.IsDir() || !os.SameFile(pathInfo, ri) || !gate.sameControlFiles() {
 		return ErrRuntimeHostParallelBatchV1Control
 	}
-	old, err := readHostServiceObservation(gate.root, gate.hostID)
+	old, err := hostctrl.ReadObservation(gate.root, gate.hostID)
 	if err != nil || old.ScopeRecorded || old.SelectedTask == nil || *old.SelectedTask != gate.selection.Task || old.CloseRecorded {
 		return ErrRuntimeHostParallelBatchV1Control
 	}

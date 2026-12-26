@@ -42,5 +42,13 @@ coverage_manifest.go: CoverageManifest 逐对象状态、分母保护、证据�
 finding.go: Finding 结构化发现与复核状态机；高风险复核删除须有依据，不强制代码路径。
 acceptance_evaluation.go: 多级验收结论 Passed/Failed/Unknown/NotApplicable/Waived；Unknown 不转 Passed，Waived 不等于 Passed。
 verification_evidence.go: 有界专属程序的独立审批来源和启动事实只在新媒体上核对，旧验证合同保持原样。
+acceptance.go: 定义验收标准、检查绑定及稳定摘要。
+acceptance_evaluation_test.go: 核对多级验收结论的保守判定。
+acceptance_evidence.go: 绑定证据主体、生产者和逐项结论。
+acceptance_test.go: 回归验收标准、检查绑定与证据判定。
+coverage_manifest_test.go: 核对覆盖清单中的分母、复用与失效。
+evidence_digest.go: 检查小写十六进制及固定前缀，不验证内容或授权。
+finding_test.go: 回归发现的复核约束与阻塞判定。
+verification_scope_test.go: 验证范围冻结、摘要和必需性推导。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

@@ -1,6 +1,6 @@
 //go:build darwin
 
-// [INPUT]: 原控制范围、实体 Mac 进程、单次宿主选择及已冻结的启动摘要。
+// [INPUT]: 宿主控制用例提供本机身份核验。原控制范围、实体 Mac 进程、单次宿主选择及已冻结的启动摘要。
 // [OUTPUT]: 稳定私有文件租约、不可变所有者记录及仅观察的新恢复租约。
 // [POS]: 所有者身份和锁是独立观测；不加载 Provider，不启动或重派任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/runtime/lock"
 	"github.com/fxbin/cairn/internal/runtime/processowner"
 )
@@ -75,7 +76,7 @@ func residentPrivateDir(info os.FileInfo) bool {
 
 // openResidentBase 再读实际控制根与原工作区、状态目录身份。
 func openResidentBase(scope RuntimeHostControlScope, create bool) (*os.Root, os.FileInfo, error) {
-	if scope.workspaceInfo == nil || scope.stateInfo == nil || !scope.RuntimeHostWorkspaceUnchanged() {
+	if hostctrl.WorkspaceIdentity(scope) == nil || hostctrl.StateIdentity(scope) == nil || !scope.RuntimeHostWorkspaceUnchanged() {
 		return nil, nil, ErrResidentHostOwnerUnknown
 	}
 	root, err := scope.OpenRuntimeHostControlBase(create)
@@ -184,7 +185,7 @@ func (lease *ResidentHostLease) stillBound() bool {
 // validResidentOwner 检查规范原记录，不把记录单独解释为真实运行。
 func validResidentOwner(r ResidentHostOwnerReceipt) bool {
 	return r.Version == 1 && ValidRuntimeHostControlID(r.HostID) && r.Epoch == r.HostID &&
-		validRuntimeHostSelection(r.Selection) && validIssueDigest(r.AttemptDigest) && r.Owner.Valid() &&
+		hostctrl.ValidSelection(r.Selection) && validIssueDigest(r.AttemptDigest) && r.Owner.Valid() &&
 		validIssueDigest(r.WorkspaceIdentity) && validIssueDigest(r.StateIdentity) && validIssueDigest(r.LeaseIdentity)
 }
 
@@ -197,7 +198,7 @@ func residentOwnerBytes(root *os.Root, name string) ([]byte, error) {
 	if !residentPrivateFile(before) {
 		return nil, ErrResidentHostOwnerUnknown
 	}
-	body, err := readHostReceipt(root, name, residentOwnerReceiptMaxV1)
+	body, err := hostctrl.ReadReceipt(root, name, residentOwnerReceiptMaxV1)
 	after, e := root.Lstat(name)
 	if err != nil || e != nil || !residentPrivateFile(after) || !os.SameFile(before, after) ||
 		!before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() || int64(len(body)) != after.Size() {
@@ -252,14 +253,14 @@ func residentAttemptMatches(host *os.Root, digest string) bool {
 
 // ownerRecordScopeMatches 确认同一工作区、状态目录和稳定实体锁。
 func ownerRecordScopeMatches(r ResidentHostOwnerReceipt, scope RuntimeHostControlScope, lockInfo os.FileInfo) bool {
-	return r.WorkspaceIdentity == residentObjectIdentity(scope.workspaceInfo) &&
-		r.StateIdentity == residentObjectIdentity(scope.stateInfo) &&
+	return r.WorkspaceIdentity == residentObjectIdentity(hostctrl.WorkspaceIdentity(scope)) &&
+		r.StateIdentity == residentObjectIdentity(hostctrl.StateIdentity(scope)) &&
 		r.LeaseIdentity == residentObjectIdentity(lockInfo)
 }
 
 // readResidentOriginal 从原宿主与当前登记两处冷读相同规范记录；旧世代不允许接管最新宿主。
 func readResidentOriginal(scope RuntimeHostControlScope, base *os.Root, lockInfo os.FileInfo, hostID string, selection RuntimeHostSelectedTask, attemptDigest string) (ResidentHostOwnerReceipt, error) {
-	if !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) || !validIssueDigest(attemptDigest) {
+	if !ValidRuntimeHostControlID(hostID) || !hostctrl.ValidSelection(selection) || !validIssueDigest(attemptDigest) {
 		return ResidentHostOwnerReceipt{}, ErrResidentHostOwnerUnknown
 	}
 	host, info, err := OpenRuntimeHostPrivateDirectory(base, hostID)
@@ -279,7 +280,7 @@ func readResidentOriginal(scope RuntimeHostControlScope, base *os.Root, lockInfo
 		return ResidentHostOwnerReceipt{}, ErrResidentHostOwnerUnknown
 	}
 	r, err := decodeResidentOwner(original)
-	selected, selectionErr := readRuntimeHostSelection(host, hostID)
+	selected, selectionErr := hostctrl.ReadSelection(host, hostID)
 	after, e := base.Lstat(hostID)
 	if err != nil || selectionErr != nil || selected == nil || *selected != selection || !residentAttemptMatches(host, attemptDigest) || r.HostID != hostID || r.Selection != selection || r.AttemptDigest != attemptDigest ||
 		!ownerRecordScopeMatches(r, scope, lockInfo) || e != nil || !residentPrivateDir(after) || !os.SameFile(info, after) {
@@ -291,7 +292,7 @@ func readResidentOriginal(scope RuntimeHostControlScope, base *os.Root, lockInfo
 // RecordOwner 登记原唯一宿主身份，再原子发布当前所有者索引。索引只供观察，不是执行凭据。
 func (lease *ResidentHostLease) RecordOwner(hostID string, selection RuntimeHostSelectedTask, attemptDigest string) error {
 	if !lease.stillBound() || lease.recorded != nil || !ValidRuntimeHostControlID(hostID) ||
-		!validRuntimeHostSelection(selection) || !validIssueDigest(attemptDigest) {
+		!hostctrl.ValidSelection(selection) || !validIssueDigest(attemptDigest) {
 		return ErrResidentHostOwnerUnknown
 	}
 	host, hostInfo, err := OpenRuntimeHostPrivateDirectory(lease.base, hostID)
@@ -302,7 +303,7 @@ func (lease *ResidentHostLease) RecordOwner(hostID string, selection RuntimeHost
 	if !residentPrivateDir(hostInfo) {
 		return ErrResidentHostOwnerUnknown
 	}
-	selected, err := readRuntimeHostSelection(host, hostID)
+	selected, err := hostctrl.ReadSelection(host, hostID)
 	if err != nil || selected == nil || *selected != selection || !residentAttemptMatches(host, attemptDigest) {
 		return ErrResidentHostOwnerUnknown
 	}
@@ -320,7 +321,7 @@ func (lease *ResidentHostLease) RecordOwner(hostID string, selection RuntimeHost
 		return err
 	}
 	r := ResidentHostOwnerReceipt{Version: 1, Epoch: hostID, HostID: hostID, Selection: selection, AttemptDigest: attemptDigest, Owner: lease.owner,
-		WorkspaceIdentity: residentObjectIdentity(lease.scope.workspaceInfo), StateIdentity: residentObjectIdentity(lease.scope.stateInfo), LeaseIdentity: residentObjectIdentity(lease.lockInfo)}
+		WorkspaceIdentity: residentObjectIdentity(hostctrl.WorkspaceIdentity(lease.scope)), StateIdentity: residentObjectIdentity(hostctrl.StateIdentity(lease.scope)), LeaseIdentity: residentObjectIdentity(lease.lockInfo)}
 	if !validResidentOwner(r) {
 		return ErrResidentHostOwnerUnknown
 	}

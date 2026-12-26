@@ -1,4 +1,4 @@
-// [INPUT]: 明确原生工作区及非密钥冻结启动包、进程内选定 Host 与独立挑战。
+// [INPUT]: 经 App 读取工作流合同。明确原生工作区及非密钥冻结启动包、进程内选定 Host 与独立挑战。
 // [OUTPUT]: 实际本机同意审阅、签发、只读状态和撤销；启动由独立专属入口负责。
 // [POS]: 只使用 App 受信原生控制器；HTTP/server/非 cgo 无入口，前端不提交认证真值。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -12,17 +12,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
-	"net/url"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/canonicaljson"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
-	"github.com/fxbin/cairn/internal/runtime/credential"
 )
 
 // NativeBoundedConsentBundleRequest 仅承载明确选择的原冻结包，不接受 Host 或权力声明。
@@ -50,28 +46,28 @@ type studioNativeBoundedBundle struct {
 
 // NativeBoundedConsentView 只显示原审阅与同进程签发状态，不把签发、消耗或实际执行混为一谈。
 type NativeBoundedConsentView struct {
-	Version            int                                       "json:\"version\""
-	State              string                                    "json:\"state\""
-	Workspace          string                                    "json:\"workspace\""
-	ChallengeID        string                                    "json:\"challenge_id,omitempty\""
-	ReviewDigest       string                                    "json:\"review_digest,omitempty\""
-	HostID             string                                    "json:\"host_id,omitempty\""
-	WorkflowID         string                                    "json:\"workflow_id,omitempty\""
-	TaskID             string                                    "json:\"task_id,omitempty\""
-	TaskRevision       uint64                                    "json:\"task_revision,omitempty\""
-	GoalID             string                                    "json:\"goal_id,omitempty\""
-	GoalRevision       uint64                                    "json:\"goal_revision,omitempty\""
-	WorkspaceHash      string                                    "json:\"workspace_hash,omitempty\""
-	HostLaunchSHA256   string                                    "json:\"host_launch_sha256,omitempty\""
-	ProcessEpochDigest string                                    "json:\"process_epoch_digest,omitempty\""
-	LaunchReviewDigest string                                    "json:\"launch_review_digest,omitempty\""
-	PreparedTaskDigest string                                    "json:\"prepared_task_digest,omitempty\""
-	GoalDigest         string                                    "json:\"goal_digest,omitempty\""
-	StartAttempted     bool                                      `json:"start_attempted,omitempty"`
-	GrantDigest        string                                    "json:\"grant_digest,omitempty\""
-	IssuedAt           string                                    "json:\"issued_at,omitempty\""
-	ExpiresAt          string                                    "json:\"expires_at,omitempty\""
-	Slots              []workflow.BoundedWorkflowOperationSlotV1 "json:\"slots,omitempty\""
+	Version            int                                  "json:\"version\""
+	State              string                               "json:\"state\""
+	Workspace          string                               "json:\"workspace\""
+	ChallengeID        string                               "json:\"challenge_id,omitempty\""
+	ReviewDigest       string                               "json:\"review_digest,omitempty\""
+	HostID             string                               "json:\"host_id,omitempty\""
+	WorkflowID         string                               "json:\"workflow_id,omitempty\""
+	TaskID             string                               "json:\"task_id,omitempty\""
+	TaskRevision       uint64                               "json:\"task_revision,omitempty\""
+	GoalID             string                               "json:\"goal_id,omitempty\""
+	GoalRevision       uint64                               "json:\"goal_revision,omitempty\""
+	WorkspaceHash      string                               "json:\"workspace_hash,omitempty\""
+	HostLaunchSHA256   string                               "json:\"host_launch_sha256,omitempty\""
+	ProcessEpochDigest string                               "json:\"process_epoch_digest,omitempty\""
+	LaunchReviewDigest string                               "json:\"launch_review_digest,omitempty\""
+	PreparedTaskDigest string                               "json:\"prepared_task_digest,omitempty\""
+	GoalDigest         string                               "json:\"goal_digest,omitempty\""
+	StartAttempted     bool                                 `json:"start_attempted,omitempty"`
+	GrantDigest        string                               "json:\"grant_digest,omitempty\""
+	IssuedAt           string                               "json:\"issued_at,omitempty\""
+	ExpiresAt          string                               "json:\"expires_at,omitempty\""
+	Slots              []app.BoundedWorkflowOperationSlotV1 "json:\"slots,omitempty\""
 }
 
 // nativeBoundedConsentSelection 固定一次明确 Studio 选择；失败也不自动重新准备 Host。
@@ -142,7 +138,7 @@ func studioNativeBoundedScope(req NativeBoundedConsentBundleRequest) (studioNati
 	id := launch.Prepared.Identity
 	if err != nil || !bytes.Equal(norm, raw) || fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) != launch.Prepared.HandoffSHA256 ||
 		launch.Version != 3 || launch.Prepared.Version != 3 || !studioDecisionDigest(launch.Digest) || launch.ModelRequestCap != 6 ||
-		!workflow.IsTaskParallelDecisionDeliveryWorkflowIDV3(launch.Prepared.WorkflowID) || id.AuthorizedRevision != 1 || id.GoalRevision != 1 ||
+		!app.IsBoundedReviewWorkflowV3(launch.Prepared.WorkflowID) || id.AuthorizedRevision != 1 || id.GoalRevision != 1 ||
 		launch.Provider.Route != app.TaskParallelDecisionThroughReviewDirectV2 ||
 		launch.Provider.WorkspaceHash != fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(b.Workspace))) ||
 		launch.Provider.WorkspaceHash != id.WorkspaceHash ||
@@ -150,20 +146,10 @@ func studioNativeBoundedScope(req NativeBoundedConsentBundleRequest) (studioNati
 		return b, app.TaskScope{}, launch, bad
 	}
 	cfg := b.Config
-	if !studioNativeBoundedConfigValid(cfg) || cfg.Fingerprint() != launch.Provider.ConfigFingerprint || cfg.Fingerprint() != id.BaseConfigFingerprint {
+	if !app.ValidDecisionReviewConfig(cfg) || cfg.Fingerprint() != launch.Provider.ConfigFingerprint || cfg.Fingerprint() != id.BaseConfigFingerprint {
 		return b, app.TaskScope{}, launch, bad
 	}
 	return b, app.TaskScope{Workspace: b.Workspace, StateDir: b.StateDir, Config: cfg}, launch, nil
-}
-
-// studioNativeBoundedConfigValid 限定明确非密钥配置，禁止默认配置加载或扩展能力。
-func studioNativeBoundedConfigValid(cfg config.Config) bool {
-	u, err := url.Parse(cfg.Provider.BaseURL)
-	return err == nil && u != nil && u.Scheme == "https" && u.Hostname() != "" && net.ParseIP(u.Hostname()) == nil &&
-		u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawFragment == "" && u.RawPath == "" && u.Opaque == "" &&
-		credential.ValidateEnvReference(cfg.Provider.APIKeyEnv) == nil && len(cfg.Resolution) == 0 && len(cfg.Modes) == 0 && cfg.Provider.Use == "" &&
-		len(cfg.Provider.Presets) == 0 && cfg.MCP == nil && cfg.Skills == nil && len(cfg.Policy.EnvAllow) == 0 && len(cfg.Hooks) == 0 && cfg.Prompt == (config.PromptConfig{}) &&
-		config.Validate(cfg) == nil
 }
 
 // studioNativeBoundedReviewValid 核对来自同一实际 App 控制器的审阅；不接受前端构造的 review。
@@ -205,7 +191,7 @@ func studioNativeBoundedView(r app.NativeBoundedConsentReviewV2, s app.NativeBou
 		GoalID: scope.Identity.GoalID, GoalRevision: scope.Identity.GoalRevision, WorkspaceHash: scope.WorkspaceHash, HostLaunchSHA256: scope.HostLaunch.LaunchSHA256,
 		ProcessEpochDigest: scope.ProcessEpochDigest, LaunchReviewDigest: scope.LaunchReviewDigest, PreparedTaskDigest: scope.PreparedTaskDigest,
 		GoalDigest: scope.GoalDigest, GrantDigest: s.GrantDigest, IssuedAt: scope.IssuedAt.Format(time.RFC3339Nano), ExpiresAt: scope.ExpiresAt.Format(time.RFC3339Nano),
-		Slots: append([]workflow.BoundedWorkflowOperationSlotV1(nil), scope.Slots[:]...)}, nil
+		Slots: append([]app.BoundedWorkflowOperationSlotV1(nil), scope.Slots[:]...)}, nil
 }
 
 // PrepareNativeBoundedConsent 明确准备唯一 App 所有的同进程 Host，生成待原生决定挑战；不启动模型或工作流。

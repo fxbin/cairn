@@ -1,4 +1,4 @@
-// [INPUT]: 显式绑定的文本运算、独立周期范围和确切审阅摘要。
+// [INPUT]: 经 App 读取工作流合同。显式绑定的文本运算、独立周期范围和确切审阅摘要。
 // [OUTPUT]: 脱敏的周期预览与同进程控制状态；每槽证据另行冷读。
 // [POS]: 绑定桌面进程生命周期，不启用后台常驻、自动重试或 Agent。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderDataSeriesRunRequest 固定数据与有限的未来时间窗口。
@@ -64,7 +63,7 @@ type builderDataSeriesControl struct {
 
 // studioBuilderSeriesOptions 以与单轮相同的方式验数据，并限定时间和时隙数。
 func studioBuilderSeriesOptions(request BuilderDataSeriesRunRequest) (app.BuilderDataSeriesOptions, error) {
-	if !workflow.DefinitionID(request.SeriesID).Valid() || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 ||
+	if !app.WorkflowDefinitionID(request.SeriesID).Valid() || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 ||
 		request.WindowMinutes < 1 || request.WindowMinutes > request.IntervalMinutes || request.Count < 2 || request.Count > 8 {
 		return app.BuilderDataSeriesOptions{}, errInvalid("invalid data series range")
 	}
@@ -120,7 +119,7 @@ func (service *Service) StartStudioBuilderDataSeries(ctx context.Context, reques
 		return BuilderDataSeriesControlView{}, err
 	}
 	if preview.Digest != request.ConfirmedDigest {
-		return BuilderDataSeriesControlView{}, workflow.ErrConflict
+		return BuilderDataSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 	}
 
 	state := &service.builderDataSeries
@@ -172,7 +171,7 @@ func (service *Service) CancelStudioBuilderDataSeries(ctx context.Context, reque
 
 // controlStudioBuilderDataSeries 隔离其他工作区，并要求取消请求持有精确观察摘要。
 func (service *Service) controlStudioBuilderDataSeries(ctx context.Context, request BuilderDataSeriesRequest, digest string, stop bool) (BuilderDataSeriesControlView, error) {
-	if request.Workspace == "" || !workflow.DefinitionID(request.SeriesID).Valid() {
+	if request.Workspace == "" || !app.WorkflowDefinitionID(request.SeriesID).Valid() {
 		return BuilderDataSeriesControlView{}, errInvalid("workspace and valid series_id are required")
 	}
 	if err := ctx.Err(); err != nil {
@@ -195,7 +194,7 @@ func (service *Service) controlStudioBuilderDataSeries(ctx context.Context, requ
 	}
 	if stop {
 		if digest == "" || digest != state.view.Digest {
-			return BuilderDataSeriesControlView{}, workflow.ErrConflict
+			return BuilderDataSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 		}
 		if state.cancel != nil {
 			state.view.State = "cancel_requested"

@@ -1,4 +1,4 @@
-// [INPUT]: 明确第二项声明、原始冻结制品与本次独立私有 Host 控制根。
+// [INPUT]: 宿主控制用例提供本机身份核验。明确第二项声明、原始冻结制品与本次独立私有 Host 控制根。
 // [OUTPUT]: 专属 B 选择回执及与停止互斥的短领取 CAS 门，不签发执行或恢复权限。
 // [POS]: 仅未来显式 B 入口借用；不复用 A/V2/正常关闭证据，真实 Task/Goal/原来源和租约另在调用方锁内核验。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,9 +14,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -83,7 +83,7 @@ func (s RuntimeHostParallelBatchSecondSelectionV2) identity() workflow.TaskParal
 // CheckRuntimeHostParallelBatchSecondSelectionV2 只核声明形状与唯一派生 WID；不读文件、状态或真实准备。
 func CheckRuntimeHostParallelBatchSecondSelectionV2(s RuntimeHostParallelBatchSecondSelectionV2) error {
 	if s.Version != 2 || s.PlanMode != task.GoalParallelBatchSecondBindingModeV2 || s.Ordinal != 2 ||
-		s.AcceptedPrefix != 1 || s.Total != 2 || !validRuntimeHostSelection(s.Task) ||
+		s.AcceptedPrefix != 1 || s.Total != 2 || !hostctrl.ValidSelection(s.Task) ||
 		s.GoalTaskID != s.SecondSource.GoalTaskID || s.GoalRevision != s.SecondSource.GoalRevision ||
 		s.Definition.Revision != s.Task.DefinitionRevision || s.RowCap != 9 || s.TotalCap != 18 ||
 		!runtimeHostParallelBatchDigestV1(s.ConfigFingerprints[0]) || s.ConfigFingerprints[0] == s.ConfigFingerprints[1] ||
@@ -167,7 +167,7 @@ func runtimeHostBatchSecondRootV2(input GoalParallelBatchScopeV1, hostID string,
 		return empty, nil, nil, err
 	}
 	scope, err := ResolveRuntimeHostControlScope(input.Workspace, input.StateDir)
-	if err != nil || root.Name() != filepath.Join(scope.StateDir, scope.dir, hostID) ||
+	if err != nil || root.Name() != hostctrl.ControlPath(scope, hostID) ||
 		scope.Workspace != input.Workspace || scope.StateDir != input.StateDir {
 		return empty, nil, nil, ErrRuntimeHostParallelBatchSecondV2Control
 	}
@@ -220,7 +220,7 @@ func readRuntimeHostBatchSecondMarkerV2(scope RuntimeHostControlScope) (os.FileI
 	}
 	defer root.Close()
 	ri, err := root.Stat(".")
-	if err != nil || !os.SameFile(scope.workspaceInfo, ri) || ri.Mode().Perm() != 0700 {
+	if err != nil || !os.SameFile(hostctrl.WorkspaceIdentity(scope), ri) || ri.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelBatchSecondV2Control
 	}
 	want := []byte(line + "\n")
@@ -257,7 +257,7 @@ func readRuntimeHostParallelBatchSecondSelectionV2(root *os.Root, hostID string)
 	if err != nil || !validRuntimeHostV2EvidenceFile(before) {
 		return empty, nil, ErrRuntimeHostParallelBatchSecondV2Control
 	}
-	body, err := readHostReceipt(root, runtimeHostParallelBatchSecondSelectionFileV2, runtimeHostParallelBatchSecondSelectionMaxV2)
+	body, err := hostctrl.ReadReceipt(root, runtimeHostParallelBatchSecondSelectionFileV2, runtimeHostParallelBatchSecondSelectionMaxV2)
 	after, ae := root.Lstat(runtimeHostParallelBatchSecondSelectionFileV2)
 	if err != nil || ae != nil || !validRuntimeHostV2EvidenceFile(after) || !sameRuntimeHostBatchSecondFileV2(before, after) {
 		return empty, nil, ErrRuntimeHostParallelBatchSecondV2Control
@@ -283,7 +283,7 @@ func WriteRuntimeHostParallelBatchSecondSelectionV2(ctx context.Context, input G
 	if err != nil || !noRuntimeHostBatchSecondForeignReceiptsV2(root) {
 		return ErrRuntimeHostParallelBatchSecondV2Control
 	}
-	observed, err := readHostServiceObservation(root, hostID)
+	observed, err := hostctrl.ReadObservation(root, hostID)
 	if err != nil || observed.ScopeRecorded || observed.CloseRecorded || observed.SelectedTask == nil || *observed.SelectedTask != selection.Task {
 		return ErrRuntimeHostParallelBatchSecondV2Control
 	}
@@ -300,7 +300,7 @@ func WriteRuntimeHostParallelBatchSecondSelectionV2(ctx context.Context, input G
 	if err := checkGoalParallelBatchTargetAbsentV1(scopes[1], targets[1]); err != nil {
 		return err
 	}
-	oldInfo, err := root.Lstat(runtimeHostSelectionFile)
+	oldInfo, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil || !validRuntimeHostV2EvidenceFile(oldInfo) {
 		return ErrRuntimeHostParallelBatchSecondV2Control
 	}
@@ -333,8 +333,8 @@ func WriteRuntimeHostParallelBatchSecondSelectionV2(ctx context.Context, input G
 	}
 	_, _, afterRoot, err := runtimeHostBatchSecondRootV2(input, hostID, selection, root)
 	got, afterFile, re := readRuntimeHostParallelBatchSecondSelectionV2(root, hostID)
-	afterOld, oe := root.Lstat(runtimeHostSelectionFile)
-	obs, obErr := readHostServiceObservation(root, hostID)
+	afterOld, oe := root.Lstat(hostctrl.SelectionFile)
+	obs, obErr := hostctrl.ReadObservation(root, hostID)
 	if err != nil || re != nil || oe != nil || obErr != nil || !os.SameFile(ri, afterRoot) ||
 		!sameRuntimeHostBatchSecondFileV2(fi, afterFile) || !sameRuntimeHostBatchSecondFileV2(oldInfo, afterOld) ||
 		!validRuntimeHostV2EvidenceFile(afterOld) || got != selection || obs.ScopeRecorded || obs.CloseRecorded ||
@@ -366,7 +366,7 @@ func OpenRuntimeHostParallelBatchSecondV2ClaimGate(ctx context.Context, input Go
 	if err != nil || !noRuntimeHostBatchSecondForeignReceiptsV2(root) {
 		return nil, ErrRuntimeHostParallelBatchSecondV2Control
 	}
-	si, err := root.Lstat(runtimeHostSelectionFile)
+	si, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil || !validRuntimeHostV2EvidenceFile(si) {
 		return nil, ErrRuntimeHostParallelBatchSecondV2Control
 	}
@@ -409,7 +409,7 @@ func (gate *RuntimeHostParallelBatchSecondV2ClaimGate) sameControlFiles() bool {
 		info, err := gate.root.Lstat(name)
 		return err == nil && validRuntimeHostV2EvidenceFile(info) && sameRuntimeHostBatchSecondFileV2(original, info)
 	}
-	return same(runtimeHostSelectionFile, gate.selectionInfo) && same(runtimeHostParallelBatchSecondSelectionFileV2, gate.batchInfo) &&
+	return same(hostctrl.SelectionFile, gate.selectionInfo) && same(runtimeHostParallelBatchSecondSelectionFileV2, gate.batchInfo) &&
 		same(HostControlDispatchLock, gate.lockInfo)
 }
 
@@ -441,7 +441,7 @@ func (gate *RuntimeHostParallelBatchSecondV2ClaimGate) check(ctx context.Context
 		!os.SameFile(ri, opened) || !os.SameFile(ri, path) || !gate.sameControlFiles() || !noRuntimeHostBatchSecondForeignReceiptsV2(gate.root) {
 		return ErrRuntimeHostParallelBatchSecondV2Control
 	}
-	old, err := readHostServiceObservation(gate.root, gate.hostID)
+	old, err := hostctrl.ReadObservation(gate.root, gate.hostID)
 	if err != nil || old.ScopeRecorded || old.SelectedTask == nil || *old.SelectedTask != gate.selection.Task || old.CloseRecorded {
 		return ErrRuntimeHostParallelBatchSecondV2Control
 	}

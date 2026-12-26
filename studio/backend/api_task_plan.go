@@ -1,4 +1,4 @@
-// [INPUT]: Studio 当前工作区和用户观察到的任务 ID / 修订与可选精确预算选择。
+// [INPUT]: 经 App 读取工作流合同。Studio 当前工作区和用户观察到的任务 ID / 修订与可选精确预算选择。
 // [OUTPUT]: App 确定性预览、精确十进制预算回执及显式保存后的草案修订。
 // [POS]: 不经过 Run 控制器。只有显式保存入口写草案，不启动执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"strconv"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // TaskPlanPreviewRequest 固定本次审阅所依据的任务修订。
@@ -65,7 +64,7 @@ func parseTaskPlanBudgetSelection(request *TaskPlanBudgetSelectionRequest) (*app
 
 // PreviewTaskPlan 生成确定性任务计划，不根据界面请求写状态。
 func (api *API) PreviewTaskPlan(ctx context.Context, request TaskPlanRevisionPreviewRequest) (TaskPlanRevisionReviewView, error) {
-	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 {
+	if !app.WorkflowDefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 {
 		return TaskPlanRevisionReviewView{}, errInvalid("valid task_id and task_revision are required")
 	}
 	selection, err := parseTaskPlanBudgetSelection(request.BudgetSelection)
@@ -107,7 +106,7 @@ type ReviewedTaskPlanSaveReceipt struct {
 
 // SaveReviewedTaskPlan 只委托 App 在锁下校验并保存准确的草案，不绑定或启动。
 func (api *API) SaveReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanSaveRequest) (ReviewedTaskPlanSaveReceipt, error) {
-	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.Digest == "" {
+	if !app.WorkflowDefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.Digest == "" {
 		return ReviewedTaskPlanSaveReceipt{}, errInvalid("valid task_id, task_revision and plan digest are required")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
@@ -145,7 +144,7 @@ type SavedTaskPlanReviewView struct {
 
 // ReadSavedTaskPlanReview 只检查已保存计划和执行前置条件，不启动运行。
 func (api *API) ReadSavedTaskPlanReview(ctx context.Context, request SavedTaskPlanReviewRequest) (SavedTaskPlanReviewView, error) {
-	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 {
+	if !app.WorkflowDefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 {
 		return SavedTaskPlanReviewView{}, errInvalid("valid task_id, task_revision and definition_revision are required")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
@@ -180,7 +179,7 @@ type ReviewedTaskPlanPrepareReceipt struct {
 
 // PrepareReviewedTaskPlan 仅提交明确核对过的绑定意图，不调用执行控制器。
 func (api *API) PrepareReviewedTaskPlan(ctx context.Context, request ReviewedTaskPlanPrepareRequest) (ReviewedTaskPlanPrepareReceipt, error) {
-	if !workflow.DefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 || request.Digest == "" || request.ConfigFingerprint == "" {
+	if !app.WorkflowDefinitionID(request.TaskID).Valid() || request.TaskRevision == 0 || request.DefinitionRevision == 0 || request.Digest == "" || request.ConfigFingerprint == "" {
 		return ReviewedTaskPlanPrepareReceipt{}, errInvalid("valid task_id, revisions, plan digest and configuration fingerprint are required")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
