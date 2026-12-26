@@ -37,6 +37,11 @@ type RuntimeHostRecoveryStatus struct {
 
 // InspectRuntimeHostRecoveryStatus 冷读原命令；可显式按操作编号唯一定位原启动；仅针对同一快照中仍待结算的原操作复用瞬时观测。
 func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string, locateStart bool) (RuntimeHostRecoveryStatus, error) {
+	return service.inspectRuntimeHostRecoveryStatus(ctx, workspace, stateDir, runID, operationID, startedHash, locateStart, nil)
+}
+
+// inspectRuntimeHostRecoveryStatus 允许在原同一只读事务内核验附加的宿主绑定，不改变既有 status 语义。
+func (service Service) inspectRuntimeHostRecoveryStatus(ctx context.Context, workspace, stateDir string, runID domain.RunID, operationID domain.OperationID, startedHash string, locateStart bool, check func([]domain.Event, sqlite.RecoveryFenceObservation) error) (RuntimeHostRecoveryStatus, error) {
 	if workspace == "" || stateDir == "" || runID == "" || operationID == "" || (startedHash == "") != locateStart {
 		return RuntimeHostRecoveryStatus{}, ErrRuntimeRecoveryStart
 	}
@@ -63,6 +68,13 @@ func (service Service) InspectRuntimeHostRecoveryStatus(ctx context.Context, wor
 		if readErr == nil && observed.OriginalUnsettled {
 			anchor := ports.OperationStart{WorkspaceHash: workspaceHash, RunID: runID, OperationID: operationID, EventHash: observed.StartedEventHash}
 			originalLiveness = service.liveness.stateForProcess(stateDir, anchor, observed.OriginalProcessOwner)
+		}
+		if readErr == nil && check != nil {
+			events, e := snapshot.Load(ctx, runID)
+			if e != nil {
+				return e
+			}
+			return check(events, observed)
 		}
 		return readErr
 	})

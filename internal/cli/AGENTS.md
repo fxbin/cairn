@@ -15,6 +15,7 @@ command_runtime_host_supervise.go: 实际运行与只读预检共用整批检查
 command_runtime_host_service_wait.go: 只读等待原宿主关闭回执，限定时长并拒绝目录身份漂移；可用 --json 区分已见关闭回执和到期未确认，不推断进程或任务结果。
 command_runtime_host_service_status.go: 冷读精确宿主控制回执及原单任务选择。--readback-slot 根据已尝试槽导出原任务与工作流的查询参数，不加载配置、执行命令或推断进程活性。
 command_runtime_host_recovery_status.go: 显式冷读原命令恢复证据，不输出证据正文、不新增权限。
+command_runtime_host_recovery_inspect.go: macOS 显式原宿主与原 Run/操作锚点的联合只读恢复观察；活跃、未知、绑定缺失或漂移均拒绝，不接管、不重派。
 command_runtime_host_observation.go: inspect 的本机窄视图；保留原操作锚点和观测证据。
 
 AGENTS.md: 模块职责地图与成员入口。
@@ -39,6 +40,7 @@ command_task_delivery.go: `task delivery-check <task-id> --head <full-sha1> --ex
 command_task.go: 持久任务分页、分配与自主推进；complete 可用交接文件与清单摘要限定当前项验收。`task create --autonomous` 和 `task automate` 可设 `--max-model-requests N`（正十进制整数）。默认不设；按 Worker、返工、独立审查各 Run 的 `model_request_started` 累计，失败和中断不退款。冷恢复不可改；禁用委派，不计适配器重试、Token 或金额。显示逐标准报告和 Run 锚点；task context 只读输出任务上下文投影或交接摘要。
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
+command_task_goal_continuation.go: 普通单项续批只读审阅包、明确摘要/理由一次启动和仅原领取冷读；不认证真人、不自动审批、未知不补跑。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
 command_task_goal_worker_memory.go: 显式审阅已准备目标的单条历史参考摘要及材料摘要；另以原目标首启参数、选定标准和精确参考摘要发起单次首启，不读取正文、不代替原准备或审批。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
