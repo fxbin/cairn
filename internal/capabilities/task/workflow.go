@@ -102,6 +102,9 @@ func ValidateGoalParallelBatchTransitionV1(previous, current Task, assigned bool
 
 // ValidateGoalParallelBatchTransitionForV1 只允许各专属动作的精确字段变化，不从绑定推导实际执行或验收。
 func ValidateGoalParallelBatchTransitionForV1(previous, current Task, assigned bool, action GoalParallelBatchCASActionV1) error {
+	if previous.SchemaVersion == WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 || current.SchemaVersion == WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 || action == WorkerDecisionThroughReviewBoundedCASCompleteV3 {
+		return validateWorkerDecisionThroughReviewBoundedTransitionV3(previous, current, assigned, action)
+	}
 	if previous.SchemaVersion == WorkerDecisionDeliveryBoundedSchemaVersionV3 || current.SchemaVersion == WorkerDecisionDeliveryBoundedSchemaVersionV3 || previous.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3() || current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3() || action == WorkerDecisionDeliveryBoundedCASPrepareV3 || action == WorkerDecisionDeliveryBoundedCASAttachV3 {
 		return validateWorkerDecisionDeliveryBoundedTransitionV3(previous, current, assigned, action)
 	}

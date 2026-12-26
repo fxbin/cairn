@@ -76,6 +76,9 @@ func (source *IssueSource) taskSchemaVersion() int {
 
 // ValidateSchema 严格检查任务版本及来源，拒绝新版本缺锚、旧版本夹带锚和未知版本。
 func (current Task) ValidateSchema() error {
+	if current.SchemaVersion == WorkerDecisionDeliveryBoundedAcceptedSchemaVersionV3 {
+		return validateWorkerDecisionThroughReviewBoundedCompletedV3(current)
+	}
 	if current.SchemaVersion == WorkerDecisionDeliveryBoundedSchemaVersionV3 || current.WorkflowBinding.HasWorkerDecisionDeliveryBoundedV3() {
 		return validateWorkerDecisionDeliveryBoundedTaskV3(current)
 	}

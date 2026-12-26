@@ -1785,7 +1785,82 @@ export interface BoundedConsentView {
   prepared_task_digest?: string;
   goal_digest?: string;
   grant_digest?: string;
+  start_attempted?: boolean;
   issued_at?: string;
   expires_at?: string;
   slots?: BoundedConsentSlotView[];
+}
+
+// 专属原宿主定位只用于冷读；不承载权限。
+export interface NativeBoundedRunReadRequest {
+  workspace: string;
+  bundle_json: string;
+  host_id: string;
+}
+export interface NativeBoundedRunStartRequest extends NativeBoundedRunReadRequest {
+  challenge_id: string;
+  review_digest: string;
+  grant_digest: string;
+}
+export interface NativeBoundedRunAck {
+  workspace: string;
+  host_id: string;
+  workflow_id: string;
+  task_id: string;
+  state: "attempt_registered" | "stop_requested";
+}
+/** 持久宿主回执与本进程回调分别展示，不推断实际进程状态。 */
+export interface NativeBoundedRunView {
+  version: 3;
+  workspace: string;
+  host_id: string;
+  workflow_id: string;
+  task_id: string;
+  goal_id: string;
+  launch_review_digest: string;
+  state: "host_receipt_only" | "waiting_human";
+  stop_request_recorded: boolean;
+  close_recorded: boolean;
+  local_start_attempted: boolean;
+  local_callback_active: boolean;
+  local_stop_available: boolean;
+  grant_digest?: string;
+  grant_event_hashes?: string[];
+  workflow_head_sequence?: number;
+  workflow_head_hash?: string;
+  verified_runs?: DecisionAcceptanceRunView[];
+  actual_model_requests?: number;
+  report_ref?: {sha256:string;bytes:number;media_type:string};
+}
+
+// 专属人工验收报告，独立于授权和运行回执。
+export interface NativeBoundedAcceptanceRequest extends NativeBoundedRunReadRequest {
+  task_id: string;
+  review_digest: string;
+  accept_and_complete: boolean;
+}
+export interface NativeBoundedAcceptanceView {
+  version: 3;
+  workspace: string;
+  host_id: string;
+  task_id: string;
+  task_revision: number;
+  goal_id: string;
+  goal_revision: number;
+  workflow_id: string;
+  launch_review_digest: string;
+  state: "waiting_human" | "completed";
+  review_digest: string;
+  grant_digest: string;
+  grant_event_hashes: [string,string];
+  workflow_head_sequence: number;
+  workflow_head_hash: string;
+  report_ref: {sha256:string;bytes:number;media_type:string};
+  report: WorkflowVerificationView;
+  acceptance_attempted: boolean;
+  human_accepted: boolean;
+  task_completed: boolean;
+  goal_advanced: boolean;
+  workflow_finished: boolean;
+  task_digest?: string;
 }

@@ -17,6 +17,7 @@ import (
 func (command Command) runtimeHostCommand(ctx context.Context, args []string) int {
 	if len(args) != 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
 		fmt.Fprintf(command.Stdout, "Usage: cairn %s %s [--config <path>] [--json]\n", "runtime-host run", runtimeHostRunUsage)
+		fmt.Fprintf(command.Stdout, "       cairn runtime-host service start %s --config <path> (macOS)\n", runtimeHostRunUsage)
 		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run %s [--record-launch] [--config <path>]\n", runtimeHostRunUsage)
 		fmt.Fprintf(command.Stdout, "       cairn runtime-host service run-goal %s [--config <path>]\n", runtimeHostGoalUsage)
 		fmt.Fprintln(command.Stdout, "       cairn runtime-host service supervise --workspace <path> --state-dir <path> --task <id:rev:workflow:def-rev> ... [--config <path>] [--timeout <duration>] [--check-only]")

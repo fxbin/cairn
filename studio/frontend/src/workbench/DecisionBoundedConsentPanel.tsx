@@ -1,11 +1,12 @@
 // [INPUT]: 用户明确选择的 schema7 非密钥冻结启动包与可信原生 App 桥。
 // [OUTPUT]: 独立审阅、实际原生同意请求、取消、撤销及显式回执查询。
-// [POS]: 不接普通控制、不启动模型/Workflow/Task、不提交认证布尔值或外部 Host。
+// [POS]: 同意清单不启动；专属运行与验收由独立面板显式处理，不接普通控制、不提交认证布尔值。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 // Author: fxbin
 import {useEffect,useRef,useState} from "react";
 import {desktop} from "../desktop/client";
 import type {BoundedConsentView,NativeBoundedConsentChoiceRequest} from "../desktop/types";
+import DecisionBoundedRunPanel from "./DecisionBoundedRunPanel";
 import DecisionBoundedConsentSummary,{validBoundedConsentView} from "./DecisionBoundedConsentSummary";
 
 const maxBundleBytes=512*1024;
@@ -36,6 +37,7 @@ export default function DecisionBoundedConsentPanel({workspace}:{workspace:strin
   const [notice,setNotice]=useState("");
   const [failed,setFailed]=useState(false);
   const [clock,setClock]=useState(Date.now());
+  const [coldLocated,setColdLocated]=useState(false);
   const generation=useRef(0);
   const mounted=useRef(false);
   const operation=useRef<symbol|null>(null);
@@ -73,7 +75,7 @@ export default function DecisionBoundedConsentPanel({workspace}:{workspace:strin
       void desktop.cancelNativeBoundedConsent(locator).catch(()=>{});
     }
     generation.current++;selected.current=null;reviewedBundle.current="";
-    setBundle(value);setView(null);setNotice("");setFailed(false);
+    setColdLocated(false);setBundle(value);setView(null);setNotice("");setFailed(false);
   };
 
   const importBundle=async(file:File|undefined)=>{
@@ -98,7 +100,7 @@ export default function DecisionBoundedConsentPanel({workspace}:{workspace:strin
   const revokeKey=currentChoice ? "revoke:"+currentChoice.challenge_id:"";
   const prepareKey="prepare:"+bundle;
   const usable=bounded(bundle) && !operation.current && !busy;
-  const canPrepare=usable && exactCurrent && state==="unselected" && !attempted.current.has(prepareKey);
+  const canPrepare=usable && !coldLocated && exactCurrent && state==="unselected" && !attempted.current.has(prepareKey);
   const canRequest=usable && exactCurrent && state==="pending" && !!currentChoice && alive && !attempted.current.has(requestKey);
   const canCancel=usable && exactCurrent && (state==="pending" || state==="authenticating") && !!currentChoice;
   const canRevoke=usable && exactCurrent && state==="issued" && !!currentChoice && alive && !attempted.current.has(revokeKey);
@@ -164,7 +166,8 @@ export default function DecisionBoundedConsentPanel({workspace}:{workspace:strin
       {canRequest && <button type="button" className="wb-secondary" onClick={()=>void operate("request")}>打开原生清单并验证本机身份</button>}
       {canCancel && <button type="button" className="wb-secondary" onClick={()=>void operate("cancel")}>取消待决清单</button>}
       {canRevoke && <button type="button" className="wb-secondary" onClick={()=>void operate("revoke")}>通过原生身份验证撤销剩余授权</button>}
-      <p>签发不是执行或最终人工验收。此入口不启动模型、任务或工具，不自动重试，不退回普通审批。</p>
+      <p>签发不是执行或最终人工验收。原生同意清单本身不启动模型、任务或工具，不自动重试，不退回普通审批。</p>
+      {bounded(bundle)&&<DecisionBoundedRunPanel key={workspace+":"+generation.current} workspace={workspace} bundle={bundle} consent={exactCurrent?shown:null} disabled={!!busy} onColdLocate={setColdLocated}/>}
     </section>
   </details>;
 }

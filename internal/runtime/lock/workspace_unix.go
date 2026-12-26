@@ -32,9 +32,22 @@ func Acquire(path string) (*Lock, error) {
 // AcquireExisting 锁住现有的私有 Unix 工作区文件。预览路径不创建文件或父目录，
 // 不跟随末级符号链接，并确认实际锁住的文件仍是该路径指向的同一个文件。
 func AcquireExisting(path string) (*Lock, error) {
+	return acquireExistingMatching(path, nil)
+}
+
+// AcquireExistingPinned 锁住调用者已观察的同一私有文件身份。路径前后恢复到原对象也不能将锁在别处的描述符视为成功。
+func AcquireExistingPinned(path string, expected os.FileInfo) (*Lock, error) {
+	if expected == nil || !validExistingLock(expected) {
+		return nil, errors.New("existing private workspace lock identity required")
+	}
+	return acquireExistingMatching(path, expected)
+}
+
+// acquireExistingMatching 保留原预览锁语义；指定身份时同时核对持锁描述符与路径。
+func acquireExistingMatching(path string, expected os.FileInfo) (*Lock, error) {
 	invalid := errors.New("existing private workspace lock required")
 	before, err := os.Lstat(path)
-	if err != nil || !validExistingLock(before) {
+	if err != nil || !validExistingLock(before) || (expected != nil && !os.SameFile(expected, before)) {
 		return nil, invalid
 	}
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -42,7 +55,7 @@ func AcquireExisting(path string) (*Lock, error) {
 		return nil, invalid
 	}
 	opened, err := file.Stat()
-	if err != nil || !validExistingLock(opened) || !os.SameFile(before, opened) {
+	if err != nil || !validExistingLock(opened) || !os.SameFile(before, opened) || (expected != nil && !os.SameFile(expected, opened)) {
 		_ = file.Close()
 		return nil, invalid
 	}
@@ -50,8 +63,16 @@ func AcquireExisting(path string) (*Lock, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 只有实际持锁的描述符与外部观察一致，才接受当前路径的最终核对。
+	if expected != nil {
+		locked, lockedErr := file.Stat()
+		if lockedErr != nil || !validExistingLock(locked) || !os.SameFile(expected, locked) || !os.SameFile(opened, locked) {
+			_ = lease.Release()
+			return nil, invalid
+		}
+	}
 	after, err := os.Lstat(path)
-	if err != nil || !validExistingLock(after) || !os.SameFile(opened, after) {
+	if err != nil || !validExistingLock(after) || !os.SameFile(opened, after) || (expected != nil && !os.SameFile(expected, after)) {
 		_ = lease.Release()
 		return nil, invalid
 	}
