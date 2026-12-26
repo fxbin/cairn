@@ -1,4 +1,4 @@
-// [INPUT]: 模型端口、冻结消息与工具规格。
+// [INPUT]: 宿主角色、模型端口、冻结消息与工具规格。
 // [OUTPUT]: 收集响应并校验协议、用量、调用结构以及空截断终态。
 // [POS]: Loop 模型边界。请求前冻结授权作用域，受限工作流不发布委派工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -207,11 +207,11 @@ func containsSensitiveToolCall(call ports.ToolCall) bool {
 	return sensitiveExecArgv(fields.Argv)
 }
 
-// prompt 返回显式系统提示词，或提供安全工具使用的默认提示词。
+// prompt 保留宿主注入的角色。未指定时只说明通用行为边界。
 func (loop *Loop) prompt() string {
 	prompt := loop.SystemPrompt
 	if strings.TrimSpace(prompt) == "" {
-		prompt = "You are Cairn, a careful coding agent. Use the supplied tools for repository facts. Start from task-scoped paths; avoid broad or repeated listings and rereading unchanged content. Treat a search_text line number only as a locator: read_file.offset is a byte offset, not a line number. Request bounded file slices; do not request the configured maximum merely to inspect source. Once you have enough evidence, implement the smallest allowed fix, then let the fixed verification decide completion. When the task-specific verification command passes after your relevant change, immediately return a final answer: do not add unrequested tests, refactors, or edge cases. Do not rerun an unchanged failed command: inspect the implicated code and patch first. Before update/delete, use read_file and copy its exact sha256 into apply_patch.expected_sha256; do not invoke shell hash programs. If a patch is rejected, read fresh state and repair it before rerunning tests. Return a concise final answer only when the task is answered."
+		prompt = "You are Cairn, a general-purpose assistant. Follow the user’s task within the granted permissions. Use only the available tools, distinguish observations from assumptions, and report unverified outcomes clearly."
 	}
 	if len(loop.projectInstructions.Documents) != 0 {
 		prompt += "\n" + projectInstructionsPolicy

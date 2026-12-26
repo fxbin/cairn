@@ -1,4 +1,4 @@
-// [INPUT]: 当前工作区、明确选择的登记和独立续跑授权摘要。
+// [INPUT]: 经 App 读取工作流合同。当前工作区、明确选择的登记和独立续跑授权摘要。
 // [OUTPUT]: 续跑范围预览及独立回执状态，不启动任何运行。
 // [POS]: Studio 桥委托 App 在锁下复核与持久化，不接执行控制器。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // studioContinuationWindow 是桌面对本次人审授权建议的有效期。
@@ -39,7 +38,7 @@ type ScheduleContinuationView struct {
 
 // scheduleContinuationScope 解析所选登记与当前工作区，不从摘要推断它们。
 func scheduleContinuationScope(request ScheduleDetailRequest) (app.TaskScope, error) {
-	if !workflow.DefinitionID(request.ScheduleID).Valid() {
+	if !app.WorkflowDefinitionID(request.ScheduleID).Valid() {
 		return app.TaskScope{}, errInvalid("invalid schedule_id")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)

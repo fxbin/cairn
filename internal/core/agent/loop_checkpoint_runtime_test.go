@@ -1,3 +1,8 @@
+// [INPUT]: 编码工作台检查点与原始回执。
+// [OUTPUT]: 回归触发条件、证据和预算范围。
+// [POS]: 只验证显式注入的编码策略。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package agent
 
 import (
@@ -14,6 +19,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/adapters/journal/memory"
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
+	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 	"github.com/fxbin/cairn/internal/runtime/policy"
@@ -46,7 +52,10 @@ func checkpointFixture(t *testing.T, scripts [][]ports.ModelEvent, enabled bool,
 	input := RunInput{RunID: runID, Task: task, WorkspaceHash: "workspace"}
 	appendInitialRunningEvents(t, journal, runID, input.Task)
 	provider := &scriptedProvider{scripts: scripts}
-	loop := &Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, Model: "fake", MaxTurns: len(scripts), DecisionCheckpointEnabled: enabled, DecisionCheckpointMinTurns: 1}
+	loop := &Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, Model: "fake", MaxTurns: len(scripts), DecisionCheckpointMinTurns: 1}
+	if enabled {
+		loop.DecisionCheckpoint = coding.DecisionCheckpoint()
+	}
 	return loop, input, journal, provider, target
 }
 
@@ -240,7 +249,7 @@ func TestLoopDecisionCheckpointRestoresLegacyCompactedFeedback(t *testing.T) {
 				t.Fatal(err)
 			}
 			provider := &scriptedProvider{scripts: [][]ports.ModelEvent{{{Kind: ports.TextDelta, Text: "只读分析完成"}, {Kind: ports.Done}}}}
-			loop := Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, Model: "fake", MaxTurns: 2, ContextAutoCompact: true, ContextMaxPromptTokens: 8000, ContextMaxSummaryBytes: 1024, DecisionCheckpointEnabled: true, DecisionCheckpointMinTurns: 1}
+			loop := Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, Model: "fake", MaxTurns: 2, ContextAutoCompact: true, ContextMaxPromptTokens: 8000, ContextMaxSummaryBytes: 1024, DecisionCheckpoint: coding.DecisionCheckpoint(), DecisionCheckpointMinTurns: 1}
 			if _, err := loop.Resume(context.Background(), RunInput{RunID: runID, WorkspaceHash: "workspace"}, ports.Approval{}); err != nil {
 				t.Fatal(err)
 			}

@@ -1,5 +1,5 @@
 // [INPUT]: Journal 回放、会话锚点与可选命令存活观测。
-// [OUTPUT]: 校验冻结预设、会话链和分支锚点，提供历史视图及分支前情。
+// [OUTPUT]: 分隔助手、旁路和普通会话，校验会话链和分支锚点，提供历史视图及分支前情。
 // [POS]: 会话归属只由持久化事件决定。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -96,7 +96,7 @@ func validateSessionLink(ctx context.Context, journal sessionHistoryReader, stat
 		return fmt.Errorf("%w: fork_source is mutually exclusive with prev_run_id", ErrSessionContinuation)
 	}
 	if options.ForkSource != nil {
-		if options.Config.Preset == config.PresetSideSession {
+		if config.ToolFreePreset(options.Config.Preset) {
 			return fmt.Errorf("%w: a side session cannot fork a run", ErrSessionContinuation)
 		}
 		return validateSessionForkSource(ctx, journal, stateDir, workspaceHash, options)
@@ -112,7 +112,7 @@ func validateSessionLink(ctx context.Context, journal sessionHistoryReader, stat
 		if len(events) == 0 {
 			return fmt.Errorf("%w: prior run %s not found", ErrSessionContinuation, options.PrevRunID)
 		}
-		if err := checkSessionRunMode(events, stateDir, workspaceHash, options.PrevRunID, options.Config.Preset == config.PresetSideSession); err != nil {
+		if err := checkSessionPreset(events, stateDir, workspaceHash, options.PrevRunID, options.Config.Preset); err != nil {
 			return err
 		}
 		projection, err := domain.Replay(events)
@@ -514,7 +514,7 @@ func resolveSessionFork(ctx context.Context, workspacePath, stateDir string, con
 	if err := rejectTaskParallelBatchSecondForkV2(events); err != nil {
 		return SessionForkAnchor{}, nil, err
 	}
-	if err := checkSessionRunContract(events, stateDir, workspaceHash, runID); err != nil {
+	if err := checkSessionRunMode(events, stateDir, workspaceHash, runID, false); err != nil {
 		return SessionForkAnchor{}, nil, err
 	}
 	projection, err := domain.Replay(events)
@@ -622,6 +622,15 @@ func buildSessionTree(ctx context.Context, journal sessionHistoryReader, workspa
 
 // checkSessionRunMode 校验冻结配置，阻止具有不同工具边界的运行互相续链或分叉。
 func checkSessionRunMode(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID, side bool) error {
+	preset := config.PresetCoding
+	if side {
+		preset = config.PresetSideSession
+	}
+	return checkSessionPreset(events, stateDir, workspaceHash, runID, preset)
+}
+
+// checkSessionPreset 禁止普通、旁路和助手会话跨入口续链。
+func checkSessionPreset(events []domain.Event, stateDir, workspaceHash string, runID domain.RunID, preset string) error {
 	frozen, err := readSessionRunContract(events, stateDir, workspaceHash, runID)
 	if err != nil {
 		return err
@@ -630,7 +639,11 @@ func checkSessionRunMode(events []domain.Event, stateDir, workspaceHash string, 
 	if err := json.Unmarshal(frozen, &configuration); err != nil {
 		return fmt.Errorf("%w: read session run %s preset: %w", ErrStateCorrupt, runID, err)
 	}
-	if (configuration.Projection.Preset == config.PresetSideSession) != side {
+	previous := configuration.Projection.Preset
+	if (previous == config.PresetAssistant) != (preset == config.PresetAssistant) {
+		return fmt.Errorf("%w: incompatible assistant session", ErrSessionContinuation)
+	}
+	if (previous == config.PresetSideSession) != (preset == config.PresetSideSession) {
 		return fmt.Errorf("%w: side and ordinary sessions cannot share a run chain", ErrSessionContinuation)
 	}
 	return nil

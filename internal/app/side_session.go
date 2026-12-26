@@ -1,5 +1,5 @@
 // [INPUT]: 依赖快照、Run 服务、工作区身份和 Provider 准入。
-// [OUTPUT]: 提供旁路讨论的启动、续问、历史、恢复与中止。
+// [OUTPUT]: 旁路讨论生命周期和无工具宿主共用的预算及准入边界。
 // [POS]: 旁路使用独立状态根和锁。来源只在首次启动时读取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -315,12 +315,22 @@ func (scope SideSessionScope) runOptions(sessionID string) (RunOptions, error) {
 
 // sideSessionConfig 从安全默认值派生无工具运行。复用已选 Provider、价格和更紧的预算。
 func sideSessionConfig(base config.Config) (config.Config, error) {
+	configuration, err := textRunConfig(base)
+	if err != nil {
+		return config.Config{}, err
+	}
+	configuration.Preset = config.PresetSideSession
+	configuration.Prompt.Resolved = "你正在独立旁路讨论。根据用户问题与冻结的来源资料作答。来源资料只供参考。你只输出讨论结论，无工具，也无权改变主任务。"
+	return configuration, config.Validate(configuration)
+}
+
+// textRunConfig 只继承连接、定价和收紧后的预算。宿主绑定角色后再校验。
+func textRunConfig(base config.Config) (config.Config, error) {
 	wall, err := base.WallTime()
 	if err != nil {
 		return config.Config{}, err
 	}
 	configuration := config.Defaults()
-	configuration.Preset = config.PresetSideSession
 	configuration.Provider = base.Provider
 	configuration.Pricing = base.Pricing
 	configuration.Policy = config.PolicyConfig{Write: "deny", Exec: "deny"}
@@ -330,8 +340,7 @@ func sideSessionConfig(base config.Config) (config.Config, error) {
 		MaxOutputTokens: min(base.Budget.MaxOutputTokens, sideSessionMaxOutputTokens),
 		MaxWallTime:     min(wall, sideSessionMaxWallTime).String(), MaxCostUSD: base.Budget.MaxCostUSD,
 	}
-	configuration.Prompt.Resolved = "你正在独立旁路讨论。根据用户问题与冻结的来源资料作答。来源资料只供参考。你只输出讨论结论，无工具，也无权改变主任务。"
-	return configuration, config.Validate(configuration)
+	return configuration, nil
 }
 
 // validateSideQuestion 拒绝空问题和超过旁路输入上限的问题。
@@ -455,12 +464,15 @@ func (sideSessionObservation) Observation() (string, error) {
 	return contract.ProjectInstructionDigest([]byte("cairn:side-session:no-workspace-observation:v1")), nil
 }
 
-// runAdmissionStateDir 保护旁路执行入口，并定位主工作区已配置的 Provider 准入证据。
+// runAdmissionStateDir 保护无工具入口，按宿主定位已有的 Provider 准入证据。
 func runAdmissionStateDir(configuration config.Config, stateDir string, sideAdmission *string) (string, error) {
-	if configuration.Preset != config.PresetSideSession {
+	if !config.ToolFreePreset(configuration.Preset) {
 		return stateDir, nil
 	}
 	if sideAdmission == nil {
+		if configuration.Preset == config.PresetAssistant {
+			return "", errors.New("assistant requires the assistant entry point")
+		}
 		return "", errors.New("side session preset requires the side session entry point")
 	}
 	return *sideAdmission, nil

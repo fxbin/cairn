@@ -1,6 +1,6 @@
 // [INPUT]: CLI 的显式时间、时长及模拟条件。
 // [OUTPUT]: 文本或单行 NDJSON 调度预览。
-// [POS]: App 纯计算的 CLI 入口，不读取配置、不启动工作流。
+// [POS]: App 调度模拟的 CLI 入口，不读取配置、不启动工作流。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 命令只演练调度规则，不验证真实运行的状态或权限。
@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/app/schedule"
 )
 
 // workflowSchedulePreview 解析显式输入并展示一次只读模拟。
@@ -44,7 +44,7 @@ func (command Command) workflowSchedulePreview(arguments []string) int {
 		fmt.Fprintln(command.Stderr, "workflow schedule-preview requires --due in RFC3339 format")
 		return ExitUsage
 	}
-	view, err := app.PreviewWorkflowSchedule(app.WorkflowScheduleScenario{
+	view, err := schedule.Simulate(schedule.Scenario{
 		At: observed, DueAt: scheduled, Interval: *interval, MissPolicy: *miss,
 		Paused: *paused, AssumeRuntime: *hasRuntime, AssumeOwner: *hasOwner,
 	})

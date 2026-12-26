@@ -7,6 +7,7 @@
 ## 成员
 
 AGENTS.md: 合同职责地图与成员入口。
+agent_definition.go: AgentDefinition 校验角色和宿主可用能力。按规范顺序生成定义摘要。
 artifact_ref.go: Ref 定义内容寻址制品引用。字段顺序绑定历史事件。
 artifact_ref_test.go: 回归 Ref 定义内容寻址制品引用。字段顺序绑定历史事件。
 authorization_constraint.go: AuthorizationConstraint只表达效果与说明。不携带审批或执行身份。
@@ -18,7 +19,7 @@ display.go: Display 统一运行阶段与可信展示词表。不改变事件 sc
 display_guard_test.go: 验证界面调用共享词表，阻止重复状态映射。
 display_test.go: 回归 Display 统一运行阶段与可信展示词表。不改变事件 schema。
 lifecycle.go: LifecycleOperation 定义固定释放提议。资源执行留在审计工具链。
-manifest.go: Manifest 定义冻结运行身份与摘要。旁路预设与原有预设各自可回放。
+manifest.go: Manifest 定义冻结运行身份与摘要。助手必须绑定定义摘要。旧预设保持原投影。
 parallel_plan.go: ParallelPlan 规划固定只读调用分组。不执行工具。
 project_instructions.go: ProjectInstructions 定义脱敏规约快照及历史引用。不访问当前文件。
 provider_card.go: ProviderCard 定义协议能力与证据投影。目录建议不构成验证。
@@ -42,5 +43,14 @@ coverage_manifest.go: CoverageManifest 逐对象状态、分母保护、证据�
 finding.go: Finding 结构化发现与复核状态机；高风险复核删除须有依据，不强制代码路径。
 acceptance_evaluation.go: 多级验收结论 Passed/Failed/Unknown/NotApplicable/Waived；Unknown 不转 Passed，Waived 不等于 Passed。
 verification_evidence.go: 有界专属程序的独立审批来源和启动事实只在新媒体上核对，旧验证合同保持原样。
+acceptance.go: 定义验收标准、检查绑定及稳定摘要。
+acceptance_evaluation_test.go: 核对多级验收结论的保守判定。
+acceptance_evidence.go: 绑定证据主体、生产者和逐项结论。
+acceptance_test.go: 回归验收标准、检查绑定与证据判定。
+coverage_manifest_test.go: 核对覆盖清单中的分母、复用与失效。
+evidence_digest.go: 检查小写十六进制及固定前缀，不验证内容或授权。
+finding_test.go: 回归发现的复核约束与阻塞判定。
+verification_scope_test.go: 验证范围冻结、摘要和必需性推导。
+decision_checkpoint.go: 声明触发证据、停止工具和固定提示。历史前缀用于回放去重。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

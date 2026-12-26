@@ -1,11 +1,17 @@
+// [INPUT]: 编码工作台检查点与原始回执。
+// [OUTPUT]: 回归触发条件、证据和预算范围。
+// [POS]: 只验证显式注入的编码策略。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
-	"encoding/json"
+	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/ports"
 )
@@ -113,7 +119,7 @@ func TestCompactionRetainsScopedDecisionCheckpoint(t *testing.T) {
 	messages := []ports.Message{
 		{Role: "system", Content: "system"},
 		{Role: "user", Content: "仅阅读和分析"},
-		{Role: "user", Content: decisionCheckpointPrompt},
+		{Role: "user", Content: coding.DecisionCheckpoint().Message},
 	}
 	for index := range 20 {
 		messages = append(messages, inventoryReadMessages(t, fmt.Sprint(index), "target.go", "", int64(index), 10, 100)...)

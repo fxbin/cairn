@@ -1,4 +1,4 @@
-// [INPUT]: 依赖冻结验收计划、Program Journal 与命令结果制品。
+// [INPUT]: 共享验证开始记录。依赖冻结验收计划、Program Journal 与命令结果制品。
 // [OUTPUT]: 仅为已核验的必需检查失败生成确认 Finding。
 // [POS]: 为报告和返工提供证据。读取历史，不授权执行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	verifyview "github.com/fxbin/cairn/internal/app/internal/verification"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
@@ -62,13 +63,13 @@ func (execution workflowExecution) workflowProgramFailureFindings(run domain.Run
 	if err != nil || version != input.WorkspaceVersion {
 		return nil, nil
 	}
-	start, found := verificationStartedForFinish(events, finishIndex, *event.TurnID, finish.VerificationID)
-	if !found || start.planRef == nil {
+	start, found := verifyview.FindStart(events, finishIndex, *event.TurnID, finish.VerificationID)
+	if !found || start.PlanRef == nil {
 		return nil, nil
 	}
 	command, found := workflowFailedCommandOf(events[:finishIndex], *event.TurnID)
 	if !found || command.VerificationID != finish.VerificationID ||
-		command.PlanRef == nil || command.PlanRef.SHA256 != start.planRef.SHA256 {
+		command.PlanRef == nil || command.PlanRef.SHA256 != start.PlanRef.SHA256 {
 		return nil, nil
 	}
 	store := artifact.Store{Root: manifestArtifactRoot(execution.stateDir, run.WorkspaceHash)}
@@ -146,16 +147,16 @@ func workflowSameProgramOperation(left, right domain.Event) bool {
 }
 
 // workflowBoundFailedCheck 按验证制品解析指定检查，并比对提议实参。
-func workflowBoundFailedCheck(store *artifact.Store, run domain.RunProjection, start verificationStartRecord, acceptance contract.AcceptanceContract, command workflowFailedCommand) (string, contract.ExecArguments, error) {
+func workflowBoundFailedCheck(store *artifact.Store, run domain.RunProjection, start verifyview.StartRecord, acceptance contract.AcceptanceContract, command workflowFailedCommand) (string, contract.ExecArguments, error) {
 	var arguments contract.ExecArguments
-	content, err := workflowReadProgramReceipt(store, *start.planRef)
+	content, err := workflowReadProgramReceipt(store, *start.PlanRef)
 	if err != nil {
 		return "", arguments, err
 	}
 	var plan contract.VerificationPlanSpec
 	if json.Unmarshal(content, &plan) != nil || plan.Version != contract.VerificationPlanVersion ||
-		plan.VerificationID != start.verificationID || plan.ConfigFingerprint != run.ConfigFingerprint ||
-		plan.CommandsFingerprint != start.commandsFingerprint || plan.LastMutationSeq != start.lastMutationSeq ||
+		plan.VerificationID != start.VerificationID || plan.ConfigFingerprint != run.ConfigFingerprint ||
+		plan.CommandsFingerprint != start.CommandsFingerprint || plan.LastMutationSeq != start.LastMutationSeq ||
 		plan.Acceptance == nil || plan.Acceptance.Validate() != nil || acceptance.Validate() != nil ||
 		plan.Acceptance.Digest != acceptance.Digest || command.CommandIndex < 0 || command.CommandIndex >= len(plan.Commands) {
 		return "", arguments, fmt.Errorf("%w: frozen program verification plan does not match its journal", ErrStateCorrupt)

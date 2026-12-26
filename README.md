@@ -1,6 +1,66 @@
 # Cairn
 
-Cairn 是用 Go 实现的事件溯源编码 Agent。运行 `cairn --help` 查看完整命令和参数。
+Cairn 用 Go 实现事件溯源的 Agent 引擎。运行 `cairn` 进入编码界面，运行 `cairn assistant` 开始个人对话。用 `cairn --help` 查看完整命令。
+
+## 个人助手
+
+在仓库根目录执行 `go build ./cmd/cairn`。构建后可在任意目录使用这个可执行文件。先离线查看默认角色和能力。
+
+```bash
+./cairn assistant describe
+./cairn assistant --help
+```
+
+### 首次连接
+
+已有用户配置时，助手默认读取 `~/.cairn/config.yaml`。也可以保存一份单独的 YAML，并在探测、准入和聊天时传入同一个 `--config <文件>`。下面是连接示例。请换成实际服务地址和模型名。密钥通过环境变量或权限为 0600 的 `~/.cairn/keys.env` 提供。
+
+```yaml
+version: 2
+provider:
+  id: custom
+  admission: required
+  base_url: https://provider.example/v1
+  model: your-model
+  api_key_env: AGENT_API_KEY
+  capability:
+    tool_calls: true
+    streaming_usage: true
+```
+
+当前共享的模型合同要求支持工具调用和流式用量报告。首次使用默认的强制准入时，先执行探测。探测只发送合成请求，使用无副作用的测试工具，可能产生模型费用。核对服务、模型和结果后，使用输出中的证据摘要确认准入。
+
+```bash
+./cairn assistant probe
+./cairn assistant admit --evidence <探测摘要>
+./cairn assistant
+```
+
+### 对话与续聊
+
+交互模式下，每行发送一条消息。`/new` 开始新会话，`/exit` 退出。也可单次提问。脚本使用 `--json` 获取会话编号、运行编号和回答。
+
+```bash
+./cairn assistant ask "明天下午有两个小时，帮我规划一次搬家前的整理。" --json
+./cairn assistant list
+./cairn assistant --session <会话编号>
+./cairn assistant history --session <会话编号>
+```
+
+助手不需要代码仓库或来源任务。它不加载当前项目的配置、规约和凭据。对话不能读写工作区、执行命令、浏览网页、发送消息或创建提醒。用户输入和模型回答经脱敏写入本地事件日志，默认位于 Cairn 状态目录的 `assistant-v1/` 下。可用 `--state-dir` 指定上级目录。历史查询不调用模型。不要在对话或角色文件中放入密钥。
+
+续聊默认会向配置的模型提供本地日期和本会话最近 8 轮已完成问答，问答合计最多 24 KiB。模型、角色或预算等执行指纹变化时，请恢复原配置或开始新会话。若进程意外中断，先查阅历史并确认原进程已经退出，再用 `./cairn assistant abort --session <会话编号> --run <运行编号>` 收尾。该操作保留历史，不重发旧请求。
+
+### 自定义角色
+
+将下面的定义保存为 `planner.yaml`，用 `./cairn assistant describe --definition planner.yaml` 离线校验。用 `./cairn assistant --definition planner.yaml` 启动。版本 1 支持两项可选能力，空列表表示只看本轮问题。移除历史能力后仍可在本机查看问答。
+
+```yaml
+version: 1
+id: daily-planner
+instructions: 帮我把零散任务排成一天的计划。优先确认固定约会和截止时间，保留机动时间。
+capabilities: [conversation_history, local_date]
+```
 
 ## 从 Issue 到 PR：人工验收前的核对
 

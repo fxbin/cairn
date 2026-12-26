@@ -7,80 +7,43 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"unicode/utf8"
 
+	goalview "github.com/fxbin/cairn/internal/app/internal/goal"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/contract"
-	"github.com/fxbin/cairn/internal/domain"
 )
 
 const (
-	// 长期交接容量随目标合同上限；待推进后缀仍保持原单批上限。
-	goalSequenceMaxCandidates  = contract.MaxAcceptanceCriteria
-	goalNextMaxBatchCandidates = 8
-	goalSequenceVersion        = 1
-	goalNextReview             = "review_required"
-	goalNextBlocked            = "blocked"
-	goalNextListAccepted       = "listed_tasks_accepted"
+	goalNextReview             = goalview.Review
+	goalNextBlocked            = goalview.Blocked
+	goalNextListAccepted       = goalview.ListAccepted
+	goalSequenceMaxCandidates  = goalview.MaxCandidates
+	goalNextMaxBatchCandidates = goalview.MaxBatchCandidates
+	goalSequenceVersion        = goalview.Version
 )
 
 // goalNextCandidate 记录操作者选择的目标标准、任务身份与完整的已审计划锚点。
-type goalNextCandidate struct {
-	TaskID      TaskID               `json:"task_id"`
-	CriterionID string               `json:"criterion_id"`
-	Plan        TaskPlanReviewAnchor `json:"plan"`
-}
+type goalNextCandidate = goalview.Candidate
 
 // GoalNextTaskPreview 只说明清单中可复核的位置；不提供绑定或执行所需的授权。
-type GoalNextTaskPreview struct {
-	SequenceVersion int    `json:"sequence_version"`
-	SequenceDigest  string `json:"sequence_digest"`
-	AcceptedPrefix  int    `json:"accepted_prefix"`
-	Total           int    `json:"total"`
-	GoalTaskID      TaskID `json:"goal_task_id"`
-	GoalRevision    uint64 `json:"goal_revision"`
-	Status          string `json:"status"`
-	TaskID          TaskID `json:"task_id,omitempty"`
-	CriterionID     string `json:"criterion_id,omitempty"`
-	ReviewOnly      bool   `json:"review_only"`
-}
+type GoalNextTaskPreview = goalview.Preview
 
 // GoalProgressItem 表示有序清单中的一项；未读取的后续任务不推断实际状态。
-type GoalProgressItem struct {
-	Position    int                  `json:"position"`
-	TaskID      TaskID               `json:"task_id"`
-	CriterionID string               `json:"criterion_id"`
-	Status      string               `json:"status"`
-	Blocker     *GoalProgressBlocker `json:"blocker,omitempty"`
-}
+type GoalProgressItem = goalview.Item
 
 // GoalProgressBlocker 仅展示首次阻塞项的已观察状态，不是授权、恢复或验收决定。
-type GoalProgressBlocker struct {
-	Reason     string                  `json:"reason"`
-	TaskState  task.State              `json:"task_state"`
-	WorkflowID string                  `json:"workflow_id,omitempty"`
-	NextReview *GoalProgressNextReview `json:"next_review,omitempty"`
-}
+type GoalProgressBlocker = goalview.Blocker
 
 // GoalProgressNextReview 只定位当前工作流的复查入口；不是执行授权、待审批凭据或已验收证据。
-type GoalProgressNextReview struct {
-	Kind   string       `json:"kind"`
-	StepID string       `json:"step_id,omitempty"`
-	RunID  domain.RunID `json:"run_id,omitempty"`
-}
+type GoalProgressNextReview = goalview.NextReview
 
 // GoalProgressView 返回精确的预览检查点和各项状态；不宣告目标已验收。
-type GoalProgressView struct {
-	Preview GoalNextTaskPreview `json:"preview"`
-	Items   []GoalProgressItem  `json:"items"`
-}
+type GoalProgressView = goalview.Progress
 
 // ReadGoalProgress 与下一项预览共用一次顺序核验，仅将请求预算与异步委派冲突作为已核验的阻塞事实展示。
 // previous 非 nil 时按原预览格式重核；其他错误仍失败关闭。
@@ -99,23 +62,12 @@ func (service Service) ReadGoalProgress(ctx context.Context, scope TaskScope, go
 	return projectGoalProgress(scan), nil
 }
 
-// projectGoalProgress 复用同一次核验结果构造逐项视图，不额外读取工作区。
+// projectGoalProgress 只向投影传入本次扫描已核对的字段。
 func projectGoalProgress(scan goalSequenceScan) GoalProgressView {
-	result := GoalProgressView{Preview: scan.preview, Items: make([]GoalProgressItem, 0, len(scan.candidates))}
-	for index, candidate := range scan.candidates {
-		item := GoalProgressItem{Position: index + 1, TaskID: candidate.TaskID, CriterionID: candidate.CriterionID, Status: "not_evaluated"}
-		switch {
-		case index < scan.preview.AcceptedPrefix:
-			item.Status = "accepted"
-		case index == scan.preview.AcceptedPrefix:
-			item.Status = scan.preview.Status
-			item.Blocker = scan.blocker
-		}
-		result.Items = append(result.Items, item)
-	}
-	return result
+	return goalview.Project(scan.preview, scan.candidates, scan.blocker)
 }
 
+// goalSequenceScan 仅在应用层保留准入和前序任务。
 type goalSequenceScan struct {
 	preview     GoalNextTaskPreview
 	candidates  []goalNextCandidate
@@ -141,10 +93,12 @@ func (service Service) ResumeGoalNextTask(ctx context.Context, scope TaskScope, 
 	return scan.preview, err
 }
 
+// scanGoalSequence 按普通清单顺序核对当前目标和已验收前缀。
 func (service Service) scanGoalSequence(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview) (goalSequenceScan, error) {
 	return service.scanGoalSequenceMode(ctx, scope, goalID, revision, raw, prior, false)
 }
 
+// scanGoalSequenceMode 按已选模式核对冻结计划，遇阻塞不跳项。
 func (service Service) scanGoalSequenceMode(ctx context.Context, scope TaskScope, goalID TaskID, revision uint64, raw []byte, prior *GoalNextTaskPreview, parallelV2 bool) (goalSequenceScan, error) {
 	if !taskPlannerTextAllowed(string(goalID)) || revision == 0 {
 		return goalSequenceScan{}, ErrTaskConflict
@@ -391,36 +345,17 @@ func decodeGoalPreviewCheckpoint(raw []byte, prior *GoalNextTaskPreview) error {
 	return decodeGoalPreviewCheckpointVersion(raw, prior, goalSequenceVersion)
 }
 
+// decodeGoalPreviewCheckpointVersion 保持普通清单和双根清单的版本隔离。
 func decodeGoalPreviewCheckpointVersion(raw []byte, prior *GoalNextTaskPreview, version int) error {
-	invalid := fmt.Errorf("%w: expected a complete versioned next-preview checkpoint", ErrTaskConflict)
-	if len(raw) == 0 || len(raw) > TaskPlannerCandidateMaxBytes || !utf8.Valid(raw) {
-		return invalid
-	}
-	canonical, err := canonicaljson.Marshal(json.RawMessage(raw))
-	if err != nil || json.Unmarshal(canonical, prior) != nil {
-		return invalid
-	}
-	typed, err := canonicaljson.Marshal(prior)
-	if err != nil || !bytes.Equal(canonical, typed) || prior.SequenceVersion != version || !prior.ReviewOnly ||
-		!validIssueDigest(prior.SequenceDigest) || prior.Total < 1 || prior.Total > goalSequenceMaxCandidates ||
-		prior.AcceptedPrefix < 0 || prior.AcceptedPrefix > prior.Total {
-		return invalid
-	}
-	if prior.AcceptedPrefix == prior.Total {
-		if prior.Status != goalNextListAccepted || prior.TaskID != "" || prior.CriterionID != "" {
-			return invalid
-		}
-	} else if (prior.Status != goalNextBlocked && prior.Status != goalNextReview) || prior.TaskID == "" || prior.CriterionID == "" {
-		return invalid
-	}
-	return nil
+	return goalview.DecodeCheckpoint(raw, prior, version)
 }
 
-// checkAcceptedGoalCandidate 在 GetTask 已重验验收的基础上，用实际绑定的定义制品重算计划证据。
+// checkAcceptedGoalCandidate 核对普通子任务的终态和原计划。
 func checkAcceptedGoalCandidate(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string) (bool, error) {
 	return checkAcceptedGoalCandidateMode(current, anchor, stateDir, hash, false)
 }
 
+// checkAcceptedGoalCandidateMode 区分普通与双根任务的验收身份。
 func checkAcceptedGoalCandidateMode(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string, parallelV2 bool) (bool, error) {
 	if current.Definition.IssueSource != nil || current.State != task.Completed || current.Completion == nil {
 		return false, nil
@@ -433,6 +368,7 @@ func checkGoalCandidatePlan(current TaskView, anchor TaskPlanReviewAnchor, state
 	return checkGoalCandidatePlanMode(current, anchor, stateDir, hash, false)
 }
 
+// checkGoalCandidatePlanMode 检查清单锚点及冻结工作流版本。
 func checkGoalCandidatePlanMode(current TaskView, anchor TaskPlanReviewAnchor, stateDir, hash string, parallelV2 bool) (bool, error) {
 	binding := current.WorkflowBinding
 	if binding == nil || !goalBindingModeMatches(binding, parallelV2) ||
@@ -451,35 +387,7 @@ func checkGoalCandidatePlanMode(current TaskView, anchor TaskPlanReviewAnchor, s
 }
 
 // decodeGoalNextCandidates 只接受有界顺序清单，拒绝成员别名、重复任务、自引用、未知标准和缺失审阅锚点。
+// decodeGoalNextCandidates 校验当前目标的标准集合与有序任务。
 func decodeGoalNextCandidates(raw []byte, goalID TaskID, criteria map[string]bool) ([]goalNextCandidate, error) {
-	invalid := fmt.Errorf("%w: expected a bounded list of distinct local tasks with reviewed plan anchors and goal criteria", ErrTaskConflict)
-	if len(raw) == 0 || len(raw) > TaskPlannerCandidateMaxBytes || !utf8.Valid(raw) {
-		return nil, invalid
-	}
-	canonical, err := canonicaljson.Marshal(json.RawMessage(raw))
-	if err != nil {
-		return nil, invalid
-	}
-	var input struct {
-		Candidates []goalNextCandidate `json:"candidates"`
-	}
-	if err := json.Unmarshal(canonical, &input); err != nil || len(input.Candidates) == 0 {
-		return nil, invalid
-	}
-	if len(input.Candidates) > goalSequenceMaxCandidates {
-		return nil, fmt.Errorf("%w: goal sequence exceeds %d total items", ErrTaskConflict, goalSequenceMaxCandidates)
-	}
-	typed, err := canonicaljson.Marshal(input)
-	if err != nil || !bytes.Equal(typed, canonical) {
-		return nil, invalid
-	}
-	seen := map[TaskID]bool{goalID: true}
-	for _, item := range input.Candidates {
-		if !taskPlannerTextAllowed(string(item.TaskID)) || seen[item.TaskID] || !criteria[item.CriterionID] ||
-			item.Plan.TaskRevision == 0 || item.Plan.DefinitionRevision == 0 || !validIssueDigest(item.Plan.Digest) {
-			return nil, invalid
-		}
-		seen[item.TaskID] = true
-	}
-	return input.Candidates, nil
+	return goalview.DecodeCandidates(raw, goalID, criteria)
 }

@@ -1,4 +1,4 @@
-// [INPUT]: 当前工作区、已确认周期、源任务与单独的精确首启审阅。
+// [INPUT]: 经 App 读取工作流合同。当前工作区、已确认周期、源任务与单独的精确首启审阅。
 // [OUTPUT]: 同进程前台控制回执，不替代时隙或 Run Journal 事实。
 // [POS]: 复用桌面生命周期与运行事件，不安装后台服务或补跑。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,7 +13,6 @@ import (
 	"sync"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // RecurringAutomationStartRequest 绑定原周期和用户另外复核的首启摘要。
@@ -115,7 +114,7 @@ func (service *Service) CancelRecurringAutomationForeground(ctx context.Context,
 // controlRecurringAutomation 不重载配置，保障故障时仍可停止对应进程中的工作。
 func (service *Service) controlRecurringAutomation(ctx context.Context, request RecurringScheduleLookup, digest string, stop bool) (RecurringAutomationControlView, error) {
 	if request.Workspace == "" || request.StateDir != "" ||
-		!workflow.DefinitionID(request.SeriesID).Valid() || !workflow.DefinitionID(request.TaskID).Valid() {
+		!app.WorkflowDefinitionID(request.SeriesID).Valid() || !app.WorkflowDefinitionID(request.TaskID).Valid() {
 		return RecurringAutomationControlView{}, errInvalid("explicit workspace, series_id and task_id required")
 	}
 	if err := ctx.Err(); err != nil {
@@ -137,7 +136,7 @@ func (service *Service) controlRecurringAutomation(ctx context.Context, request 
 	}
 	if stop {
 		if digest == "" || digest != state.view.ReviewDigest {
-			return RecurringAutomationControlView{}, workflow.ErrConflict
+			return RecurringAutomationControlView{}, app.ErrWorkflowDefinitionConflict
 		}
 		if state.cancel != nil {
 			state.view.State = "cancel_requested"

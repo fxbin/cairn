@@ -1,4 +1,4 @@
-// [INPUT]: 精确冻结包、当前本机签发和明确启动/停止选择。
+// [INPUT]: 经 App 读取工作流合同。精确冻结包、当前本机签发和明确启动/停止选择。
 // [OUTPUT]: 同进程单次启动尝试与原宿主冷核回执；不把授权消费等同于实际效果。
 // [POS]: 仅原生受信控制器的原句柄；不恢复授权、不自动重试、不转普通运行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // NativeBoundedRunReadRequest 仅定位原冻结包和实际宿主，不承载授权。
@@ -226,7 +225,7 @@ func boundedHostMatches(v app.RuntimeHostServiceStatus, req NativeBoundedRunRead
 
 // boundedRunEvidenceView 只有实际 App 全链冷核与原 Host 绑定同时成立时才投影已验证待验收。
 func boundedRunEvidenceView(out *NativeBoundedRunView, e app.WorkerDecisionThroughReviewBoundedEvidenceV3, req NativeBoundedRunReadRequest, launch app.WorkerDecisionThroughReviewBoundedLaunchReviewV3) bool {
-	expected := workflow.HostLaunchRecordV1{LaunchSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-host-launch-v1:"+req.HostID))), PreparedRevision: 2}
+	expected := app.HostLaunchRecordV1{LaunchSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-host-launch-v1:"+req.HostID))), PreparedRevision: 2}
 	if !out.CloseRecorded || out.StopRequestRecorded || e.Version != 3 || e.WorkflowID != launch.Prepared.WorkflowID || string(e.TaskID) != out.TaskID || e.TaskRevision != 3 ||
 		string(e.GoalID) != out.GoalID || e.GoalRevision != 1 || e.Sequence != 29 || !studioDecisionHash(e.HeadHash) ||
 		e.Phase != "waiting_human" || e.HumanAccepted || e.TaskCompleted || e.GoalAdvanced || e.ActualModelRequests != 6 || len(e.Runs) != 5 ||

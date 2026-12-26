@@ -93,7 +93,10 @@ provider_check_test.go: 验证Provider两轮探测、失败关闭与证据保存
 provider_test.go: 验证Provider目录、配置、准入及Preset显式命令。
 render.go: CLI 输出渲染与退出码映射。
 review_regression_test.go: 回归模型筛选、内容模板与Preset安全写入。
-root.go: CLI 入口、分发与核心子命令。
+root.go: 分发编码和助手入口，统一追踪输出错误。
+usage.go: 根帮助集中列出子命令、作用域和退出码。
+assistant.go: 解析助手专用选项，分派对话、历史、定义、准入和中断收尾。
+assistant_test.go: 回归用户配置隔离、角色校验、交互续聊和脚本输出。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
 session.go: 会话查询、分叉与续链命令。context 预览默认前情，未显式传入 --config 时不加载当前模型配置；snapshot 只读读取安全点。
 session_context_turns.go: 只读查询会话轮次及关闭锚点；默认不加载当前模型配置，显式 --config 仍须有效。
@@ -109,9 +112,19 @@ skills_test.go: 验证技能管理脱敏与无Provider配置入口。
 template.go: 用户文本模板命令。渲染不执行脚本或读取秘密。
 tui.go: TUI 旗标、TTY 检查与向导入口。配置业务复用 SetupService。
 
-[PROTOCOL]: Update this header on change, then check AGENTS.md
-
 command_task_checkout_inspect.go: `task pr-checkout-inspect` 默认比对四份 v2 检出声明；显式选用组合模式时，复用检出核对并连同检查记录和独立复核的工作流来源做离线核对。无凭据、远端动作或授权。可选目录模式可直接读取留存的作业导出，并离线核对 ZIP 摘要、编号与大小。
 command_task_pr_snapshot.go: 离线 PR 快照只取本地交付证据，严格模式可用 --expect-task-digest 额外核对先前留存的任务摘要；显式只读 CI 观察可核对合并前 PR 状态，不写入 GitHub。可显式核对第 1 次尝试的四项制品目录、留存必要作业步骤，不下载制品或认证检出。
 command_task_issue_plan.go: `task issue-plan-check` 仅在显式指定工作区、状态目录、任务修订、模板修订、计划摘要和五项 Issue 来源时，匿名复查公开元数据与已保存计划是否匹配。不改变准入或执行计划。
 command_task_issue_observe.go: `task issue-observe --issue <n> [--json]` 仅匿名读取公开 fxbin/cairn Issue 的身份、时间和状态元数据。摘要不证明正文版本，不绑定任务或授予权限。
+command_runtime_host_resident_unsupported.go: 非 Darwin 平台明确拒绝；不回退或启动后台执行。
+command_task_planner_candidate.go: 带来源锚点的人工审阅候选，不给出工作流授权。
+command_task_test.go: 回归结构化验收参数的配对。
+command_workflow_builder_schedule.go: 有界时隙预览或模拟观察，不注册任何运行条件。
+command_workflow_project_verify_test.go: 回归项目验证的显式阶段与不安全配置拒绝。
+command_workflow_project_verify_unsupported.go: 当前平台不支持的明确拒绝。
+command_workflow_recurring_cycle_export.go: 一行可留存和复核的历史验收 JSON；任何时隙无足够证据则不输出。
+command_workflow_recurring_slot.go: 冷读领取或准备独立 Task；无执行入口。
+command_workflow_schedule_host.go: 只读批次范围，或一次显式前台执行的实际进度。
+doctor_confinement_test.go: 核对临时目录被拒时的只读诊断。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

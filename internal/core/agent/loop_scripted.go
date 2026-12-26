@@ -32,8 +32,11 @@ func (loop *Loop) RunScriptedToolPlan(ctx context.Context, input RunInput, appro
 // 依次执行剩余调用、运行冻结验证并以确定性结论收束运行。
 func (loop *Loop) runScriptedToolPlan(ctx context.Context, input RunInput, approval ports.Approval, calls []ports.ToolCall) (Result, error) {
 	// 与模型循环不同，脚本化计划不触碰 Provider；模型无关性是它存在的意义。
-	if loop.Journal == nil || loop.Tools == nil || loop.Gate == nil {
+	if loop.Journal == nil {
 		return Result{}, errors.New("agent loop dependencies and policy gate are required")
+	}
+	if err := loop.validateEnvironment(); err != nil {
+		return Result{}, err
 	}
 	if input.RunID == "" || input.WorkspaceHash == "" {
 		return Result{}, errors.New("run ID and workspace hash are required")

@@ -1,3 +1,8 @@
+// [INPUT]: 脚本模型、工具端口与事件记录。
+// [OUTPUT]: 验证执行循环和无业务角色时的通用提示。
+// [POS]: 内核回归。编码产品的默认角色由工作台单独验证。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package agent
 
 import (
@@ -906,12 +911,23 @@ func TestContextCompactionThresholdReservesPromptHeadroom(t *testing.T) {
 	}
 }
 
-func TestDefaultPromptExplainsDeterministicPatchBinding(t *testing.T) {
-	loop := Loop{}
-	prompt := loop.prompt()
-	for _, required := range []string{"read_file", "expected_sha256", "shell hash", "byte offset", "unchanged failed command", "unrequested tests"} {
-		if !strings.Contains(prompt, required) {
-			t.Fatalf("default prompt omitted %q: %s", required, prompt)
+func TestEnginePromptRespectsHostRole(t *testing.T) {
+	for _, input := range []string{"", "  "} {
+		loop := Loop{SystemPrompt: input}
+		got := loop.prompt()
+		if strings.TrimSpace(got) == "" {
+			t.Fatal("empty engine prompt")
+		}
+		for _, term := range []string{"coding agent", "repository", "read_file", "apply_patch", "exec_command", "search_text"} {
+			if strings.Contains(got, term) {
+				t.Fatalf("engine prompt contains coding default %q", term)
+			}
+		}
+	}
+	for _, role := range []string{" 个人助手 ", "自动化工作流"} {
+		loop := Loop{SystemPrompt: role}
+		if loop.prompt() != role {
+			t.Fatal("host role was replaced")
 		}
 	}
 }
@@ -2596,7 +2612,7 @@ func TestSummarizeMessagesExcludesCheckpointPrefixedTask(t *testing.T) {
 		{Role: "user", Content: task},
 		{Role: "assistant", Content: "已完成历史步骤"},
 	}
-	summary := summarizeMessagesWithInventoryBudgetFrom(messages, 1024, 25, 3)
+	summary := (&Loop{}).summarizeHistory(messages, 1024, 25, 3)
 	if strings.Contains(summary, task) {
 		t.Fatalf("摘要不应包含固定任务: %q", summary)
 	}

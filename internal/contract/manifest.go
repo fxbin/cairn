@@ -1,5 +1,5 @@
 // [INPUT]: 运行投影与冻结配置。
-// [OUTPUT]: 输出运行清单、摘要与预设。
+// [OUTPUT]: 输出运行清单、摘要、预设和可选的助手定义摘要。
 // [POS]: Inspect 与验收结果使用同一冻结身份。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -82,6 +82,7 @@ type VerificationIdentity struct {
 // 构建身份、配置指纹、Provider/模型、Preset/Profile/Policy 与验证计划。
 // 全部字段由事件与当前 v2 冻结配置制品投影。
 type RunManifest struct {
+	AgentDigest       string               `json:"agent_digest,omitempty"`
 	SchemaVersion     int                  `json:"schema_version"`
 	RunID             domain.RunID         `json:"run_id"`
 	WorkspaceHash     string               `json:"workspace_hash,omitempty"`
@@ -108,6 +109,7 @@ type FrozenRunConfig struct {
 // FrozenConfigProjection 是可安全落盘并足以构造 RunManifest 的配置子集。
 // APIKeyEnv 不进入此结构，完整配置仍由 ConfigFingerprint 与创建事件绑定。
 type FrozenConfigProjection struct {
+	AgentDigest   string                       `json:"agent_digest,omitempty"`
 	ConfigVersion int                          `json:"config_version"`
 	Preset        string                       `json:"preset"`
 	Profile       string                       `json:"profile"`
@@ -163,6 +165,7 @@ func NewFrozenRunConfig(configFingerprint string, projection FrozenConfigProject
 
 // frozenConfigView 是冻结制品经严格解码后的 manifest 投影视图。
 type frozenConfigView struct {
+	AgentDigest             string
 	Version                 int
 	Preset                  string
 	Profile                 string
@@ -212,6 +215,7 @@ func decodeFrozenConfig(frozenConfig json.RawMessage, expectedConfigFingerprint 
 		return frozenConfigView{}, err
 	}
 	return frozenConfigView{
+		AgentDigest:             frozen.Projection.AgentDigest,
 		Version:                 frozen.Projection.ConfigVersion,
 		Preset:                  frozen.Projection.Preset,
 		Profile:                 frozen.Projection.Profile,
@@ -258,6 +262,7 @@ func validateFrozenRunConfig(frozen FrozenRunConfig, expectedConfigFingerprint s
 		return errors.New("contract: frozen config projection fingerprint mismatch")
 	}
 	view := frozenConfigView{
+		AgentDigest:             frozen.Projection.AgentDigest,
 		Version:                 frozen.Projection.ConfigVersion,
 		Preset:                  frozen.Projection.Preset,
 		Profile:                 frozen.Projection.Profile,
@@ -289,8 +294,11 @@ func validateFrozenConfigView(view frozenConfigView) error {
 	default:
 		return fmt.Errorf("contract: frozen config profile %q is unsupported", view.Profile)
 	}
+	if (view.Preset == "assistant" && !digestShape(view.AgentDigest)) || (view.Preset != "assistant" && view.AgentDigest != "") {
+		return errors.New("contract: invalid frozen agent identity")
+	}
 	switch view.Preset {
-	case "minimal", "coding", "read-only", "benchmark", "side-session":
+	case "minimal", "coding", "read-only", "benchmark", "side-session", "assistant":
 	case "":
 		return errors.New("contract: frozen config preset is required")
 	default:
@@ -314,7 +322,7 @@ func validateFrozenConfigView(view frozenConfigView) error {
 	if !validFrozenPolicyEffect(view.Policy.Write) || !validFrozenPolicyEffect(view.Policy.Exec) {
 		return errors.New("contract: frozen config policy write and exec must be allow, deny, or ask")
 	}
-	if (view.Preset == "read-only" || view.Preset == "side-session") && (view.Policy.Write != "deny" || view.Policy.Exec != "deny" || view.VerificationCommands != 0) {
+	if (view.Preset == "read-only" || view.Preset == "side-session" || view.Preset == "assistant") && (view.Policy.Write != "deny" || view.Policy.Exec != "deny" || view.VerificationCommands != 0) {
 		return fmt.Errorf("contract: %s frozen config requires deny policies and no verification commands", view.Preset)
 	}
 	if view.Preset == "minimal" && view.VerificationCommands != 0 {
@@ -428,6 +436,7 @@ func ManifestFromRun(events []domain.Event, task TaskSpec, frozenConfig json.Raw
 		return RunManifest{}, errors.New("contract: verification event fingerprint conflicts with frozen config")
 	}
 	manifest.Preset = view.Preset
+	manifest.AgentDigest = view.AgentDigest
 	manifest.Profile = view.Profile
 	manifest.Provider.BaseURL = view.Provider.BaseURL
 	if manifest.Provider.Model == "" {

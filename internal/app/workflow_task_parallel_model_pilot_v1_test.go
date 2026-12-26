@@ -1,3 +1,9 @@
+// [INPUT]: 合成请求与试点专用传输观测。
+// [OUTPUT]: 验证路由、重复发送、物理预算和延迟回调。
+// [POS]: 不访问真实网络。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+// Author: fxbin
 // 合成无网络测试：只核显式路由审阅、拒绝旧入口、物理传输门与预算。
 package app
 
@@ -21,6 +27,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/adapters/provider/anthropicmessages"
 	"github.com/fxbin/cairn/internal/adapters/provider/openaicompat"
+	"github.com/fxbin/cairn/internal/app/internal/pilot"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/ports"
@@ -335,14 +342,14 @@ func TestTaskParallelModelPilotProbeOneShotV1(t *testing.T) {
 		t.Fatal("new digest bypassed existing scope reservation")
 	}
 	synthetic := taskParallelEvidenceDigestV2([]byte("test only declared evidence"))
-	if err := finishTaskParallelPilotProbeV1(winner.root, scope, winner.claim, synthetic); err != nil {
+	if err := pilot.Finish(winner.root, scope.StateDir, winner.claim, synthetic); err != nil {
 		t.Fatal(err)
 	}
 	got, err := readTaskParallelPilotProbeEvidenceV1(scope, r)
 	if err != nil || got != synthetic {
 		t.Fatal("exact declared receipt not readable")
 	}
-	if err := finishTaskParallelPilotProbeV1(winner.root, scope, winner.claim, synthetic); err == nil {
+	if err := pilot.Finish(winner.root, scope.StateDir, winner.claim, synthetic); err == nil {
 		t.Fatal("completion replaced")
 	}
 	if _, err := readTaskParallelPilotProbeEvidenceV1(changed, r2); err == nil {
@@ -465,38 +472,38 @@ func TestTaskParallelModelPilotTransportDiagnosticsFailureV1(t *testing.T) {
 		contextMode string
 		expected    TaskParallelModelPilotTransportDiagnosticsV1
 	}{
-		{name: "timeout without callbacks", returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
+		{name: "timeout without callbacks", returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
 		{name: "DNS observed timeout", hooks: func(c *httptrace.ClientTrace) {
 			c.DNSStart(httptrace.DNSStartInfo{Host: "private-host.invalid"})
 			c.DNSDone(httptrace.DNSDoneInfo{Addrs: []net.IPAddr{{IP: net.ParseIP("203.0.113.71"), Zone: "opaque-diagnostic-secret"}}, Err: dnsFailure})
-		}, returned: dnsFailure, expected: TaskParallelModelPilotTransportDiagnosticsV1{DNS: phaseTimeout, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
+		}, returned: dnsFailure, expected: TaskParallelModelPilotTransportDiagnosticsV1{DNS: phaseTimeout, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
 		{name: "connect observed timeout", hooks: func(c *httptrace.ClientTrace) {
 			c.ConnectStart("tcp", "203.0.113.71:443")
 			c.ConnectDone("tcp", "203.0.113.71:443", timeout)
-		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{Connect: phaseTimeout, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
+		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{Connect: phaseTimeout, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
 		{name: "TLS observed timeout", hooks: func(c *httptrace.ClientTrace) {
 			c.TLSHandshakeStart()
 			c.TLSHandshakeDone(tls.ConnectionState{ServerName: "private-host.invalid"}, timeout)
-		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseTimeout, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
-		{name: "TLS started no done callback", hooks: func(c *httptrace.ClientTrace) { c.TLSHandshakeStart() }, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseStarted, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
+		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseTimeout, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
+		{name: "TLS started no done callback", hooks: func(c *httptrace.ClientTrace) { c.TLSHandshakeStart() }, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseStarted, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
 		{name: "write failure actual callback", hooks: func(c *httptrace.ClientTrace) {
 			c.GetConn("private-host.invalid:443")
 			c.GotConn(httptrace.GotConnInfo{})
 			c.WroteHeaders()
 			c.WroteRequest(httptrace.WroteRequestInfo{Err: timeout})
-		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{ConnectionRequested: true, ConnectionAcquired: true, HeadersWritten: true, RequestWrite: TaskParallelModelPilotTracePhaseV1{Failed: true, TimeoutObserved: true}, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
+		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{ConnectionRequested: true, ConnectionAcquired: true, HeadersWritten: true, RequestWrite: TaskParallelModelPilotTracePhaseV1{Failed: true, TimeoutObserved: true}, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
 		{name: "after write before response no invented TLS failure", hooks: func(c *httptrace.ClientTrace) {
 			c.TLSHandshakeStart()
 			c.TLSHandshakeDone(tls.ConnectionState{ServerName: "private-host.invalid"}, nil)
 			c.GotConn(httptrace.GotConnInfo{})
 			c.WroteHeaders()
 			c.WroteRequest(httptrace.WroteRequestInfo{})
-		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseSucceeded, ConnectionAcquired: true, HeadersWritten: true, RequestWrite: requestWritten, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorTimeoutV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
-		{name: "first byte then no response", hooks: func(c *httptrace.ClientTrace) { c.GotFirstResponseByte() }, returned: errors.New("opaque-diagnostic-secret"), expected: TaskParallelModelPilotTransportDiagnosticsV1{FirstResponseByte: true, TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorOtherV1, ContextState: pilotTraceContextActiveV1}},
-		{name: "deadline error but context active", returned: fmt.Errorf("opaque-diagnostic-secret: %w", context.DeadlineExceeded), expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorDeadlineV1, TimeoutObserved: true, ContextState: pilotTraceContextActiveV1}},
-		{name: "actual context deadline", returned: context.DeadlineExceeded, contextMode: "deadline", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorDeadlineV1, TimeoutObserved: true, ContextState: pilotTraceContextDeadlineV1}},
-		{name: "actual context cancel", returned: context.Canceled, contextMode: "cancel", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilotTraceRoundTripErrorV1, ErrorClass: pilotTraceErrorCanceledV1, ContextState: pilotTraceContextCanceledV1}},
-		{name: "callback absent missing response", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilotTraceMissingResponseV1, ErrorClass: pilotTraceErrorNoneV1, ContextState: pilotTraceContextActiveV1}},
+		}, returned: timeout, expected: TaskParallelModelPilotTransportDiagnosticsV1{TLS: phaseSucceeded, ConnectionAcquired: true, HeadersWritten: true, RequestWrite: requestWritten, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorTimeout, TimeoutObserved: true, ContextState: pilot.ContextActive}},
+		{name: "first byte then no response", hooks: func(c *httptrace.ClientTrace) { c.GotFirstResponseByte() }, returned: errors.New("opaque-diagnostic-secret"), expected: TaskParallelModelPilotTransportDiagnosticsV1{FirstResponseByte: true, TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorOther, ContextState: pilot.ContextActive}},
+		{name: "deadline error but context active", returned: fmt.Errorf("opaque-diagnostic-secret: %w", context.DeadlineExceeded), expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorDeadline, TimeoutObserved: true, ContextState: pilot.ContextActive}},
+		{name: "actual context deadline", returned: context.DeadlineExceeded, contextMode: "deadline", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorDeadline, TimeoutObserved: true, ContextState: pilot.ContextDeadline}},
+		{name: "actual context cancel", returned: context.Canceled, contextMode: "cancel", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilot.RoundTripError, ErrorClass: pilot.ErrorCanceled, ContextState: pilot.ContextCanceled}},
+		{name: "callback absent missing response", expected: TaskParallelModelPilotTransportDiagnosticsV1{TerminalOutcome: pilot.MissingResponse, ErrorClass: pilot.ErrorNone, ContextState: pilot.ContextActive}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -620,7 +627,7 @@ func TestTaskParallelModelPilotTransportDiagnosticsResponseV1(t *testing.T) {
 				t.Fatal("unexpected transport result")
 			}
 			pending := audit.snapshot()[0]
-			if pending.Diagnostics.TerminalOutcome != pilotTraceResponseBodyPendingV1 || pending.Closed || pending.Failed || pending.Diagnostics.ErrorClass != pilotTraceErrorNoneV1 || !pending.Diagnostics.FirstResponseByte || pending.HTTPStatus != tc.status {
+			if pending.Diagnostics.TerminalOutcome != pilot.ResponseBodyPending || pending.Closed || pending.Failed || pending.Diagnostics.ErrorClass != pilot.ErrorNone || !pending.Diagnostics.FirstResponseByte || pending.HTTPStatus != tc.status {
 				t.Fatal("pending response not observed")
 			}
 			if !pending.Diagnostics.Connect.Started || !pending.Diagnostics.Connect.Succeeded || !pending.Diagnostics.Connect.Failed || !pending.Diagnostics.Connect.TimeoutObserved || pending.Diagnostics.TimeoutObserved {
@@ -638,11 +645,11 @@ func TestTaskParallelModelPilotTransportDiagnosticsResponseV1(t *testing.T) {
 			}
 			final := audit.snapshot()[0]
 			if tc.closeFails {
-				if final.Diagnostics.TerminalOutcome != pilotTraceBodyCloseErrorV1 || final.Diagnostics.ErrorClass != pilotTraceErrorOtherV1 || final.Closed || !final.Failed {
+				if final.Diagnostics.TerminalOutcome != pilot.BodyCloseError || final.Diagnostics.ErrorClass != pilot.ErrorOther || final.Closed || !final.Failed {
 					t.Fatal("close failure unlabeled")
 				}
 			} else {
-				if final.Diagnostics.TerminalOutcome != pilotTraceBodyClosedV1 || final.Diagnostics.ErrorClass != pilotTraceErrorNoneV1 || !final.Closed || final.Failed {
+				if final.Diagnostics.TerminalOutcome != pilot.BodyClosed || final.Diagnostics.ErrorClass != pilot.ErrorNone || !final.Closed || final.Failed {
 					t.Fatal("body closure mislabeled")
 				}
 			}

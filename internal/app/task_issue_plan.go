@@ -1,4 +1,4 @@
-// [INPUT]: 独立选定的公开 Issue 五字段、任务和已保存计划审阅锚点。
+// [INPUT]: 通过 App 审阅用例核对。独立选定的公开 Issue 五字段、任务和已保存计划审阅锚点。
 // [OUTPUT]: 仅说明本次元数据匹配、已过期或无法核实。
 // [POS]: 不认证正文或历史，不存储、不执行，不授予审批或合并权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"math"
 
+	"github.com/fxbin/cairn/internal/app/review"
 	tasksqlite "github.com/fxbin/cairn/internal/capabilities/task/sqlite"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 )
@@ -55,7 +56,7 @@ func (Service) CheckTaskIssuePlan(ctx context.Context, scope TaskScope, id TaskI
 	}
 
 	// 固定观察器已按仓库、Issue、Issue、仓库的顺序复核，不接受外部 URL 或快照。
-	issue, err := ObserveCairnIssue(ctx, source.Issue)
+	issue, err := review.ObserveCairnIssue(ctx, source.Issue)
 	if err != nil {
 		return issuePlanFailure(err)
 	}
@@ -81,7 +82,7 @@ func (Service) CheckTaskIssuePlan(ctx context.Context, scope TaskScope, id TaskI
 
 // issuePlanFailure 仅将已确证的漂移区分为过期，不暴露内部错误或路径。
 func issuePlanFailure(err error) TaskIssuePlanStatus {
-	if errors.Is(err, ErrTaskConflict) || errors.Is(err, ErrConfigDrift) || errors.Is(err, errIssueMetadataChanged) {
+	if errors.Is(err, ErrTaskConflict) || errors.Is(err, ErrConfigDrift) || errors.Is(err, review.ErrIssueMetadataChanged) {
 		return TaskIssuePlanStale
 	}
 	return TaskIssuePlanBlocked

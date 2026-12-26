@@ -1,4 +1,4 @@
-// [INPUT]: 原手动首启的精确任务、配置、工作区和状态范围；已建立的私有宿主控制根。
+// [INPUT]: 宿主控制用例提供本机身份核验。原手动首启的精确任务、配置、工作区和状态范围；已建立的私有宿主控制根。
 // [OUTPUT]: 有界启动意图、唯一派发尝试与关闭结果回执，不授予或接管任务。
 // [POS]: 居留宿主单次启动的持久事实；原 App 与 Journal 仍负责真正首启及所有副作用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 )
 
 const (
@@ -49,18 +51,6 @@ func validResidentDigest(value string) bool {
 	return err == nil && len(decoded) == 32 && hex.EncodeToString(decoded) == value[7:]
 }
 
-// ResidentHostOriginalDirectories 复核父进程打开的两个目录确为当前审阅捕获的实体。
-func (scope RuntimeHostControlScope) ResidentHostOriginalDirectories(workspace, state *os.File) bool {
-	if workspace == nil || state == nil || scope.workspaceInfo == nil || scope.stateInfo == nil {
-		return false
-	}
-	w, we := workspace.Stat()
-	s, se := state.Stat()
-	actual, current, err := resolveRuntimeHostControlDirectory(scope.StateDir)
-	return we == nil && se == nil && w.IsDir() && s.IsDir() && os.SameFile(scope.workspaceInfo, w) && os.SameFile(scope.stateInfo, s) &&
-		err == nil && actual == scope.StateDir && os.SameFile(scope.stateInfo, current) && scope.RuntimeHostWorkspaceUnchanged()
-}
-
 // PreviewResidentHostLaunch 在父子两端重新复核原手动首启，返回不可变的窄启动意图。
 func (service Service) PreviewResidentHostLaunch(ctx context.Context, scope TaskScope, control RuntimeHostControlScope, hostID string, selection RuntimeHostSelectedTask) (ResidentHostLaunchAttempt, error) {
 	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
@@ -69,7 +59,7 @@ func (service Service) PreviewResidentHostLaunch(ctx context.Context, scope Task
 	return service.previewResidentHostLaunch(ctx, scope, control, hostID, selection)
 }
 func (service Service) previewResidentHostLaunch(ctx context.Context, scope TaskScope, control RuntimeHostControlScope, hostID string, selection RuntimeHostSelectedTask) (ResidentHostLaunchAttempt, error) {
-	if scope.Workspace != control.Workspace || scope.StateDir != control.StateDir || !control.RuntimeHostWorkspaceUnchanged() || !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) {
+	if scope.Workspace != control.Workspace || scope.StateDir != control.StateDir || !control.RuntimeHostWorkspaceUnchanged() || !ValidRuntimeHostControlID(hostID) || !hostctrl.ValidSelection(selection) {
 		return ResidentHostLaunchAttempt{}, ErrTaskConflict
 	}
 	limit, err := service.PreviewManualHostPreparedTask(ctx, scope, RuntimeHostSupervisedAnchor(selection))
@@ -88,7 +78,7 @@ func (service Service) previewResidentHostLaunch(ctx context.Context, scope Task
 
 // residentAttemptBytes 验证原坐标和所有冻结摘要，仅返回规范、有界回执。
 func residentAttemptBytes(attempt ResidentHostLaunchAttempt) ([]byte, error) {
-	if attempt.Version != 1 || !ValidRuntimeHostControlID(attempt.HostID) || !validRuntimeHostSelection(attempt.Selection) ||
+	if attempt.Version != 1 || !ValidRuntimeHostControlID(attempt.HostID) || !hostctrl.ValidSelection(attempt.Selection) ||
 		!validResidentDigest(attempt.ScopeDigest) || !validResidentDigest(attempt.ConfigFingerprint) || attempt.MaxModelRequests == 0 || (attempt.PilotDigest != "" && (!validResidentDigest(attempt.PilotDigest) || attempt.MaxModelRequests != residentMiniMaxRequestCapV1)) {
 		return nil, errors.New("invalid resident launch attempt")
 	}
@@ -134,7 +124,7 @@ func WriteResidentHostLaunchAttempt(root *os.Root, attempt ResidentHostLaunchAtt
 	if err != nil {
 		return "", err
 	}
-	selection, err := readRuntimeHostSelection(root, attempt.HostID)
+	selection, err := hostctrl.ReadSelection(root, attempt.HostID)
 	if err != nil || selection == nil || *selection != attempt.Selection {
 		return "", errors.New("resident launch selection changed")
 	}
@@ -150,11 +140,11 @@ func ReadResidentHostLaunchAttempt(root *os.Root, expected ResidentHostLaunchAtt
 	if err != nil {
 		return "", err
 	}
-	body, err := readHostReceipt(root, residentLaunchReceipt, residentReceiptMax)
+	body, err := hostctrl.ReadReceipt(root, residentLaunchReceipt, residentReceiptMax)
 	if err != nil || !bytes.Equal(body, want) {
 		return "", errors.New("resident launch receipt changed")
 	}
-	selection, err := readRuntimeHostSelection(root, expected.HostID)
+	selection, err := hostctrl.ReadSelection(root, expected.HostID)
 	if err != nil || selection == nil || *selection != expected.Selection {
 		return "", errors.New("resident launch selection changed")
 	}
@@ -170,7 +160,7 @@ func residentSelectionClaimName(selection RuntimeHostSelectedTask) string {
 // RequireResidentHostUnclaimed 在物理 lease 内预检原任务坐标仍可首次登记。
 // 存在、损坏或无法观察的槽均不产生新宿主记录；该只读检查不替代后续独占写入。
 func RequireResidentHostUnclaimed(base *os.Root, selection RuntimeHostSelectedTask) error {
-	if base == nil || !validRuntimeHostSelection(selection) {
+	if base == nil || !hostctrl.ValidSelection(selection) {
 		return errors.New("resident selection unavailable")
 	}
 	if _, err := base.Lstat(residentSelectionClaimName(selection)); !errors.Is(err, os.ErrNotExist) {
@@ -195,8 +185,8 @@ func RecordResidentHostDispatch(base, root *os.Root, attempt ResidentHostLaunchA
 // VerifyResidentHostDispatch 重读范围内的唯一槽与原宿主尝试，任何读回差异均拒绝继续。
 func VerifyResidentHostDispatch(base, root *os.Root, attempt ResidentHostLaunchAttempt, digest string) error {
 	read, err := ReadResidentHostLaunchAttempt(root, attempt)
-	global, globalErr := readHostReceipt(base, residentSelectionClaimName(attempt.Selection), residentReceiptMax)
-	local, localErr := readHostReceipt(root, residentDispatchReceipt, residentReceiptMax)
+	global, globalErr := hostctrl.ReadReceipt(base, residentSelectionClaimName(attempt.Selection), residentReceiptMax)
+	local, localErr := hostctrl.ReadReceipt(root, residentDispatchReceipt, residentReceiptMax)
 	if err != nil || globalErr != nil || localErr != nil || read != digest || string(global) != digest || string(local) != digest {
 		return errors.New("resident dispatch receipt mismatch")
 	}

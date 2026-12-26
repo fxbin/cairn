@@ -14,15 +14,12 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/fxbin/cairn/internal/app/internal/taskplan"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
-// TaskPlanReviewAnchor 绑定调用方持有的确切审阅版本，不以最新版本静默替换。
-type TaskPlanReviewAnchor struct {
-	TaskRevision       uint64 `json:"task_revision"`
-	DefinitionRevision uint64 `json:"definition_revision"`
-	Digest             string `json:"digest"`
-}
+// TaskPlanReviewAnchor 与目标清单共享原任务和计划修订。
+type TaskPlanReviewAnchor = taskplan.ReviewAnchor
 
 // TaskPlanReadiness 返回当前可核验的版本和模板制品。
 type TaskPlanReadiness struct {

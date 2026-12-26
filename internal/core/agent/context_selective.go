@@ -1,4 +1,4 @@
-// [INPUT]: 用户确认的关闭事件、已提交历史及当前 Pin 预算。
+// [INPUT]: 宿主检查点提示。用户确认的关闭事件、已提交历史及当前 Pin 预算。
 // [OUTPUT]: 有净收益的前缀检查点与原样保留的未压缩尾部。
 // [POS]: 使用与冷恢复一致的投影，不重调 Provider 或回放工具。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -102,7 +102,7 @@ func (loop *Loop) compactContextPrefixAt(ctx context.Context, projection *domain
 	if maximum < 1 {
 		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}
-	summary := summarizeMessagesWithInventoryBudgetFrom(history, maximum, loop.contextInventoryBudgetPercent(), historyStart)
+	summary := loop.summarizeHistory(history, maximum, loop.contextInventoryBudgetPercent(), historyStart)
 	if summary == "" {
 		return messages, loop.skipManualCompaction(ctx, projection, input, requestSeq)
 	}

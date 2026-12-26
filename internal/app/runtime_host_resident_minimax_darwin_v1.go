@@ -1,6 +1,6 @@
 //go:build darwin
 
-// [INPUT]: 私有空白合成工作区、已持久双程准入及累计输出、严格准备 Task 与选定凭据文件。
+// [INPUT]: 宿主控制用例提供本机身份核验。私有空白合成工作区、已持久双程准入及累计输出、严格准备 Task 与选定凭据文件。
 // [OUTPUT]: 单次居留首步审阅和保留、独立 Worker 结果；不推进 Program、Review 或验收。
 // [POS]: Darwin 专属一次性模型试点；以原 Host 租约、Task/Run 及物理传输事实实现失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/runtime/credential"
@@ -31,7 +32,7 @@ import (
 // residentMiniMaxCredentialIdentityV1 检查明确文件的物理身份和权限；不读取其内容。
 func residentMiniMaxCredentialIdentityV1(scope TaskScope, path string) (string, string, error) {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
-		runtimeHostControlPathWithin(scope.Workspace, path) || runtimeHostControlPathWithin(scope.StateDir, path) {
+		hostctrl.PathWithin(scope.Workspace, path) || hostctrl.PathWithin(scope.StateDir, path) {
 		return "", "", ErrTaskConflict
 	}
 	actual, err := filepath.EvalSymlinks(path)
@@ -64,7 +65,7 @@ func residentMiniMaxExactScopeV1(scope TaskScope) (TaskParallelModelPilotProvide
 	}
 	control, err := ResolveRuntimeHostControlScope(scope.Workspace, scope.StateDir)
 	if err != nil || control.Workspace != scope.Workspace || control.StateDir != scope.StateDir ||
-		!residentPrivateDir(control.workspaceInfo) || !residentPrivateDir(control.stateInfo) {
+		!residentPrivateDir(hostctrl.WorkspaceIdentity(control)) || !residentPrivateDir(hostctrl.StateIdentity(control)) {
 		return provider, RuntimeHostControlScope{}, ErrTaskConflict
 	}
 	return provider, control, nil
@@ -88,7 +89,7 @@ func (service Service) ProbeResidentMiniMaxProviderV1(ctx context.Context, scope
 // residentMiniMaxReviewBytesV1 只产生规范有限的审阅记录，禁止输入伪造摘要、额度或旧模式。
 func residentMiniMaxReviewBytesV1(review ResidentMiniMaxPilotReviewV1) ([]byte, error) {
 	if !validResidentDigest(review.ProbeReceiptSHA256) || !residentWorkerFits(review.ProbeOutputTokens, review.Provider.MaxOutputTokens) || review.Version != 1 || review.BusinessRequestCap != residentMiniMaxRequestCapV1 ||
-		review.Provider.Route != TaskParallelDecisionThroughReviewDirectV2 || !validRuntimeHostSelection(review.Selection) {
+		review.Provider.Route != TaskParallelDecisionThroughReviewDirectV2 || !hostctrl.ValidSelection(review.Selection) {
 		return nil, ErrTaskConflict
 	}
 	for _, value := range []string{review.DefinitionSHA256, review.PlanDigest, review.PromptSHA256, review.AdmissionDecision, review.AdmissionEvidence,
@@ -129,7 +130,7 @@ func residentMiniMaxReviewDigestV1(review ResidentMiniMaxPilotReviewV1) (Residen
 // ReviewResidentMiniMaxPilotV1 从原 Task、已保存定义、独立准入完成和凭据实体生成一次性审阅，不发请求。
 func (service Service) ReviewResidentMiniMaxPilotV1(ctx context.Context, scope TaskScope, selection RuntimeHostSelectedTask, credentialFile string) (ResidentMiniMaxPilotReviewV1, error) {
 	provider, control, err := residentMiniMaxExactScopeV1(scope)
-	if err != nil || !validRuntimeHostSelection(selection) {
+	if err != nil || !hostctrl.ValidSelection(selection) {
 		return ResidentMiniMaxPilotReviewV1{}, ErrTaskConflict
 	}
 	limit, err := service.PreviewManualHostPreparedTask(ctx, scope, RuntimeHostSupervisedAnchor(selection))
@@ -166,8 +167,8 @@ func (service Service) ReviewResidentMiniMaxPilotV1(ctx context.Context, scope T
 	return residentMiniMaxReviewDigestV1(ResidentMiniMaxPilotReviewV1{
 		Version: 1, Provider: provider, Selection: selection, DefinitionSHA256: ref.Artifact.SHA256,
 		PlanDigest: view.WorkflowBinding.ReviewedPlanDigest, PromptSHA256: residentDigest([]byte(def.Nodes[0].Prompt)),
-		AdmissionDecision: decision, AdmissionEvidence: evidence, WorkspaceIdentity: residentObjectIdentity(control.workspaceInfo),
-		StateIdentity: residentObjectIdentity(control.stateInfo), CredentialPathSHA256: pathSHA, CredentialIdentity: credentialIdentity,
+		AdmissionDecision: decision, AdmissionEvidence: evidence, WorkspaceIdentity: residentObjectIdentity(hostctrl.WorkspaceIdentity(control)),
+		StateIdentity: residentObjectIdentity(hostctrl.StateIdentity(control)), CredentialPathSHA256: pathSHA, CredentialIdentity: credentialIdentity,
 		ProbeReceiptSHA256: proof, ProbeOutputTokens: spent, BusinessRequestCap: residentMiniMaxRequestCapV1,
 	})
 }
@@ -178,7 +179,7 @@ func residentMiniMaxPrivateReceiptV1(root *os.Root, name string) ([]byte, error)
 	if err != nil || !residentPrivateFile(before) {
 		return nil, ErrTaskConflict
 	}
-	body, err := readHostReceipt(root, name, residentMiniMaxReceiptMaxV1)
+	body, err := hostctrl.ReadReceipt(root, name, residentMiniMaxReceiptMaxV1)
 	after, afterErr := root.Lstat(name)
 	if err != nil || afterErr != nil || !residentPrivateFile(after) || !os.SameFile(before, after) || len(body) == 0 ||
 		before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
@@ -194,8 +195,8 @@ func reserveResidentMiniMaxRootV1(scope TaskScope, review ResidentMiniMaxPilotRe
 	}
 	control, err := ResolveRuntimeHostControlScope(scope.Workspace, scope.StateDir)
 	if err != nil || control.StateDir != scope.StateDir || control.Workspace != scope.Workspace ||
-		residentObjectIdentity(control.stateInfo) != review.StateIdentity || residentObjectIdentity(control.workspaceInfo) != review.WorkspaceIdentity ||
-		!residentPrivateDir(control.stateInfo) || !residentPrivateDir(control.workspaceInfo) {
+		residentObjectIdentity(hostctrl.StateIdentity(control)) != review.StateIdentity || residentObjectIdentity(hostctrl.WorkspaceIdentity(control)) != review.WorkspaceIdentity ||
+		!residentPrivateDir(hostctrl.StateIdentity(control)) || !residentPrivateDir(hostctrl.WorkspaceIdentity(control)) {
 		return nil, ErrTaskConflict
 	}
 	root, err := os.OpenRoot(scope.StateDir)
@@ -203,7 +204,7 @@ func reserveResidentMiniMaxRootV1(scope TaskScope, review ResidentMiniMaxPilotRe
 		return nil, err
 	}
 	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(control.stateInfo, opened) {
+	if err != nil || !os.SameFile(hostctrl.StateIdentity(control), opened) {
 		_ = root.Close()
 		return nil, ErrTaskConflict
 	}
@@ -260,7 +261,7 @@ func readResidentMiniMaxReservationV1(scope TaskScope, review ResidentMiniMaxPil
 func (p *residentMiniMaxMutationPermitV1) validateResidentMiniMaxMutationV1() error {
 	control, err := ResolveRuntimeHostControlScope(p.workspace, p.stateDir)
 	if err != nil || control.Workspace != p.workspace || control.StateDir != p.stateDir ||
-		!os.SameFile(control.workspaceInfo, p.workspaceInfo) || !os.SameFile(control.stateInfo, p.stateInfo) {
+		!os.SameFile(hostctrl.WorkspaceIdentity(control), p.workspaceInfo) || !os.SameFile(hostctrl.StateIdentity(control), p.stateInfo) {
 		return ErrWorkflowRunControlled
 	}
 	if err := readResidentMiniMaxReservationV1(TaskScope{Workspace: p.workspace, StateDir: p.stateDir}, p.review); err != nil {
@@ -365,7 +366,7 @@ func (service Service) startResidentMiniMaxWorkerV1(ctx context.Context, scope T
 		return TaskView{}, ErrTaskConflict
 	}
 	selection := attempt.Selection
-	permit := &residentMiniMaxMutationPermitV1{review: review, stateDir: scope.StateDir, stateInfo: control.stateInfo, workspace: scope.Workspace, workspaceInfo: control.workspaceInfo}
+	permit := &residentMiniMaxMutationPermitV1{review: review, stateDir: scope.StateDir, stateInfo: hostctrl.StateIdentity(control), workspace: scope.Workspace, workspaceInfo: hostctrl.WorkspaceIdentity(control)}
 	runtime := &residentMiniMaxRuntimeV1{scope: scope, review: review, attempt: attempt, attemptDigest: attemptDigest, lease: lease, base: base, host: host, secret: secret, next: next, audit: &taskParallelPilotAuditV1{}}
 	service.residentMiniMaxPermit = permit
 	service.isolatedRehearsal = true

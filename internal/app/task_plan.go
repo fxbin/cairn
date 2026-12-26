@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fxbin/cairn/internal/app/delivery"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
@@ -206,19 +207,9 @@ func proposeTaskPlanWithLimit(view TaskView, expected, maxRequests uint64) (Task
 	return reviewedTaskPlan(view.Task, view.Revision, definition)
 }
 
-// taskPlanIssueDigest 仅绑定任务创建时的结构化来源，不读取 Issue 正文或补查当前远端。
+// taskPlanIssueDigest 与交付复核使用同一冻结来源编码。
 func taskPlanIssueDigest(source *TaskIssueSource) (string, error) {
-	if source == nil {
-		return "", nil
-	}
-	if err := source.Validate(); err != nil {
-		return "", err
-	}
-	body, err := json.Marshal(source)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("sha256:%x", sha256.Sum256(append([]byte("cairn-task-plan-issue-v1\x00"), body...))), nil
+	return delivery.IssueDigest(source)
 }
 
 // validateTaskPlanIssueSource 拒绝在旧定义上追认来源，也不允许丢弃已冻结的来源。

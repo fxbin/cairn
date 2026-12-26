@@ -1,4 +1,4 @@
-// [INPUT]: Studio 当前工作区与明确选择的调度登记 ID。
+// [INPUT]: 经 App 读取工作流合同。Studio 当前工作区与明确选择的调度登记 ID。
 // [OUTPUT]: 仅返回经过 App 读取的确认、领取和对账事实。
 // [POS]: 不调用执行控制器，也不暴露确认摘要。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -10,7 +10,6 @@ import (
 	"context"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // ScheduleDetailRequest 标识当前工作区内经用户选择的一条登记。
@@ -22,7 +21,7 @@ type ScheduleDetailRequest struct {
 
 // ReadScheduleDetail 读取单条调度登记的核验事实。
 func (api *API) ReadScheduleDetail(ctx context.Context, request ScheduleDetailRequest) (app.WorkflowScheduleDetail, error) {
-	if !workflow.DefinitionID(request.ScheduleID).Valid() {
+	if !app.WorkflowDefinitionID(request.ScheduleID).Valid() {
 		return app.WorkflowScheduleDetail{}, errInvalid("invalid schedule_id")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)

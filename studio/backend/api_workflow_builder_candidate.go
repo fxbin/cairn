@@ -1,4 +1,4 @@
-// [INPUT]: 明确自然语言、普通候选或单事项双角色素材，以及原保存所需摘要。
+// [INPUT]: 经 App 读取工作流合同。明确自然语言、普通候选或单事项双角色素材，以及原保存所需摘要。
 // [OUTPUT]: 只读候选或草案库中的新版本，不引入执行权限。
 // [POS]: 桌面桥复用 App 的校验与比较写入，不接模型或调度。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderCandidateRequest 只包含明确输入，不从聊天历史或工作区取材。
@@ -32,7 +31,7 @@ type BuilderCandidateSaveRequest struct {
 
 // builderCandidateScope 校验输入尺寸并解析当前显式工作区。
 func builderCandidateScope(request BuilderCandidateRequest) (app.WorkflowScope, error) {
-	if strings.TrimSpace(request.Workspace) == "" || len(request.Intent) > workflow.BuilderIntentLimit || len(request.Proposal) > workflow.BuilderProposalLimit {
+	if strings.TrimSpace(request.Workspace) == "" || len(request.Intent) > app.BuilderIntentLimit || len(request.Proposal) > app.BuilderProposalLimit {
 		return app.WorkflowScope{}, errInvalid("explicit workspace and bounded draft are required")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, "")
@@ -40,26 +39,26 @@ func builderCandidateScope(request BuilderCandidateRequest) (app.WorkflowScope, 
 }
 
 // PreviewWorkflowBuilderCandidate 复核普通候选，或显式以同一字段提供有界双角色素材。
-func (service *Service) PreviewWorkflowBuilderCandidate(ctx context.Context, request BuilderCandidateRequest) (workflow.ReviewedBuilderDraft, error) {
+func (service *Service) PreviewWorkflowBuilderCandidate(ctx context.Context, request BuilderCandidateRequest) (app.ReviewedBuilderDraft, error) {
 	if request.PreviewMode != nil {
 		if *request.PreviewMode != "case-assignment" || strings.TrimSpace(request.Workspace) == "" ||
-			len(request.Intent) > workflow.BuilderIntentLimit || len(request.Proposal) == 0 || len(request.Proposal) > app.BuilderAgentCaseAssignmentInputLimit {
-			return workflow.ReviewedBuilderDraft{}, errInvalid("explicit workspace and bounded case assignment are required")
+			len(request.Intent) > app.BuilderIntentLimit || len(request.Proposal) == 0 || len(request.Proposal) > app.BuilderAgentCaseAssignmentInputLimit {
+			return app.ReviewedBuilderDraft{}, errInvalid("explicit workspace and bounded case assignment are required")
 		}
 		assignment, err := app.CompileBuilderAgentCaseAssignment(request.Intent, []byte(request.Proposal))
 		if err != nil {
-			return workflow.ReviewedBuilderDraft{}, err
+			return app.ReviewedBuilderDraft{}, err
 		}
 		scope, err := builderCandidateScope(request)
 		if err != nil {
-			return workflow.ReviewedBuilderDraft{}, err
+			return app.ReviewedBuilderDraft{}, err
 		}
 		candidate, err := service.api.service.PreviewBuilderAgentCaseAssignment(ctx, scope, assignment)
 		return candidate.Review, err
 	}
 	scope, err := builderCandidateScope(request)
 	if err != nil {
-		return workflow.ReviewedBuilderDraft{}, err
+		return app.ReviewedBuilderDraft{}, err
 	}
 	return service.api.service.PreviewWorkflowBuilder(ctx, scope, request.Intent, []byte(request.Proposal))
 }

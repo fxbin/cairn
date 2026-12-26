@@ -1,4 +1,4 @@
-// [INPUT]: 桌面明确启用的 Agent 预设、冻结草案和单次确认。
+// [INPUT]: 经 App 读取工作流合同。桌面明确启用的 Agent 预设、冻结草案和单次确认。
 // [OUTPUT]: 审阅固定发送范围，返回已有 Workflow 与节点 Run 回执。
 // [POS]: 默认关闭，不放宽 Worker 权限，不注册排期、不自动重试。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderAgentRequest 只允许选择固定版本，预设由原生宿主独立配置。
@@ -40,8 +39,8 @@ func NewServiceWithNamedBuilderAgentSource(api *API, draftPreset, dataPreset, ag
 }
 
 func (service *Service) builderAgentScope(request BuilderAgentRequest) (app.WorkflowScope, app.BuilderAgentSelection, error) {
-	if service.namedBuilderAgentSource == "" || !workflow.DefinitionID(request.LaunchID).Valid() {
-		return app.WorkflowScope{}, app.BuilderAgentSelection{}, workflow.ErrConflict
+	if service.namedBuilderAgentSource == "" || !app.WorkflowDefinitionID(request.LaunchID).Valid() {
+		return app.WorkflowScope{}, app.BuilderAgentSelection{}, app.ErrWorkflowDefinitionConflict
 	}
 	scope, err := builderReviewScope(request.BuilderReviewLookup)
 	return scope, app.BuilderAgentSelection{

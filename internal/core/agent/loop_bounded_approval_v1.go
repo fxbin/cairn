@@ -21,6 +21,7 @@ import (
 
 var errBoundedApprovalV1 = errors.New("bounded approval unavailable or unconfirmed; stop without retry")
 
+// boundedPendingV1 聚合本次授权前重新核验的原事件和操作身份。
 type boundedPendingV1 struct {
 	pins                ports.BoundedApprovalPendingV1
 	events              []domain.Event
@@ -43,6 +44,7 @@ func boundedApprovalDeadlineCurrentV1(now, deadline, utc time.Time) bool {
 	return !deadline.IsZero() && deadline != deadline.Round(0) && !utc.IsZero() && utc.Location() == time.UTC && deadline.UTC().Equal(utc) && now.Before(deadline) && now.UTC().Before(utc)
 }
 
+// boundedApprovalHashV1 返回原始授权字节的规范摘要。
 func boundedApprovalHashV1(raw []byte) string {
 	h := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(h[:])
@@ -112,7 +114,7 @@ func (loop *Loop) loadBoundedPendingV1(ctx context.Context, input RunInput, scri
 		if e = loop.verificationEnvironmentReady(ctx, cmds[0].Arguments); e != nil {
 			return boundedPendingV1{}, e
 		}
-		decision, e := loop.Gate.DecideVerificationWithObservation(v.Arguments, v.PlanRef.SHA256, v.CommandIndex, loop.ConfigFingerprint, obs)
+		decision, e := loop.decideVerification(v.Arguments, v.PlanRef.SHA256, v.CommandIndex, obs)
 		if e != nil || decision.Effect != AuthorizationAsk || decision.Fingerprint != out.pins.Fingerprint {
 			return boundedPendingV1{}, errors.Join(errBoundedApprovalV1, e)
 		}
@@ -136,7 +138,7 @@ func (loop *Loop) loadBoundedPendingV1(ctx context.Context, input RunInput, scri
 		if e = loop.validateResultObservers(call.Name); e != nil {
 			return boundedPendingV1{}, e
 		}
-		plan, e := loop.Gate.PlanPatch(call.Arguments)
+		plan, e := loop.planPatch(call.Arguments)
 		if e != nil || plan.Path != "answer.txt" || plan.Mode != "create" || plan.Exists || plan.BeforeHash != "absent" || plan.AfterHash != boundedApprovalHashV1([]byte("fixture-result\n")) || (plan.After != nil && !bytes.Equal(plan.After, []byte("fixture-result\n"))) {
 			return boundedPendingV1{}, errors.Join(errBoundedApprovalV1, e)
 		}
@@ -153,6 +155,7 @@ func (loop *Loop) loadBoundedPendingV1(ctx context.Context, input RunInput, scri
 	return out, nil
 }
 
+// boundedApprovalMatchesPendingV1 逐项核对原挑战和未决操作，不接受跨槽授权。
 func boundedApprovalMatchesPendingV1(p domain.BoundedApprovalGrantedPayloadV1, n ports.BoundedApprovalPendingV1, script bool) bool {
 	slot := 1
 	if script {

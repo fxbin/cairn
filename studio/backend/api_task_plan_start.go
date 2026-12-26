@@ -1,4 +1,4 @@
-// [INPUT]: 操作者再次确认启动，提交已观察任务版本、准备绑定与计划修订。
+// [INPUT]: 经 App 读取工作流合同。操作者再次确认启动，提交已观察任务版本、准备绑定与计划修订。
 // [OUTPUT]: 复用现有桌面运行事件与 Task 回执，首次启动不等同于重试。
 // [POS]: Desktop 桥只转发明确的人为启动；App 校验、审批与人工验收仍权威。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -10,7 +10,6 @@ import (
 	"context"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // PreparedTaskFirstStartRequest 描述用户眼前尚未挂接的审阅任务和绑定。
@@ -23,7 +22,7 @@ type PreparedTaskFirstStartRequest struct {
 
 // StartPreparedTask 仅经专用首启入口启动，连接取消不取消桌面运行。
 func (api *API) StartPreparedTask(ctx context.Context, request PreparedTaskFirstStartRequest) (TaskControlAck, error) {
-	if !workflow.DefinitionID(request.TaskID).Valid() || !workflow.DefinitionID(request.WorkflowID).Valid() ||
+	if !app.WorkflowDefinitionID(request.TaskID).Valid() || !app.WorkflowDefinitionID(request.WorkflowID).Valid() ||
 		request.Revision == 0 || request.DefinitionRevision == 0 {
 		return TaskControlAck{}, errInvalid("valid task_id, workflow_id and revisions are required")
 	}
@@ -43,7 +42,7 @@ func (api *API) StartPreparedTask(ctx context.Context, request PreparedTaskFirst
 		defer cancel()
 		stream := newDesktopRunStream(api.controller, runScope{origin, scope.StateDir, scope.Config}, cancel, request.WorkflowID, "")
 		view, runErr := api.service.StartPreparedTaskWorkflow(runCtx, app.TaskScope(scope), app.TaskID(request.TaskID), app.PreparedTaskFirstStartOptions{
-			Revision: request.Revision, WorkflowID: workflow.ID(request.WorkflowID), DefinitionRevision: request.DefinitionRevision, OnEvent: stream.forward,
+			Revision: request.Revision, WorkflowID: app.WorkflowID(request.WorkflowID), DefinitionRevision: request.DefinitionRevision, OnEvent: stream.forward,
 		})
 		stream.close()
 		ack := TaskControlAck{}

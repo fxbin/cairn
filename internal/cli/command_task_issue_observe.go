@@ -1,4 +1,4 @@
-// [INPUT]: 操作者显式指定的正十进制 Issue 编号，可选 JSON 输出。
+// [INPUT]: 通过 App 审阅用例核对。操作者显式指定的正十进制 Issue 编号，可选 JSON 输出。
 // [OUTPUT]: 固定仓库的 Issue 身份、时间、状态和元数据摘要。
 // [POS]: 仅调用应用层匿名观察，不装配工作区、不建任务、不授予权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,7 +15,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/fxbin/cairn/internal/app"
+	"github.com/fxbin/cairn/internal/app/review"
 )
 
 // taskIssueObserve 要求唯一明确的编号，参数有误时不发请求，也不回显输入或远端文本。
@@ -38,7 +38,7 @@ func (command Command) taskIssueObserve(ctx context.Context, args []string) int 
 		return ExitUsage
 	}
 
-	obs, err := app.ObserveCairnIssue(ctx, number)
+	obs, err := review.ObserveCairnIssue(ctx, number)
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+" failed: public Issue metadata unavailable or inconsistent")
 		return ExitFailed

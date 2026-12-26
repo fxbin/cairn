@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fxbin/cairn/internal/app/delivery"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/contract"
@@ -20,29 +21,8 @@ import (
 	"github.com/fxbin/cairn/internal/runtime/tools"
 )
 
-// TaskDeliveryCheck 绑定本地候选与原有验证证据；不承诺验证时的 HEAD、仓库历史或跨平台权限。
-type TaskDeliveryCheck struct {
-	tools.LocalGitDelivery
-	TaskID                TaskID       `json:"task_id"`
-	TaskRevision          uint64       `json:"task_revision"`
-	WorkflowID            string       `json:"workflow_id"`
-	Sequence              uint64       `json:"sequence"`
-	Phase                 string       `json:"phase"`
-	WorkspaceHash         string       `json:"workspace_hash"`
-	ConfigFingerprint     string       `json:"config_fingerprint"`
-	RecurringSeriesID     string       `json:"recurring_series_id,omitempty"`
-	RecurringSlotIndex    int          `json:"recurring_slot_index,omitempty"`
-	ReworkAttemptsUsed    int          `json:"rework_attempts_used,omitempty"`
-	IssueSourceDigest     string       `json:"issue_source_digest,omitempty"`
-	ReviewedPlanDigest    string       `json:"reviewed_plan_digest"`
-	DefinitionSHA256      string       `json:"definition_sha256"`
-	WorkerRunID           domain.RunID `json:"worker_run_id"`
-	ProgramRunID          domain.RunID `json:"program_run_id"`
-	ReviewRunID           domain.RunID `json:"review_run_id"`
-	ProgramEvidenceSHA256 string       `json:"program_evidence_sha256"`
-	ReviewEvidenceSHA256  string       `json:"review_evidence_sha256"`
-	VerificationDigest    string       `json:"verification_digest"`
-}
+// TaskDeliveryCheck 复用交付用例的有序字段，保留已有摘要与调用签名。
+type TaskDeliveryCheck = delivery.TaskDeliveryCheck
 
 // CheckTaskDelivery 前后重读任务与候选，任一观察不同即拒绝；这是本地采样而非排他锁或签发。
 func (service Service) CheckTaskDelivery(ctx context.Context, scope TaskScope, id TaskID, head string, sequence uint64) (TaskDeliveryCheck, error) {

@@ -1,4 +1,4 @@
-// [INPUT]: 冻结工作流定义、Worker 与 Program Journal、独立审查输出。
+// [INPUT]: 共享验证开始记录。冻结工作流定义、Worker 与 Program Journal、独立审查输出。
 // [OUTPUT]: 组装固定程序验证和隔离审查，复用独立审查证据核对，持久化逐标准验收报告并校验状态目录边界。
 // [POS]: 复用步骤尝试与 Run 锁。应用门面只接受可追溯的证据，并保留请求耗尽原因。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	verifyview "github.com/fxbin/cairn/internal/app/internal/verification"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
@@ -178,11 +179,11 @@ func workflowObservedRunVersion(run domain.RunProjection, events []domain.Event)
 	if finish.TurnID == nil || json.Unmarshal(finish.Payload, &payload) != nil {
 		return "", fmt.Errorf("%w: run %s has no bound verification finish", ErrVerifierTarget, run.ID)
 	}
-	start, ok := verificationStartedForFinish(events, int(finish.Seq-1), *finish.TurnID, payload.VerificationID)
-	if !ok || start.lastMutationSeq != run.LastMutationSeq || start.workspaceObservation != run.WorkspaceObservation {
+	start, ok := verifyview.FindStart(events, int(finish.Seq-1), *finish.TurnID, payload.VerificationID)
+	if !ok || start.LastMutationSeq != run.LastMutationSeq || start.WorkspaceObservation != run.WorkspaceObservation {
 		return "", fmt.Errorf("%w: run %s workspace observation is stale", ErrVerifierTarget, run.ID)
 	}
-	return start.workspaceObservation, nil
+	return start.WorkspaceObservation, nil
 }
 
 // workflowReviewPrompt 只向审查传递冻结标准、程序证据及 Worker 变更路径。

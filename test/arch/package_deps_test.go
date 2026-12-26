@@ -1,9 +1,9 @@
-// [INPUT]: 依赖go list真实生产导入与精确层级登记。
+// [INPUT]: go list 生产依赖、Studio 全平台源码导入与精确层级登记。
 // [OUTPUT]: 提供生产依赖与能力单元守卫。
-// [POS]: 存储叶子仅依赖本能力，反向和跨能力依赖仍拒绝。
+// [POS]: 编码和个人助手工作台独立。存储叶子仅依赖本能力。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-// Package arch_test 提供 Cairn 的包依赖守卫：以 `go list` 的真实 import 边为准，
+// Package arch_test 提供 Cairn 的包依赖守卫：按生产 import 边检查，
 // 阻止 Core、合同层、Runtime、配置层与 Studio 之间新增越层引用。
 //
 // 守卫规则（Issue #40 P0）：
@@ -15,9 +15,9 @@
 //  5. Studio（studio/tui/cli/cmd）不得直接依赖 Core 与 Runtime，只能经
 //     Application、合同层与配置层交互。
 //  6. 可选能力消费合同层及本能力子包，不依赖其他能力或入口实现。
-//  7. Application 是组合根、benchmark 是带外工具链，可依赖任意内部包。
+//  7. App 子包不能反向引用组合根，应用层不得依赖入口与带外工具链。
 //
-// 当前实现尚未完成解耦，因此把已存在的越层边逐条登记在 knownExceptions 中；
+// 历史越层清单已经清空。
 // 新增越层边、未登记分层的新包、以及例外消失后未同步删除，都会让本测试失败。
 //
 // 本文件只做静态依赖检查，不修改生产代码，也不进入任何构建产物。
@@ -96,8 +96,18 @@ var packageLayers = map[string]packageLayer{
 	"internal/capabilities/workflow":                layerCapability,
 	"internal/capabilities/workflow/storage/sqlite": layerCapability,
 	"internal/capabilities/workbench/coding":        layerCapability,
+	"internal/capabilities/workbench/assistant":     layerCapability,
 	// Application。
-	"internal/app": layerApplication,
+	"internal/app":                         layerApplication,
+	"internal/app/delivery":                layerApplication,
+	"internal/app/schedule":                layerApplication,
+	"internal/app/review":                  layerApplication,
+	"internal/app/internal/goal":           layerApplication,
+	"internal/app/internal/taskplan":       layerApplication,
+	"internal/app/internal/verification":   layerApplication,
+	"internal/app/internal/host":           layerApplication,
+	"internal/app/internal/pilot":          layerApplication,
+	"internal/app/internal/parallelcompat": layerApplication,
 	// Studio 与入口。
 	"internal/tui": layerStudio,
 	"internal/cli": layerStudio,
@@ -163,7 +173,7 @@ func layerOf(relativePath string) (packageLayer, bool) {
 }
 
 // forbiddenEdge 判断 importer 层是否禁止依赖 imported 层。
-// Application 是组合根、工具链是带外入口，二者不受层内限制。
+// 工具链是带外入口。生产装配不能反向依赖交互层或工具链。
 func forbiddenEdge(importer, imported packageLayer) bool {
 	if importer == layerCapability {
 		return imported != layerContract
@@ -172,7 +182,9 @@ func forbiddenEdge(importer, imported packageLayer) bool {
 		return false
 	}
 	switch importer {
-	case layerApplication, layerToolchain:
+	case layerApplication:
+		return imported == layerStudio || imported == layerToolchain
+	case layerToolchain:
 		return false
 	case layerStudio:
 		return imported == layerCore || imported == layerRuntime || imported == layerCapability
@@ -189,6 +201,19 @@ func forbiddenEdge(importer, imported packageLayer) bool {
 // forbiddenPackageEdge 将能力内部依赖限制在同一能力单元。
 // 只有已登记的能力包适用；跨能力仍按原层级规则拒绝。
 func forbiddenPackageEdge(importer, imported string, importerLayer, importedLayer packageLayer) bool {
+	// 目标清单只复用任务锚点与输入限制，验收只读合同和领域事实。
+	switch importer {
+	case "internal/app/internal/verification":
+		return importedLayer != layerContract
+	case "internal/app/internal/goal", "internal/app/internal/taskplan":
+		if importer == "internal/app/internal/goal" && imported == "internal/app/internal/taskplan" {
+			return false
+		}
+		return importedLayer != layerContract && imported != "internal/capabilities/task"
+	}
+	if importerLayer == layerApplication && importedLayer == layerApplication && importer != "internal/app" {
+		return !(importer == "internal/app/review" && imported == "internal/app/delivery")
+	}
 	if importerLayer == layerCapability && importedLayer == layerCapability {
 		unit := capabilityUnit(importer)
 		if unit != "" && unit == capabilityUnit(imported) {
@@ -198,13 +223,17 @@ func forbiddenPackageEdge(importer, imported string, importerLayer, importedLaye
 	return forbiddenEdge(importerLayer, importedLayer)
 }
 
-// capabilityUnit 提取 capabilities 下的首级能力名，不混淆前缀相似的能力。
+// capabilityUnit 按能力名隔离依赖。每个工作台都是独立能力。
 func capabilityUnit(path string) string {
 	const prefix = "internal/capabilities/"
 	if !strings.HasPrefix(path, prefix) {
 		return ""
 	}
-	return strings.SplitN(strings.TrimPrefix(path, prefix), "/", 2)[0]
+	unit := strings.TrimPrefix(path, prefix)
+	if name, ok := strings.CutPrefix(unit, "workbench/"); ok {
+		return "workbench/" + strings.SplitN(name, "/", 2)[0]
+	}
+	return strings.SplitN(unit, "/", 2)[0]
 }
 
 // toolsRegistryLeak 判断 Runtime 内部是否绕过端口直接依赖工具注册表。
@@ -220,7 +249,7 @@ func toolsRegistryLeak(importer, imported string, importerLayer packageLayer) bo
 func TestPackageDependencyGuard(t *testing.T) {
 	root := moduleRoot(t)
 	modulePath := modulePathOf(t, root)
-	packages := listPackages(t, root)
+	packages := append(listPackages(t, root), studioPackages(t, root, modulePath)...)
 
 	actual := make(map[dependencyEdge]struct{})
 	var unclassified []string
@@ -395,9 +424,21 @@ func TestCapabilityUnitBoundary(t *testing.T) {
 		from, to                 packageLayer
 		forbidden                bool
 	}{
+		{"goal_to_anchor", "internal/app/internal/goal", "internal/app/internal/taskplan", layerApplication, layerApplication, false},
+		{"anchor_to_goal", "internal/app/internal/taskplan", "internal/app/internal/goal", layerApplication, layerApplication, true},
+		{"goal_to_store", "internal/app/internal/goal", "internal/capabilities/task/sqlite", layerApplication, layerCapability, true},
+		{"evidence_to_runtime", "internal/app/internal/verification", "internal/runtime/artifact", layerApplication, layerRuntime, true},
+		{"evidence_to_domain", "internal/app/internal/verification", "internal/domain", layerApplication, layerContract, false},
+		{"usecase_to_root", "internal/app/review", "internal/app", layerApplication, layerApplication, true},
+		{"review_to_delivery", "internal/app/review", "internal/app/delivery", layerApplication, layerApplication, false},
+		{"host_to_pilot", "internal/app/internal/host", "internal/app/internal/pilot", layerApplication, layerApplication, true},
+		{"root_to_host", "internal/app", "internal/app/internal/host", layerApplication, layerApplication, false},
+		{"app_to_studio", "internal/app", "studio/backend", layerApplication, layerStudio, true},
 		{"storage_to_contract", "internal/capabilities/workflow/storage/sqlite", "internal/capabilities/workflow", layerCapability, layerCapability, false},
 		{"parent_to_leaf", "internal/capabilities/workflow", "internal/capabilities/workflow/storage/sqlite", layerCapability, layerCapability, false},
 		{"sibling", "internal/capabilities/workflow/storage/sqlite", "internal/capabilities/workflow/other", layerCapability, layerCapability, false},
+		{"assistant_to_coding", "internal/capabilities/workbench/assistant", "internal/capabilities/workbench/coding", layerCapability, layerCapability, true},
+		{"coding_to_assistant", "internal/capabilities/workbench/coding", "internal/capabilities/workbench/assistant", layerCapability, layerCapability, true},
 		{"cross_capability", "internal/capabilities/workflow", "internal/capabilities/mcp", layerCapability, layerCapability, true},
 		{"similar_prefix", "internal/capabilities/workflow", "internal/capabilities/workflow_extra", layerCapability, layerCapability, true},
 		{"runtime_to_capability", "internal/runtime/tools", "internal/capabilities/workflow", layerRuntime, layerCapability, true},

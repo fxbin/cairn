@@ -1,3 +1,8 @@
+// [INPUT]: 冻结消息、宿主检查点提示与上下文预算。
+// [OUTPUT]: 压缩、回放和摘要的统一角色边界。
+// [POS]: 只提取成功历史，不生成新权限。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package agent
 
 import (
@@ -18,9 +23,16 @@ const contextBytesPerEstimatedToken = 2
 
 const contextCompactionStrategy = "deterministic_journal_checkpoint_v4"
 
-// contextCheckpointPrefix 区分历史成功范围与当前完整原文，要求依据具体缺口推进，
-// 避免把局部读取当作整文件完成，也避免压缩后无目的泛读或重构补丁旧文本。
-const contextCheckpointPrefix = "此前对话已压缩；任务与权限不变。清单仅含成功回执的历史范围，非完整当前文件。依据具体缺口推进，必要时定向读取精确原文，勿泛读或从摘要重构补丁旧文本。\n"
+// contextCheckpointPrefix 仅陈述历史和授权边界，不假定文件系统。
+const contextCheckpointPrefix = "此前对话已压缩；任务与权限不变。摘要仅供参考，依据当前证据继续。\n"
+
+// checkpointPrefix 在构建和再次压缩时使用同一份宿主提示。
+func (loop *Loop) checkpointPrefix() string {
+	if loop.ContextCheckpointPrefix != "" {
+		return loop.ContextCheckpointPrefix
+	}
+	return contextCheckpointPrefix
+}
 
 // CompactionProbeEvidence 是离线预筛可消费的闭合探针证据：相同输入的两次
 // 摘要、工具调用与回执计数均来自内置固定消息，不含任务正文或本机路径。
@@ -124,7 +136,7 @@ func (loop *Loop) compactContextIfNeeded(ctx context.Context, projection *domain
 		}
 		return nil, fmt.Errorf("context limit %d cannot fit the persistent prompt and tool definitions", loop.ContextMaxPromptTokens)
 	}
-	summary := summarizeMessagesWithInventoryBudgetFrom(history, maximumSummaryBytes, loop.contextInventoryBudgetPercent(), historyStart)
+	summary := loop.summarizeHistory(history, maximumSummaryBytes, loop.contextInventoryBudgetPercent(), historyStart)
 	compacted := loop.contextMessages(task, priorContext, summary)
 	after := loop.estimatePromptTokens(withContextPins(compacted, pins))
 	if after >= before && before <= loop.ContextMaxPromptTokens {
@@ -253,7 +265,7 @@ func (loop *Loop) contextMessages(task, priorContext, summary string) []ports.Me
 	}
 	messages = append(messages, ports.Message{Role: "user", Content: task})
 	if summary != "" {
-		messages = append(messages, ports.Message{Role: "user", Content: contextCheckpointPrefix + summary})
+		messages = append(messages, ports.Message{Role: "user", Content: loop.checkpointPrefix() + summary})
 	}
 	return messages
 }
@@ -299,12 +311,12 @@ func (loop *Loop) estimatePromptTokens(messages []ports.Message) int {
 // summarizeMessagesWithInventoryBudget 按显式比例切分探索清单与近期事实预算；
 // 比例由冻结配置进入运行时，越界值在配置装配前失败关闭。
 func summarizeMessagesWithInventoryBudget(messages []ports.Message, maximumBytes, inventoryBudgetPercent int) string {
-	return summarizeMessagesWithInventoryBudgetFrom(messages, maximumBytes, inventoryBudgetPercent, 2)
+	return (&Loop{}).summarizeHistory(messages, maximumBytes, inventoryBudgetPercent, 2)
 }
 
-// summarizeMessagesWithInventoryBudgetFrom 从指定历史起点生成摘要，确保系统提示、
+// summarizeHistory 从指定历史起点生成摘要，确保系统提示、
 // 会话前情与原始任务等固定消息不进入检查点；默认入口仍保持跳过前两条消息。
-func summarizeMessagesWithInventoryBudgetFrom(messages []ports.Message, maximumBytes, inventoryBudgetPercent, historyStart int) string {
+func (loop *Loop) summarizeHistory(messages []ports.Message, maximumBytes, inventoryBudgetPercent, historyStart int) string {
 	if maximumBytes < 1 {
 		return ""
 	}
@@ -314,7 +326,7 @@ func summarizeMessagesWithInventoryBudgetFrom(messages []ports.Message, maximumB
 	if historyStart > len(messages) {
 		historyStart = len(messages)
 	}
-	feedback := decisionCheckpointCompactionNote(messages[historyStart:], maximumBytes)
+	feedback := decisionCheckpointCompactionNote(messages[historyStart:], maximumBytes, loop.checkpointPrefix())
 	remainingBytes := maximumBytes - len(feedback)
 	// 清单预算按冻结比例分配，但不低于 512 字节（覆盖中文表头与常见路径）；
 	// 极小预算下清单优先于近期事实——丢失探索记忆的代价高于丢失最后一条
@@ -328,7 +340,7 @@ func summarizeMessagesWithInventoryBudgetFrom(messages []ports.Message, maximumB
 	if inventory != "" {
 		factBudget = remainingBytes - len(inventory)
 	}
-	facts := summarizeRecentFactsFrom(messages, factBudget, historyStart)
+	facts := summarizeRecentFactsFrom(messages, factBudget, historyStart, loop.checkpointPrefix())
 	if feedback == "" && facts == "" && inventory == "" {
 		return clipText("无可保留的历史事实；请以原始任务和当前工作区为准。", maximumBytes)
 	}
@@ -336,7 +348,7 @@ func summarizeMessagesWithInventoryBudgetFrom(messages []ports.Message, maximumB
 }
 
 // summarizeRecentFactsFrom 从指定历史起点反向保留近期事实。
-func summarizeRecentFactsFrom(messages []ports.Message, maximumBytes, historyStart int) string {
+func summarizeRecentFactsFrom(messages []ports.Message, maximumBytes, historyStart int, prefix string) string {
 	if maximumBytes < 1 {
 		return ""
 	}
@@ -346,8 +358,8 @@ func summarizeRecentFactsFrom(messages []ports.Message, maximumBytes, historySta
 		for _, call := range message.ToolCalls {
 			toolNames[call.ID] = call.Name
 		}
-		if message.Role == "user" && strings.HasPrefix(message.Content, contextCheckpointPrefix) {
-			previousCheckpoint = strings.TrimPrefix(message.Content, contextCheckpointPrefix)
+		if message.Role == "user" && strings.HasPrefix(message.Content, prefix) {
+			previousCheckpoint = strings.TrimPrefix(message.Content, prefix)
 		}
 	}
 	entries := make([]string, 0, len(messages))
@@ -361,7 +373,7 @@ func summarizeRecentFactsFrom(messages []ports.Message, maximumBytes, historySta
 		}
 	}
 	for index := len(messages) - 1; index >= historyStart; index-- {
-		if messages[index].Role == "user" && strings.HasPrefix(messages[index].Content, contextCheckpointPrefix) {
+		if messages[index].Role == "user" && strings.HasPrefix(messages[index].Content, prefix) {
 			continue
 		}
 		if messages[index].Role == "user" && strings.HasPrefix(messages[index].Content, decisionCheckpointPrefix) {

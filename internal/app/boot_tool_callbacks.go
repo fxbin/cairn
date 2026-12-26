@@ -1,6 +1,6 @@
 // [INPUT]: 依赖Memory召回合同、当前工作区与本次Journal。
 // [OUTPUT]: 提供实例召回和消息回调。
-// [POS]: 应用强制工作区范围，最小组合不创建可选回调。
+// [POS]: 应用强制工作区范围，最小组合和无工具宿主不创建可选回调。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // 本文件装配仅属于当前 Boot 的记忆与消息工具回调。
@@ -22,7 +22,7 @@ import (
 // 记忆范围由服务端工作区强制确定，消息仅写本实例持有的 Journal。
 // 最小组合不构造回调；回调不改变工具分类或绕过 Loop 的 Policy 授权链。
 func (service Service) bootTools(boot *Boot, stateDir string) []tools.Tool {
-	if boot.Config.Preset == config.PresetSideSession {
+	if config.ToolFreePreset(boot.Config.Preset) {
 		return nil
 	}
 	if boot.Config.Preset == config.PresetMinimal {

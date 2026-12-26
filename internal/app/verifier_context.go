@@ -1,4 +1,4 @@
-// [INPUT]: 依赖终态 Run Journal、冻结验收合同与工作区制品。
+// [INPUT]: 共享验证开始记录。依赖终态 Run Journal、冻结验收合同与工作区制品。
 // [OUTPUT]: 提供只读验证的目标版本、标准正文与有界制品引用。
 // [POS]: 由应用层从宿主事实构造上下文，不读 Worker 会话正文。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 
+	verifyview "github.com/fxbin/cairn/internal/app/internal/verification"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
@@ -98,25 +99,25 @@ func verifierProgramContext(events []domain.Event, target domain.RunProjection, 
 	if finish.TurnID == nil || json.Unmarshal(finish.Payload, &payload) != nil || payload.VerificationID == "" {
 		return nil, fmt.Errorf("%w: run has no bound verification finish", ErrVerifierTarget)
 	}
-	start, found := verificationStartedForFinish(events, index, *finish.TurnID, payload.VerificationID)
-	if !found || start.workspaceObservation == "" || start.lastMutationSeq != target.LastMutationSeq ||
-		(payload.WorkspaceObservation != "" && payload.WorkspaceObservation != start.workspaceObservation) {
+	start, found := verifyview.FindStart(events, index, *finish.TurnID, payload.VerificationID)
+	if !found || start.WorkspaceObservation == "" || start.LastMutationSeq != target.LastMutationSeq ||
+		(payload.WorkspaceObservation != "" && payload.WorkspaceObservation != start.WorkspaceObservation) {
 		return nil, fmt.Errorf("%w: run verification version is missing or stale", ErrVerifierTarget)
 	}
-	if current != start.workspaceObservation {
+	if current != start.WorkspaceObservation {
 		return nil, fmt.Errorf("%w: workspace differs from the target run version", ErrVerifierTarget)
 	}
-	if start.planRef == nil {
+	if start.PlanRef == nil {
 		return nil, fmt.Errorf("%w: run has no frozen verification plan", ErrVerifierTarget)
 	}
-	content, err := readArtifactContent(manifestArtifactRoot(request.StateDir, hash), *start.planRef)
+	content, err := readArtifactContent(manifestArtifactRoot(request.StateDir, hash), *start.PlanRef)
 	if err != nil {
 		return nil, fmt.Errorf("%w: read frozen verification plan: %w", ErrVerifierTarget, err)
 	}
 	var plan contract.VerificationPlanSpec
 	if json.Unmarshal(content, &plan) != nil || plan.Version != contract.VerificationPlanVersion ||
 		plan.VerificationID != payload.VerificationID || plan.LastMutationSeq != target.LastMutationSeq ||
-		plan.ConfigFingerprint != target.ConfigFingerprint || plan.CommandsFingerprint != start.commandsFingerprint {
+		plan.ConfigFingerprint != target.ConfigFingerprint || plan.CommandsFingerprint != start.CommandsFingerprint {
 		return nil, fmt.Errorf("%w: verification plan does not match the target journal", ErrVerifierTarget)
 	}
 	if plan.Acceptance == nil || plan.Acceptance.Validate() != nil || plan.Acceptance.Digest != request.Acceptance.Digest {

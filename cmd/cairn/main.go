@@ -1,3 +1,8 @@
+// [INPUT]: 进程参数和系统信号。
+// [OUTPUT]: CLI 退出码和取消上下文。
+// [POS]: 个人助手跳过工作区凭据预加载。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // Package main 提供 Cairn CLI 进程入口：建立可取消根上下文，并将两次中断
 // 分别映射为优雅取消和强制退出；只读观察、离线核对及居留握手入口不预加载本地凭据。
 //
@@ -40,6 +45,9 @@ func main() {
 
 // credentialFreeCommand 保持精确只读命令与不需要凭据的入口绑定。
 func credentialFreeCommand(args []string) bool {
+	if len(args) > 0 && args[0] == "assistant" {
+		return true
+	}
 	if len(args) >= 2 && (args[0] == "package" || args[0] == "packages") && args[1] == "inspect" {
 		return true
 	}

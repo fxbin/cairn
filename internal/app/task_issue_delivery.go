@@ -1,4 +1,4 @@
-// [INPUT]: 人工门前的普通任务、独立指定的完整 Issue 来源、已审计划与先前留存的绑定摘要。
+// [INPUT]: 通过 App 审阅用例核对。人工门前的普通任务、独立指定的完整 Issue 来源、已审计划与先前留存的绑定摘要。
 // [OUTPUT]: 仅返回本次交付期间公开元数据与冻结来源一致的人工复核提示。
 // [POS]: 仅显式调用时匿名复读固定仓库，不证明正文历史或 PR 关联，不触发验收。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -9,6 +9,8 @@ package app
 import (
 	"context"
 	"errors"
+
+	"github.com/fxbin/cairn/internal/app/review"
 )
 
 // CheckTaskIssueDelivery 在两次严格本地绑定核对之间复读公开 Issue。
@@ -32,7 +34,7 @@ func (service Service) CheckTaskIssueDelivery(ctx context.Context, scope TaskSco
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	issue, err := ObserveCairnIssue(ctx, source.Issue)
+	issue, err := review.ObserveCairnIssue(ctx, source.Issue)
 	if err != nil {
 		return empty, err
 	}
