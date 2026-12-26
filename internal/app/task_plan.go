@@ -75,6 +75,9 @@ func (service Service) saveTaskPlan(ctx context.Context, scope TaskScope, id Tas
 
 // saveTaskPlanChecked 在同一锁内应用可选的 Studio 预算护栏，随后复用原摘要与定义追加校验。
 func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope, id TaskID, taskRevision, expected uint64, digest string, maxRequests uint64, base string, guard *taskPlanReviewSaveGuard, check func(TaskScope, string) (TaskView, error)) (WorkflowDefinition, error) {
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return WorkflowDefinition{}, err
+	}
 	if taskRevision == 0 || digest == "" {
 		return WorkflowDefinition{}, errors.New("task plan save requires a reviewed task revision and plan digest")
 	}
@@ -87,6 +90,9 @@ func (service Service) saveTaskPlanChecked(ctx context.Context, scope TaskScope,
 		return WorkflowDefinition{}, err
 	}
 	defer lock.Release()
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return WorkflowDefinition{}, err
+	}
 	var view TaskView
 	if check == nil {
 		view, err = service.GetTask(ctx, scope, id)

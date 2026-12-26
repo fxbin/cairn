@@ -53,6 +53,9 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 		Approval:            ports.Approval{Fingerprint: pending.Fingerprint, Approve: approve, Reason: reason},
 	})
 	// 版本拒绝发生在审批提交前。保留原审批，同时返回真实阻塞原因。
+	if errors.Is(runErr, ErrWorkflowRunControlled) {
+		return WorkflowOutcome{}, runErr
+	}
 	if errors.Is(runErr, ErrVerifierTarget) {
 		return execution.versionedWorkflowOutcome(ctx, snapshot.WorkflowID, "", runErr)
 	}
@@ -64,6 +67,9 @@ func (execution workflowExecution) decideWorkflowRunApproval(ctx context.Context
 
 // ReconcileWorkflowStep 使用原有 Run 对账入口，并保持本次尝试绑定。
 func (service Service) ReconcileWorkflowStep(ctx context.Context, options WorkflowReconcileOptions) (WorkflowOutcome, error) {
+	if err := rejectResidentMiniMaxControlV1(options.Scope.StateDir); err != nil {
+		return WorkflowOutcome{}, err
+	}
 	if options.ExpectedStartedEventHash != "" && options.Verdict != "abort_run" {
 		return WorkflowOutcome{}, errors.New("expected start hash is only supported for abort_run")
 	}
@@ -92,7 +98,7 @@ func (service Service) ReconcileWorkflowStep(ctx context.Context, options Workfl
 			Workspace:                execution.workspacePath, StateDir: execution.stateDir, Config: configuration, OnEvent: execution.onEvent,
 		})
 		// 身份不符属于拒绝，不投影或结算当前工作流尝试。
-		if errors.Is(runErr, ErrReconcileBusy) || errors.Is(runErr, ErrRuntimeRecoveryStart) {
+		if errors.Is(runErr, ErrWorkflowRunControlled) || errors.Is(runErr, ErrReconcileBusy) || errors.Is(runErr, ErrRuntimeRecoveryStart) {
 			return WorkflowOutcome{}, runErr
 		}
 		// 缺少证据时，保留原对账状态和具体原因；不推进步骤或追加结算事件。

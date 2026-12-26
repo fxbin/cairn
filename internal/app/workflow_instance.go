@@ -54,6 +54,9 @@ type WorkflowDecisionOptions struct {
 
 // CreateWorkflowInstance 保存不可变的实例快照，返回实例 ID 后才允许驱动。
 func (Service) CreateWorkflowInstance(ctx context.Context, options StartWorkflowOptions) (WorkflowStatusView, error) {
+	if err := rejectResidentMiniMaxControlV1(options.Scope.StateDir); err != nil {
+		return WorkflowStatusView{}, err
+	}
 	scope, hash, definition, ref, err := prepareWorkflowStart(ctx, options)
 	if err != nil {
 		return WorkflowStatusView{}, err
@@ -361,6 +364,9 @@ func (service Service) openWorkflowMutation(ctx context.Context, scope WorkflowS
 
 // prepareVersionedWorkflow 解引用创建事件的定义，核对节点和运行配置。
 func (execution *workflowExecution) prepareVersionedWorkflow(ctx context.Context, snapshot *workflow.Snapshot) error {
+	if err := execution.service.requireResidentMiniMaxMutation(execution.stateDir, execution.workspaceHash, string(snapshot.WorkflowID)); err != nil {
+		return err
+	}
 	if snapshot.Finished {
 		return fmt.Errorf("%w: %s is %s", ErrWorkflowFinished, snapshot.WorkflowID, snapshot.FinishState)
 	}

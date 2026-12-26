@@ -6,6 +6,7 @@
 import {useEffect,useRef,useState} from "react";
 import {desktop} from "../desktop/client";
 import type {BoundedConsentView,NativeBoundedConsentChoiceRequest} from "../desktop/types";
+import DecisionBoundedPreparationPanel from "./DecisionBoundedPreparationPanel";
 import DecisionBoundedRunPanel from "./DecisionBoundedRunPanel";
 import DecisionBoundedConsentSummary,{validBoundedConsentView} from "./DecisionBoundedConsentSummary";
 
@@ -152,6 +153,7 @@ export default function DecisionBoundedConsentPanel({workspace}:{workspace:strin
   return <details className="wb-task-disclosure">
     <summary>限定团队本机预授权（两项隔离操作）</summary>
     <section aria-label="独立本机预授权">
+      <DecisionBoundedPreparationPanel key={workspace} workspace={workspace} onUse={replace} disabled={!!busy||!!view?.challenge_id||coldLocated}/>
       <p>仅接受新 schema7 原冻结启动包，先查询本进程实际选择。明确准备会创建 App 所有的专属 Host 控制；不会启动工作流、模型或工具。</p><p>包版本为 3：工作区、独立状态目录、原非密钥配置、原交接 JSON 和原启动审阅 JSON。不要提供密码、令牌或已有 Host 标识。</p>
       <label><span>选择明确的非密钥冻结启动包 JSON</span>
         <input type="file" accept=".json,application/json" disabled={!!busy} onChange={ev=>{const f=ev.currentTarget.files?.[0];ev.currentTarget.value="";void importBundle(f);}}/>

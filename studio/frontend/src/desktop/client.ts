@@ -74,6 +74,9 @@ import type {
   NativeBoundedRunStartRequest,
   NativeBoundedRunAck,
   NativeBoundedRunView,
+  NativeBoundedPreparationRequest,
+  NativeBoundedPreparationCommitRequest,
+  NativeBoundedPreparationView,
   NativeBoundedConsentBundleRequest,
   NativeBoundedConsentChoiceRequest,
   TaskDetail,
@@ -377,6 +380,12 @@ export const desktop = {
     bridgeMode() === "wails" ? call(() => DesktopAPI.StopNativeBoundedRun(request)) : Promise.reject(new Error("当前连接不支持本机限定运行。")),
   boundedConsentAvailable: (): Promise<boolean> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.NativeBoundedConsentAvailable()) : Promise.resolve(false),
+  reviewNativeBoundedPreparation: (request: NativeBoundedPreparationRequest): Promise<NativeBoundedPreparationView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReviewNativeBoundedPreparation(request)) : Promise.reject(new Error("当前连接不支持本机限定准备。")),
+  prepareNativeBoundedTask: (request: NativeBoundedPreparationCommitRequest): Promise<NativeBoundedPreparationView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.PrepareNativeBoundedTask(request)) : Promise.reject(new Error("当前连接不支持本机限定准备。")),
+  readNativeBoundedPreparation: (request: NativeBoundedPreparationRequest): Promise<NativeBoundedPreparationView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadNativeBoundedPreparation(request)) : Promise.reject(new Error("当前连接不支持本机限定准备。")),
   readNativeBoundedConsent: (request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.ReadNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
   prepareNativeBoundedConsent: (request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView> =>
