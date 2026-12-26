@@ -11,5 +11,6 @@ events.ts: 订阅真实运行事件通道。
 timeline.ts: 展示持久运行事件。任务时间线复用运行事件词表。
 types.ts: 包含工作流草案来源确认、审阅、显式保存和只读排期、模拟、明确确认的文本运算及Agent 单次启动及有限周期状态；定义宿主传输、目标交接核验、Host 只读观察、冻结工作流核对、并行 typed 状态及保留标识、Task 目录、时间线分页、Workflow 验收报告和旁路回执。
 wails-api.ts: 绑定生成方法，并保护原生与 HTTP 传输入口；团队专属验收只接原生显式冻结包和同一已核验的明确决定。
+client.ts / types.ts / wails-api.ts: 限定同意只传工作区、冻结包或当前挑战/审阅摘要，不传同意真值或外部 Host；不支持的桥接拒绝，不回退模拟授权，不提供执行入口。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

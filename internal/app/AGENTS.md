@@ -282,7 +282,7 @@ workflow_instance_run.go: 阻断普通入口首启调度实例；在既有 Run �
 workflow_control.go: 按实例链头追加暂停、继续、取消及有界返工授权。
 workflow_operation.go: 复用绑定 Run 的指纹审批和对账。身份过期直接拒绝。验证目标漂移保留待决审批。
 workflow_request_budget.go: 持锁核验任务、工作流与历史尝试；限定前台自主任务 Worker 和审查的逻辑请求准入次数。
-workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。 决策交付专属媒体及 mode 进入原通用控制负向检查；专属领取检查不授予执行权。 两个版本保留身份、专属 Run/Program 媒体和原子领取归属仅作为拒绝依据；不得回退普通查找。
+workflow_run_owner.go: 从 Run Journal 识别绑定归属，旧实例从工作流链查询。普通续链保留原工作区约束。 决策交付专属媒体及 mode 进入原通用控制负向检查；专属领取检查不授予执行权。 各专属版本保留身份、Run/Program 媒体和原子领取归属仅作为拒绝依据；新有界审批事件只用于拒绝通用控制或来源，不授予执行权；不得回退普通查找。
 workflow_history.go: 从持久化实例与 Run Journal 核验历史、产物和审批阶段。
 workflow_query.go: 只读投影实例、Task 状态、冻结标准及验收报告；第二项独立 schema4 直接查询先核原链与实际 Task，复用专属投影，未知或损坏不猜测。 决策交付保留实例拒绝旧通用状态投影。
 workflow_query_test.go: 回归 WorkflowStatus 只读投影持久化工作流链。查询不启动调度器。
@@ -355,6 +355,15 @@ workflow_worker_decision_through_review_v2.go: 新独立 schema6 同宿主两根
 workflow_worker_decision_through_review_run_v2.go: 新版本专属领取、绑定、真实派发和原始 Run Journal 证据，按角色和请求序号核验。 新高预算或旧低预算按实际独立冻结 Provider 审阅和创建摘要校验原物理响应累计额度，不把字节上限与生成 token 混同。
 workflow_worker_decision_through_review_provider_v2.go: 原无重试真实请求路径的角色和序号约束；第二次请求仅使用同一 Run 实际工具结果，不授权。 高预算只放宽新显式生成 token 限额，原可见正文、工具参数和固定验证字节边界、角色及停止条件保持原样。
 workflow_worker_decision_through_review_evidence_v2.go: 实际唯一标记、固定程序验证、独立审查和冷读证据；以原日志与制品核验，不以报告替代事实。
+task_goal_decision_delivery_bounded_v3.go: 新 schema7 专属 Task/Goal 当前快照、只读准备及精确准备和挂接；与旧验收、Goal 推进和 Memory 分隔。
+workflow_bounded_operation_grant_v2.go: 原生同进程有界同意审阅与不透明一次性句柄合同；不接受通用前端布尔值或旧审批作为来源。
+workflow_bounded_operation_grant_v2_darwin.go: Darwin 专属同进程 Host 准备及限时同意控制器、精确挑战/签发/撤销、原始物理 Grant 与当前 Task/Goal/Host 校验；消费短门在未知结果时停止，不复用旧授权。
+workflow_bounded_operation_grant_v2_unsupported.go: 非支持平台明确拒绝原生有界同意及运行入口，不回退通用授权。
+runtime_host_decision_through_review_bounded_v3.go: 新独立 Host ownership/专属有界授权句柄和实际工作流启动绑定，不注册普通控制或自动启动。
+workflow_worker_decision_through_review_bounded_v3.go: 独立 schema7 双根、决策、固定双槽审批与独立 Reviewer，停待人工验收，不完成 Task/Goal、注入 Memory 或自动派发。
+workflow_worker_decision_through_review_bounded_run_v3.go: 新媒体专属真实 Run 领取绑定和原物理请求回读，保留原派发与资源界限。
+workflow_worker_decision_through_review_bounded_approval_v3.go: 原始 Ask、现时原 Policy、同一 Grant 槽与持久消费事件、Workflow 意图和 Core 入口精确绑定；短门内重核期限、撤销及回执，不重试或回退。
+workflow_worker_decision_through_review_bounded_evidence_v3.go: 实际独立 Run、原始标记、固定验证及 Reviewer 的冷读；核对 Task3、Created、Grant 和两种新审批来源，不以报告替代事实。
 task_goal_decision_delivery_acceptance_v3.go: 独立明确人工判定与单次 Task 完成 CAS，重核原头、实际报告、宿主关闭、标记和原 Task/Goal；保留 schema6 的 29 条事件与原 Goal 行，完成后专属冷读，不使用通用完成入口、不自动派发或接受下一项。
 memory_task_decision_through_review_v3.go: 仅从专属已接受冷读重核当前原现场和明确选定来源，生成有界、可过期、非授权来源元数据；不写 Memory、不注入上下文、不宣称实际经验收益。
 workflow_bounded_operation_grant_v1.go: 未来任务限定操作清单的私有审阅、实际待批事实与授权槽使用审阅接缝；不接线既有审批生产者、不执行工具、不把来源声明当成已认证用户或 Core 授权。

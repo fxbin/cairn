@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
@@ -33,6 +34,9 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
 	if err != nil {
 		return Result{}, err
+	}
+	if len(events) > 0 && domain.BoundedApprovalCreatedMediaV1(events[0]) != "" {
+		return Result{RunID: input.RunID}, errBoundedApprovalV1
 	}
 	projection, err := domain.Replay(events)
 	if err != nil {
@@ -330,10 +334,18 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 	if err := loop.append(ctx, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventOperationStarted, TurnID: &turnID, OperationID: &pending.OperationID, Payload: mustJSON(startedPayload)}); err != nil {
 		return Result{}, err
 	}
-	result := loop.executeToolWithBinding(loop.withProcessStartObserver(ctx, &projection), call.Name, call.Arguments, decision.ExecutionBinding)
+	return loop.settleResumedApprovedToolV1(ctx, &projection, input, turnID, pending.OperationID, call, decision, false, time.Time{}, time.Time{})
+}
+
+// settleResumedApprovedToolV1 复用已启动的原工具执行和真实结算；新专属授权失败不续发模型。
+func (loop *Loop) settleResumedApprovedToolV1(ctx context.Context, projection *domain.RunProjection, input RunInput, turnID domain.TurnID, operationID domain.OperationID, call ports.ToolCall, decision AuthorizationDecision, bounded bool, grantExpiresAt, grantDeadline time.Time) (Result, error) {
+	if bounded && (ctx.Err() != nil || !boundedApprovalDeadlineCurrentV1(time.Now(), grantDeadline, grantExpiresAt)) {
+		return Result{RunID: input.RunID}, errBoundedApprovalV1
+	}
+	result := loop.executeToolWithBinding(loop.withProcessStartObserver(ctx, projection), call.Name, call.Arguments, decision.ExecutionBinding)
 	result = redactToolResult(result)
 	if result.Code == contract.CodeTerminationUnconfirmed {
-		return Result{RunID: input.RunID}, &ports.WaitingReconcileError{RunID: input.RunID, OperationID: pending.OperationID, Reason: result.Preview}
+		return Result{RunID: input.RunID}, &ports.WaitingReconcileError{RunID: input.RunID, OperationID: operationID, Reason: result.Preview}
 	}
 	eventType := domain.EventOperationSucceeded
 	cancelled := result.Code == "cancelled" && ctx.Err() != nil
@@ -345,34 +357,37 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 	resultContext, cancel := loop.commitContext(ctx)
 	defer cancel()
 	payload := loop.resultPayload(call.Name, result)
-	if err := loop.append(resultContext, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: eventType, TurnID: &turnID, OperationID: &pending.OperationID, Payload: mustJSON(payload)}); err != nil {
+	if err := loop.append(resultContext, projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: eventType, TurnID: &turnID, OperationID: &operationID, Payload: mustJSON(payload)}); err != nil {
 		return Result{}, err
 	}
-	if err := loop.appendToolResult(ctx, &projection, input, turnID, pending.OperationID, result); err != nil {
+	if err := loop.appendToolResult(ctx, projection, input, turnID, operationID, result); err != nil {
 		return Result{}, err
 	}
 	if err := loop.observeToolResult(call.Name, result); err != nil {
 		return Result{}, err
 	}
 	if cancelled {
-		return loop.persistCancellation(ctx, &projection, input, &turnID)
+		return loop.persistCancellation(ctx, projection, input, &turnID)
+	}
+	if bounded && !result.OK {
+		return Result{RunID: input.RunID}, errBoundedApprovalV1
 	}
 	if err := loop.currentOperationFailureGuard(ctx, input.RunID); err != nil {
 		var guard *ports.LoopGuardExceededError
 		if errors.As(err, &guard) {
-			return Result{RunID: input.RunID}, loop.persistLoopGuardExceeded(ctx, &projection, input, guard.Reason)
+			return Result{RunID: input.RunID}, loop.persistLoopGuardExceeded(ctx, projection, input, guard.Reason)
 		}
 		return Result{}, err
 	}
-	events, err = loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
+	events, err := loop.Journal.Load(context.WithoutCancel(ctx), input.RunID)
 	if err != nil {
 		return Result{}, err
 	}
 	response, found := completedModelResponseForTurn(events, turnID)
 	if !found || len(response.ToolCalls) == 0 {
-		return loop.failCurrentTurn(ctx, &projection, input, turnID, errors.New("approved tool has no replayable model response"))
+		return loop.failCurrentTurn(ctx, projection, input, turnID, errors.New("approved tool has no replayable model response"))
 	}
-	return loop.resumeToolResponse(ctx, &projection, input, turnID, response, true)
+	return loop.resumeToolResponse(ctx, projection, input, turnID, response, true)
 }
 
 // startedReadOperations 返回已 started 未终结的只读（none）操作。

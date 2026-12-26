@@ -22,6 +22,7 @@ import PreparedTaskBindingPanel from "./PreparedTaskBindingPanel";
 import TaskPlanReview from "./TaskPlanReview";
 import TaskCreatePanel from "./TaskCreatePanel";
 import DecisionThroughReviewAcceptancePanel from "./DecisionThroughReviewAcceptancePanel";
+import DecisionBoundedConsentPanel from "./DecisionBoundedConsentPanel";
 import TaskRecurringReviewAcceptance, { taskRecurringReviewBasis } from "./TaskRecurringReviewAcceptance";
 import { TaskTimeline } from "./TaskTimeline";
 import { TaskContextPanel } from "./TaskContextPanel";
@@ -342,6 +343,7 @@ export default function TaskCenter(props: TaskCenterProps) {
         onRefresh={() => setRefresh((value) => value + 1)} onOpenTask={openCreatedTask} />}
       {desktop.nativeInitialGoalHandoffAvailable?.() && <GoalHandoffBuilder key={"initial-goal:" + workspace} workspace={workspace} catalog={catalog} />}
       {desktop.nativeDecisionAcceptanceAvailable?.() && <DecisionThroughReviewAcceptancePanel key={"decision-acceptance:" + workspace} workspace={workspace} />}
+      {desktop.nativeBoundedConsentAvailable?.() && <DecisionBoundedConsentPanel key={"native-bounded-consent:" + workspace} workspace={workspace} />}
       <GoalHandoffPanel key={workspace} workspace={workspace} onInspectReconcile={openGoalReconcile} onResetReconcile={resetGoalReconcile} />
       {historyError && <p role="alert">工作流来源暂不可核验。待关注及待人工验收计数暂不可用。{historyError}</p>}
       {catalogError && <p role="alert">无法读取任务目录。{catalogError}</p>}

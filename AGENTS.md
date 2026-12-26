@@ -36,6 +36,8 @@ Cairn 是 Go 实现的事件溯源编码 Agent，模块为 `github.com/fxbin/cai
 | `internal/capabilities/task/` | 跨会话任务生命周期、版本比较与分配；应用层连接 Run Journal 的运行和验收证据 |
 | `internal/capabilities/workflow/` | 不可变定义、版本化实例、步骤尝试及独立 SQLite 事件链；应用层装配 Agent、固定脚本、程序验证、独立审查、人工门和有界返工，Scheduler 尚未接线 |
 
+Studio 原生有界同意仅由 macOS Cocoa/LAContext 同进程入口提供，核对明确冻结包、挑战、原 Host 与工作区，只审阅、准备、请求、查询、取消或撤销；server、非支持平台禁用。签发不代表启动、实际执行或最终验收。
+
 ## 不可绕过的边界
 
 - Event Journal 是运行事实源；TUI、记忆、遥测和合同投影不能替代它。Domain 不依赖 CLI、HTTP、SQLite 或文件系统；`--json` 的 stdout 仅输出 NDJSON。

@@ -67,6 +67,9 @@ import type {
   DecisionAcceptanceBundleRequest,
   DecisionAcceptanceCommitRequest,
   DecisionAcceptanceView,
+  BoundedConsentView,
+  NativeBoundedConsentBundleRequest,
+  NativeBoundedConsentChoiceRequest,
   TaskDetail,
   RecurringSlotResultRequest,
   RecurringSlotResultView,
@@ -355,6 +358,19 @@ export const desktop = {
   acceptDecisionAndComplete: (request: DecisionAcceptanceCommitRequest): Promise<DecisionAcceptanceView> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.AcceptDecisionAndComplete(request))
       : Promise.reject(new Error("当前连接不支持团队专属验收。")),
+  nativeBoundedConsentAvailable: () => bridgeMode() === "wails",
+  boundedConsentAvailable: (): Promise<boolean> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.NativeBoundedConsentAvailable()) : Promise.resolve(false),
+  readNativeBoundedConsent: (request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.ReadNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
+  prepareNativeBoundedConsent: (request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.PrepareNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
+  requestNativeBoundedConsent: (request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.RequestNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
+  cancelNativeBoundedConsent: (request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.CancelNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
+  revokeNativeBoundedConsent: (request: NativeBoundedConsentChoiceRequest): Promise<BoundedConsentView> =>
+    bridgeMode() === "wails" ? call(() => DesktopAPI.RevokeNativeBoundedConsent(request)) : Promise.reject(new Error("当前连接不支持本机限定授权。")),
   nativeTaskRecurringReviewAvailable: () => bridgeMode() === "wails",
   readTaskRecurringReviewHint: (request: TaskRecurringReviewReadRequest): Promise<TaskRecurringReviewReadAck> =>
     bridgeMode() === "wails" ? call(() => DesktopAPI.ReadTaskRecurringReviewHint(request)) : Promise.resolve({}),

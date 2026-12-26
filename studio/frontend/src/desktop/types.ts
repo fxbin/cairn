@@ -1737,3 +1737,55 @@ export interface DecisionAcceptanceView {
   review_json?: string;
   task_digest?: string;
 }
+
+/** 仅原生明确提供的 schema7 非密钥冻结包；不接受外部 Host 标识。 */
+export interface NativeBoundedConsentBundleRequest {
+  workspace: string;
+  bundle_json: string;
+}
+
+/** 同进程原挑战定位，不承载同意值、认证证明或执行权限。 */
+export interface NativeBoundedConsentChoiceRequest {
+  workspace: string;
+  challenge_id: string;
+  review_digest: string;
+}
+
+/** 两个已冻结操作槽的只读元数据。 */
+export interface BoundedConsentSlotView {
+  index: number;
+  step_id: string;
+  attempt: number;
+  tool_name: string;
+  arguments_sha256: string;
+  arguments_bytes: number;
+  approval_scope_digest: string;
+  expected_before: string;
+  expected_target_sha256: string;
+  expected_target_bytes: number;
+}
+
+/** 原生控制器可见状态的只读元数据，不承载许可。 */
+export interface BoundedConsentView {
+  version: 3;
+  state: "unselected" | "unconfirmed" | "pending" | "authenticating" | "issued" | "cancelled" | "revoked" | "burned" | "revoking" | "expired";
+  workspace: string;
+  challenge_id?: string;
+  review_digest?: string;
+  host_id?: string;
+  workflow_id?: string;
+  task_id?: string;
+  task_revision?: number;
+  goal_id?: string;
+  goal_revision?: number;
+  workspace_hash?: string;
+  host_launch_sha256?: string;
+  process_epoch_digest?: string;
+  launch_review_digest?: string;
+  prepared_task_digest?: string;
+  goal_digest?: string;
+  grant_digest?: string;
+  issued_at?: string;
+  expires_at?: string;
+  slots?: BoundedConsentSlotView[];
+}
