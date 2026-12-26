@@ -70,6 +70,9 @@ func (service Service) CreateTask(ctx context.Context, scope TaskScope, definiti
 
 // createTaskChecked 允许专用入口在原工作区锁内复核冻结任务，不改变普通创建合同。
 func (Service) createTaskChecked(ctx context.Context, scope TaskScope, definition TaskDefinition, check func(TaskScope, string, Task) error) (Task, error) {
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return Task{}, err
+	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return Task{}, err
@@ -106,6 +109,9 @@ func (Service) createTaskChecked(ctx context.Context, scope TaskScope, definitio
 		return Task{}, err
 	}
 	defer lock.Release()
+	if err := rejectResidentMiniMaxReservedMutationV1(scope.StateDir); err != nil {
+		return Task{}, err
+	}
 	if check != nil {
 		if err := check(scope, hash, current); err != nil {
 			return Task{}, err
@@ -209,6 +215,9 @@ func (service Service) CompleteTask(ctx context.Context, scope TaskScope, id Tas
 
 // changeTask 在运行排他锁内核对读取版本、运行状态和证据，再提交任务事实。
 func (Service) changeTask(ctx context.Context, scope TaskScope, id TaskID, revision uint64, change func(*TaskView) error) (Task, error) {
+	if err := rejectResidentMiniMaxControlV1(scope.StateDir); err != nil {
+		return Task{}, err
+	}
 	scope, hash, err := scope.resolve()
 	if err != nil {
 		return Task{}, err

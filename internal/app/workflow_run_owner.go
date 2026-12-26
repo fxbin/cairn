@@ -165,6 +165,9 @@ func requireStandaloneContinuation(ctx context.Context, boot *Boot, options RunO
 
 // requireNotTaskParallelRunV2 在任何普通控制装配前只读识别 V2 反向归属；不恢复或改变已有运行。
 func requireNotTaskParallelRunV2(ctx context.Context, workspace, stateDir string, cfg config.Config, id domain.RunID) error {
+	if err := rejectResidentMiniMaxControlV1(stateDir); err != nil {
+		return err
+	}
 	if id == "" {
 		return nil
 	}
@@ -192,6 +195,9 @@ func requireNotTaskParallelRunV2(ctx context.Context, workspace, stateDir string
 
 // rejectTaskParallelControlEventsV2 在锁内再次确认媒体标记及 V2 模式；旧合法媒体正文不改变。
 func rejectTaskParallelControlEventsV2(stateDir, hash string, events []domain.Event) error {
+	if err := rejectResidentMiniMaxControlV1(stateDir); err != nil {
+		return err
+	}
 	if len(events) == 0 {
 		return nil
 	}

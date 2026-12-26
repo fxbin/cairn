@@ -70,4 +70,6 @@ DecisionBoundedRunPanel.tsx: 显式原 Host 冷查、同进程一次启动/停�
 DecisionBoundedAcceptancePanel.tsx: 独立原关闭宿主专属报告查证和明确 Task 完成选择；仅冷核未知回执，不推进 Goal。
 DecisionBoundedConsentSummary.tsx: 独立渲染两槽原范围及只读回执，畸形状态不显示授权，不提供操作控件；签发非实际执行。
 
+DecisionBoundedPreparationPanel.tsx: 既有已审准备包、明确 Task2 CAS 与冷查；独立带入原冻结启动包，不准备 Host、不认证、不运行。
+
 [PROTOCOL]: Update this header on change, then check AGENTS.md

@@ -1744,6 +1744,33 @@ export interface NativeBoundedConsentBundleRequest {
   bundle_json: string;
 }
 
+/** 明确既有准入、原交接与独立工作区的非密钥准备包。 */
+export interface NativeBoundedPreparationRequest {
+  workspace: string;
+  packet_json: string;
+}
+/** 只提交同进程真实准备审阅摘要。 */
+export interface NativeBoundedPreparationCommitRequest extends NativeBoundedPreparationRequest {
+  review_digest: string;
+}
+/** 实际 Task1 审阅或 Task2 冷读回执，不授予运行许可。 */
+export interface NativeBoundedPreparationView {
+  version: 3;
+  state: "reviewed"|"prepared";
+  workspace: string;
+  task_id: string;
+  task_revision: 1|2;
+  goal_id: string;
+  goal_revision: 1;
+  workflow_id: string;
+  review_digest: string;
+  provider_model: string;
+  provider_review_digest: string;
+  bundle_json?: string;
+  launch_review_digest?: string;
+  cold_only: boolean;
+}
+
 /** 同进程原挑战定位，不承载同意值、认证证明或执行权限。 */
 export interface NativeBoundedConsentChoiceRequest {
   workspace: string;

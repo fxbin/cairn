@@ -79,6 +79,21 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		return TaskView{}, false, err
 	}
 	defer lease.Release()
+	if prepared != nil && prepared.continuationGuard != nil {
+		if prepared.goal == nil || prepared.fanoutRoots != nil || prepared.manualHost {
+			return TaskView{}, false, ErrTaskConflict
+		}
+		guard := prepared.continuationGuard
+		if err := guard.verifySelection(id, prepared.goal.handoff, prepared.goal.sequenceDigest); err != nil {
+			return TaskView{}, false, err
+		}
+		if prepared.Revision != guard.review.Admission.Anchor.TaskRevision+1 || prepared.DefinitionRevision != guard.review.Admission.Anchor.DefinitionRevision || prepared.hostLaunchDigest != "" {
+			return TaskView{}, false, ErrTaskConflict
+		}
+		if err := prepared.continuationGuard.verify(ctx, service, scope); err != nil {
+			return TaskView{}, false, err
+		}
+	}
 	store, err := tasksqlite.Open(ctx, scope.databasePath(hash), false)
 	if err != nil {
 		return TaskView{}, false, err
@@ -87,6 +102,11 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	view, err := readTaskView(ctx, store, scope.StateDir, hash, id)
 	if err != nil {
 		return TaskView{}, false, err
+	}
+	if residentMiniMaxScopeRequiredV1(scope.StateDir) || service.residentMiniMaxPermit != nil {
+		if view.WorkflowBinding == nil || service.requireResidentMiniMaxMutation(scope.StateDir, hash, view.WorkflowBinding.WorkflowID) != nil {
+			return view, false, ErrWorkflowRunControlled
+		}
 	}
 	if binding := view.WorkflowBinding; binding != nil && binding.PlanMode != "" {
 		return view, false, fmt.Errorf("%w: task parallel V2 requires its dedicated first start and continuation", ErrTaskTransition)
@@ -110,6 +130,9 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 		}
 		if goal := prepared.goal; goal != nil {
 			if binding := view.WorkflowBinding; binding != nil && binding.Attached {
+				if prepared.continuationGuard != nil {
+					return view, false, ErrTaskConflict
+				}
 				if service.goalWorkerMemory != nil {
 					return view, false, fmt.Errorf("%w: historical reference requires a fresh goal attachment", ErrTaskConflict)
 				}
@@ -188,6 +211,11 @@ func (service Service) attachTaskWorkflow(ctx context.Context, scope TaskScope, 
 	var launch *workflow.HostLaunchRecordV1
 	if prepared != nil && prepared.hostLaunchDigest != "" {
 		launch = &workflow.HostLaunchRecordV1{LaunchSHA256: prepared.hostLaunchDigest, PreparedRevision: view.Revision}
+	}
+	if prepared != nil {
+		if err := prepared.continuationGuard.verify(ctx, service, scope); err != nil {
+			return view, false, err
+		}
 	}
 	if err := ensureTaskWorkflowInstanceWithLaunch(ctx, scope, view.Task, launch); err != nil {
 		return view, false, err
@@ -638,11 +666,11 @@ func (service Service) driveTaskWorkflow(ctx context.Context, scope TaskScope, v
 
 // driveTaskWorkflowAtSequence 在执行器锁内复核指定链头；零保留普通继续行为。
 func (service Service) driveTaskWorkflowAtSequence(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64) (TaskView, error) {
-	return service.driveTaskWorkflowReviewed(ctx, scope, view, onEvent, sequence, nil)
+	return service.driveTaskWorkflowReviewed(ctx, scope, view, onEvent, sequence, nil, nil)
 }
 
 // driveTaskWorkflowReviewed 复用普通流程结果读取；扇出只停在首个 Worker，无权推进后续步骤。
-func (service Service) driveTaskWorkflowReviewed(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64, roots *goalFanoutRoots) (TaskView, error) {
+func (service Service) driveTaskWorkflowReviewed(ctx context.Context, scope TaskScope, view TaskView, onEvent EventSink, sequence uint64, roots *goalFanoutRoots, guard *goalContinuationGuardV1) (TaskView, error) {
 	if isDecisionThroughReviewGenericExcludedBindingV2(view.WorkflowBinding) || view.Workflow == nil || view.WorkflowBinding == nil || !view.WorkflowBinding.Attached {
 		return view, ErrTaskTransition
 	}
@@ -651,7 +679,7 @@ func (service Service) driveTaskWorkflowReviewed(ctx context.Context, scope Task
 	}
 	_, runErr := service.WorkflowResume(ctx, WorkflowResumeOptions{
 		WorkflowID: workflow.ID(view.WorkflowBinding.WorkflowID), Workspace: scope.Workspace, StateDir: scope.StateDir,
-		Config: scope.Config, OnEvent: onEvent, Sequence: sequence, fanoutRoots: roots,
+		Config: scope.Config, OnEvent: onEvent, Sequence: sequence, fanoutRoots: roots, continuationGuard: guard,
 	})
 	queryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskResultQueryTimeout)
 	defer cancel()

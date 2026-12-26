@@ -9,6 +9,7 @@ command_runtime_host.go: 操作者在独立进程中明确首启一个已准备�
 command_runtime_host_goal.go: 显式目标单任务手动宿主首启，先只读定位原未挂接准备绑定，再复用原控制和 App 目标首启；不接管或重试。
 command_runtime_host_attend.go: 固定本机终端范围连续显式首启，每轮提示独立，不排队、不接管；不确定时停止。
 command_runtime_host_resident_darwin.go: Darwin 显式居留首启原准备任务，固定自身程序及私有 READY/GO/ACK 握手，独立会话，未知停止；非 Darwin 入口失败关闭。
+command_runtime_host_service.go / command_runtime_host_resident_darwin.go: 显式专属居留 MiniMax 审阅、准入、保留及原 Worker 首启；单次独立物理发送，未知不重试，非 Darwin 拒绝。
 command_runtime_host_service.go: 可由本机操作者独立运行一个原有首启任务；先登记原选择再公布控制标识；首启前同步核对已写停止请求，之后由原观察器处理；关闭回执写失败时不返回成功，原非零退出原因优先。
 command_runtime_host_supervise.go: 实际运行与只读预检共用整批检查，已知受阻时不开宿主；单次有限运行调用方明列的一次性任务，停止与下一项入场有同一私有门；本地回执不作为恢复或派发凭据。
 command_runtime_host_service_wait.go: 只读等待原宿主关闭回执，限定时长并拒绝目录身份漂移；可用 --json 区分已见关闭回执和到期未确认，不推断进程或任务结果。

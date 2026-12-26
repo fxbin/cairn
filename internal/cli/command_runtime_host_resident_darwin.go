@@ -36,11 +36,12 @@ const (
 
 // residentStartRequest 是私有启动管道上的确切原选择，不包含密钥或授权声明。
 type residentStartRequest struct {
-	Attempt    app.ResidentHostLaunchAttempt `json:"attempt"`
-	Nonce      string                        `json:"nonce"`
-	Workspace  string                        `json:"workspace"`
-	StateDir   string                        `json:"state_dir"`
-	ConfigPath string                        `json:"config_path"`
+	Attempt        app.ResidentHostLaunchAttempt `json:"attempt"`
+	Nonce          string                        `json:"nonce"`
+	Workspace      string                        `json:"workspace"`
+	StateDir       string                        `json:"state_dir"`
+	ConfigPath     string                        `json:"config_path"`
+	CredentialFile string                        `json:"credential_file,omitempty"`
 }
 
 // residentMessage 以原 nonce 和意图摘要绑定三段式启动确认。
@@ -173,11 +174,23 @@ func residentConfigPath(path string) (string, error) {
 
 // runtimeHostResidentStart 先完成只读预检，再通过固定自身程序的私有管道一次启动。
 func (command Command) runtimeHostResidentStart(ctx context.Context, args []string) int {
-	const label = "runtime-host service start"
+	return command.runtimeHostResidentStartSelected(ctx, args, false)
+}
+
+func (command Command) runtimeHostResidentStartSelected(ctx context.Context, args []string, pilot bool) int {
+	label := "runtime-host service start"
+	if pilot {
+		label = "runtime-host service minimax-start"
+	}
 	flags := command.appFlags(label, residentStartUsage)
 	revision := flags.Uint64("revision", 0, "exact prepared task revision")
 	workflowID := flags.String("workflow-id", "", "exact prepared workflow ID")
 	definitionRevision := flags.Uint64("definition-revision", 0, "exact prepared definition revision")
+	var credentialFile, digest string
+	if pilot {
+		flags.StringVar(&credentialFile, "credential-file", "", "explicit private tested credential file")
+		flags.StringVar(&digest, "pilot-digest", "", "exact reserved pilot digest")
+	}
 	if !flags.parse(args, 1) || flags.jsonOutput {
 		return ExitUsage
 	}
@@ -199,7 +212,12 @@ func (command Command) runtimeHostResidentStart(ctx context.Context, args []stri
 		return ExitFailed
 	}
 	selection := app.RuntimeHostSelectedTask{Task: app.TaskID(flags.Arg(0)), Revision: *revision, Workflow: *workflowID, DefinitionRevision: *definitionRevision}
-	attempt, err := command.Service.PreviewResidentHostLaunch(ctx, scope, control, id, selection)
+	var attempt app.ResidentHostLaunchAttempt
+	if pilot {
+		attempt, err = command.Service.PreviewResidentMiniMaxPilotLaunchV1(ctx, scope, control, id, selection, digest, credentialFile)
+	} else {
+		attempt, err = command.Service.PreviewResidentHostLaunch(ctx, scope, control, id, selection)
+	}
 	if err != nil {
 		fmt.Fprintln(command.Stderr, label+": prepared task or admission unavailable")
 		return ExitDenied
@@ -208,7 +226,7 @@ func (command Command) runtimeHostResidentStart(ctx context.Context, args []stri
 	if err != nil {
 		return ExitFailed
 	}
-	request := residentStartRequest{Attempt: attempt, Nonce: nonce, Workspace: control.Workspace, StateDir: control.StateDir, ConfigPath: configPath}
+	request := residentStartRequest{Attempt: attempt, Nonce: nonce, Workspace: control.Workspace, StateDir: control.StateDir, ConfigPath: configPath, CredentialFile: credentialFile}
 	return command.launchResidentChild(ctx, request, control)
 }
 
@@ -380,7 +398,7 @@ func (command Command) runtimeHostResidentChild(ctx context.Context, args []stri
 
 // runResidentChild 保有独立物理 lease，重核原预检、登记启动事实并在确切 GO 后进入原首启。
 func (command Command) runResidentChild(ctx context.Context, input, output, workspace, state *os.File, request residentStartRequest, scope app.TaskScope, control app.RuntimeHostControlScope) (code int) {
-	current, err := command.Service.PreviewResidentHostLaunch(ctx, scope, control, request.Attempt.HostID, request.Attempt.Selection)
+	current, err := command.previewResidentSelected(ctx, scope, control, request)
 	if err != nil || current != request.Attempt {
 		return ExitDenied
 	}
@@ -448,7 +466,7 @@ func (command Command) runResidentChild(ctx context.Context, input, output, work
 		return ExitDenied
 	}
 	scope.Config = cfg
-	current, err = command.Service.PreviewResidentHostLaunch(ctx, scope, control, hostID, current.Selection)
+	current, err = command.previewResidentSelected(ctx, scope, control, request)
 	if err != nil || current != request.Attempt {
 		return ExitDenied
 	}
@@ -466,7 +484,9 @@ func (command Command) runResidentChild(ctx context.Context, input, output, work
 	_ = workspace.Close()
 	_ = state.Close()
 	// 原准入与身份全部确认后才加载本机凭据；不接受前端或父进程携带的授权句柄。
-	app.LoadLocalCredentials()
+	if current.PilotDigest == "" {
+		app.LoadLocalCredentials()
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	watcherDone := make(chan struct{})
 	go func() {
@@ -481,11 +501,94 @@ func (command Command) runResidentChild(ctx context.Context, input, output, work
 		return ExitCancelled
 	}
 	selection := current.Selection
-	view, runErr := command.Service.StartManualHostPreparedTaskWithLaunchRecord(runCtx, scope, selection.Task,
-		app.PreparedTaskFirstStartOptions{Revision: selection.Revision, WorkflowID: app.WorkflowID(selection.Workflow), DefinitionRevision: selection.DefinitionRevision}, hostID)
+	var view app.TaskView
+	var runErr error
+	if current.PilotDigest != "" {
+		view, runErr = command.Service.StartResidentMiniMaxPilotWorkerV1(runCtx, scope, control, lease, base, root, current, digest, request.CredentialFile)
+	} else {
+		view, runErr = command.Service.StartManualHostPreparedTaskWithLaunchRecord(runCtx, scope, selection.Task,
+			app.PreparedTaskFirstStartOptions{Revision: selection.Revision, WorkflowID: app.WorkflowID(selection.Workflow), DefinitionRevision: selection.DefinitionRevision}, hostID)
+	}
+
 	code = command.reportTaskExecution("resident-host", false, view, runErr)
 	if err := app.WriteResidentHostResult(base, root, current, digest, code); err != nil && code == ExitOK {
 		return ExitFailed
 	}
 	return code
+}
+
+func (command Command) previewResidentSelected(ctx context.Context, scope app.TaskScope, control app.RuntimeHostControlScope, r residentStartRequest) (app.ResidentHostLaunchAttempt, error) {
+	if r.Attempt.PilotDigest != "" {
+		return command.Service.PreviewResidentMiniMaxPilotLaunchV1(ctx, scope, control, r.Attempt.HostID, r.Attempt.Selection, r.Attempt.PilotDigest, r.CredentialFile)
+	}
+	if r.CredentialFile != "" {
+		return app.ResidentHostLaunchAttempt{}, app.ErrTaskConflict
+	}
+	return command.Service.PreviewResidentHostLaunch(ctx, scope, control, r.Attempt.HostID, r.Attempt.Selection)
+}
+
+func (command Command) runtimeHostResidentMiniMaxCommand(ctx context.Context, kind string, args []string) int {
+	if kind == "minimax-start" {
+		return command.runtimeHostResidentStartSelected(ctx, args, true)
+	}
+	flags := command.appFlags("runtime-host service "+kind, "Usage: cairn runtime-host service "+kind+" [flags] [task]")
+	probe := kind == "minimax-probe" || kind == "minimax-probe-review"
+	var credential, digest string
+	var rev, defRev *uint64
+	var wid *string
+	if kind == "minimax-probe" {
+		flags.StringVar(&digest, "provider-review-digest", "", "exact provider review digest")
+	}
+	if !probe {
+		flags.StringVar(&credential, "credential-file", "", "explicit private credential file")
+		rev = flags.Uint64("revision", 0, "task revision")
+		wid = flags.String("workflow-id", "", "workflow ID")
+		defRev = flags.Uint64("definition-revision", 0, "definition revision")
+	}
+	if kind == "minimax-reserve" {
+		flags.StringVar(&digest, "pilot-digest", "", "exact pilot review digest")
+	}
+	argc := 1
+	if probe {
+		argc = 0
+	}
+	if !flags.parse(args, argc) {
+		return ExitUsage
+	}
+	control, err := app.ResolveRuntimeHostControlScope(flags.workspace, flags.stateDir)
+	if err != nil {
+		return ExitUsage
+	}
+	conf, err := residentConfigPath(flags.configPath)
+	if err != nil {
+		return ExitUsage
+	}
+	flags.workspace, flags.stateDir, flags.configPath = control.Workspace, control.StateDir, conf
+	scope, err := command.taskScope(flags)
+	if err != nil {
+		return ExitUsage
+	}
+	var value any
+	if probe {
+		if kind == "minimax-probe-review" {
+			value, err = app.ReviewResidentMiniMaxProviderV1(scope)
+		} else {
+			value, err = command.Service.ProbeResidentMiniMaxProviderV1(ctx, scope, digest)
+		}
+	} else {
+		selection := app.RuntimeHostSelectedTask{Task: app.TaskID(flags.Arg(0)), Revision: *rev, Workflow: *wid, DefinitionRevision: *defRev}
+		if kind == "minimax-review" {
+			value, err = command.Service.ReviewResidentMiniMaxPilotV1(ctx, scope, selection, credential)
+		} else {
+			value, err = command.Service.ReserveResidentMiniMaxPilotV1(ctx, scope, selection, credential, digest)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(command.Stderr, "resident MiniMax pilot refused or unconfirmed")
+		return ExitDenied
+	}
+	if json.NewEncoder(command.Stdout).Encode(value) != nil {
+		return ExitFailed
+	}
+	return ExitOK
 }

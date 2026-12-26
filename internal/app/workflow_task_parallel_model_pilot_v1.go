@@ -768,13 +768,13 @@ type TaskParallelModelPilotProbeV1 struct {
 }
 
 func (service Service) CheckTaskParallelModelPilotProviderV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string) (TaskParallelModelPilotProbeV1, error) {
-	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, false)
+	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, false, nil)
 }
 
 // CheckTaskParallelDecisionThroughReviewProviderV2 仅新显式高输出路由执行一次原双程准入探测。
 // 完成后仍需独立 ConfirmProviderAdmission，探测不授权工作流或工具。
 func (service Service) CheckTaskParallelDecisionThroughReviewProviderV2(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string) (TaskParallelModelPilotProbeV1, error) {
-	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, true)
+	return service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, expectedDigest, true, nil)
 }
 
 func selectedTaskParallelPilotProviderReviewV1(scope TaskScope, route string, high bool) (TaskParallelModelPilotProviderReviewV1, error) {
@@ -787,7 +787,11 @@ func selectedTaskParallelPilotProviderReviewV1(scope TaskScope, route string, hi
 	return ReviewTaskParallelModelPilotProviderV1(scope, route)
 }
 
-func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string, high bool) (TaskParallelModelPilotProbeV1, error) {
+func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, expectedDigest string, high bool, wrap func(ports.Provider) ports.Provider) (TaskParallelModelPilotProbeV1, error) {
+	// 专属保留状态不能借普通 probe 生成同一入场回执。
+	if residentMiniMaxScopeRequiredV1(scope.StateDir) && wrap == nil {
+		return TaskParallelModelPilotProbeV1{}, ErrTaskConflict
+	}
 	actual, err := selectedTaskParallelPilotProviderReviewV1(scope, review.Route, high)
 	if err != nil || actual != review || expectedDigest != review.Digest || !validIssueDigest(expectedDigest) || service.NewProvider != nil || ctx.Err() != nil {
 		return TaskParallelModelPilotProbeV1{}, ErrTaskConflict
@@ -807,7 +811,11 @@ func (service Service) checkTaskParallelModelPilotProviderSelectedV1(ctx context
 	defer reserved.Close()
 	audit := &taskParallelPilotAuditV1{}
 	result, err := service.checkProviderWithFactory(ctx, CheckProviderOptions{Config: scope.Config, Workspace: scope.Workspace, StateDir: scope.StateDir, ProbeTools: true}, func(cfg config.Config, _ string) (ports.Provider, error) {
-		return providerFor(cfg, review, "probe", taskParallelModelPilotProbeCapV1, audit, secret)
+		client, err := providerFor(cfg, review, "probe", taskParallelModelPilotProbeCapV1, audit, secret)
+		if err != nil || wrap == nil {
+			return client, err
+		}
+		return wrap(client), nil
 	})
 	if result.Error != "" {
 		result.Error = "reviewed model pilot probe failed"

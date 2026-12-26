@@ -41,8 +41,9 @@ type EventSink func(domain.Event)
 
 // Service 组合应用层用例所需的可替换 Provider 构造器。
 type Service struct {
-	NewProvider func(config.Config) (ports.Provider, error)
-	liveness    *operationLiveness
+	residentMiniMaxPermit *residentMiniMaxMutationPermitV1
+	NewProvider           func(config.Config) (ports.Provider, error)
+	liveness              *operationLiveness
 	// isolatedRehearsal 禁止合成排练读取宿主规约，仅由固定入口设置。
 	isolatedRehearsal bool
 	// goalWorkerMemory 只由显式目标首启参考入口设置；不随普通 Service 调用传递。
@@ -224,6 +225,9 @@ func (service Service) Run(ctx context.Context, options RunOptions) (RunResult, 
 
 // run 复用正常运行入口，在持有工作区锁且全部创建前置校验通过后允许应用能力绑定创建事件。
 func (service Service) run(ctx context.Context, options RunOptions, bind func(*Boot, *domain.EventDraft) error) (outcome RunResult, err error) {
+	if err := service.rejectResidentMiniMaxGenericRun(options); err != nil {
+		return RunResult{}, err
+	}
 	if options.taskParallelV2 != nil {
 		if err := options.taskParallelV2.validateOptions(options); err != nil {
 			return RunResult{}, err
