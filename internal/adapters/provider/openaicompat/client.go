@@ -1,3 +1,8 @@
+// [INPUT]: 模型消息及本次尝试的剩余输出额度。
+// [OUTPUT]: openaicompat 协议流，按应用层策略限制发送次数。
+// [POS]: 只转换协议，不创建运行或分配新的预算。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package openaicompat
 
 import (
@@ -200,6 +205,13 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 	payload := chatRequest{Model: request.Model, Messages: toOpenAIMessages(request.Messages), Tools: toOpenAITools(request.Tools), Stream: true, StreamOptions: &streamOptions{IncludeUsage: true}}
 	if err := applyGeneration(&payload, client.Generation); err != nil {
 		return &ProviderError{Kind: "invalid_request", Cause: err}
+	}
+	var limit int
+	if payload.MaxTokens != nil {
+		limit = *payload.MaxTokens
+	}
+	if bounded := ports.BoundModelOutput(ctx, limit); bounded > 0 {
+		payload.MaxTokens = &bounded
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

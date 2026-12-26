@@ -1,3 +1,8 @@
+// [INPUT]: 模型消息及本次尝试的剩余输出额度。
+// [OUTPUT]: geminigen 协议流，按应用层策略限制发送次数。
+// [POS]: 只转换协议，不创建运行或分配新的预算。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // Package geminigen 将 Google Gemini GenerateContent API（官方文档
 // ai.google.dev/api/generate-content，2026-10-18 冻结）的流式响应适配为
 // ports.Provider。独立线协议：contents/parts（text/functionCall/functionResponse）
@@ -35,6 +40,8 @@ type Client struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	// DisableRetry 由应用层启用，每次准入只发送一次。
+	DisableRetry bool
 	// MaxOutputTokens 为可选输出上限；0 表示不发送。
 	MaxOutputTokens int
 	// TemperatureMilli/TopPMilli 为显式采样参数；nil 表示不发送。
@@ -92,6 +99,7 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 	if system := extractGeminiSystem(request.Messages); system != "" {
 		payload.SystemInstruction = &content{Role: "system", Parts: []part{{Text: system}}}
 	}
+	client.MaxOutputTokens = ports.BoundModelOutput(ctx, client.MaxOutputTokens)
 	if err := applyGeneration(&payload, client); err != nil {
 		return &ProviderError{Kind: "invalid_request", Cause: err}
 	}
@@ -124,7 +132,7 @@ func (client Client) Stream(ctx context.Context, request ports.ModelRequest, emi
 			return nil
 		}
 		var providerError *ProviderError
-		if semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
+		if client.DisableRetry || semantic || ctx.Err() != nil || attempt == 2 || !errors.As(err, &providerError) || !providerError.Retryable {
 			return err
 		}
 		timer := time.NewTimer(retryDelay(providerError.RetryAfter, attempt))

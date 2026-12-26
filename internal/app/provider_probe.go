@@ -1,3 +1,8 @@
+// [INPUT]: 有效配置与显式状态目录。
+// [OUTPUT]: 共享两程输出上限、带独立发送回执的模型准入证据。
+// [POS]: 普通探测不复用专属试点的准入或权限。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // provider_probe.go 把 Provider 合同探测的适配器装配与证据落盘收口到应用层，
 // CLI/TUI 只消费非敏感结论，不再直接构造协议客户端。
 //
@@ -13,6 +18,7 @@ import (
 	"github.com/fxbin/cairn/internal/adapters/provider/openaicompat"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
+	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
 	"github.com/fxbin/cairn/internal/runtime/provider"
 )
@@ -79,7 +85,7 @@ type CheckProviderOptions struct {
 // 将观测落盘为内容寻址证据。装配与协议细节不出应用层；落盘失败只报告在
 // Evidence 错误里，不改变探测结论。
 func (service Service) CheckProvider(ctx context.Context, options CheckProviderOptions) (ProviderProbeResult, error) {
-	return service.checkProviderWithFactory(ctx, options, service.provider)
+	return service.checkProviderWithFactory(ctx, options, service.withModelState(options.StateDir).provider)
 }
 
 // checkProviderWithFactory 复用原探测及证据合同；专属入口可收紧真实传输而不改变普通入口。
@@ -149,7 +155,22 @@ func (service Service) checkProviderWithFactory(ctx context.Context, options Che
 	textSeen := false
 	var toolCalls []ports.ToolCall
 	var stopReason string
-	eventsErr := client.Stream(ctx, request, func(event ports.ModelEvent) error {
+	remaining := configuration.Budget.MaxOutputTokens
+	probeContext := func() context.Context {
+		return ports.WithModelAttempt(ctx, ports.ModelAttempt{ID: domain.NewAttemptID(), RemainingOutput: remaining})
+	}
+	// 两程共用一次配置预算。只扣实际用量，不把剩余额度写回配置。
+	charge := func(usage *ports.Usage) error {
+		if configuration.Budget.MaxOutputTokens <= 0 || usage == nil {
+			return nil
+		}
+		if usage.CompletionTokens < 0 || usage.CompletionTokens > remaining {
+			return &ports.BudgetExceededError{Dimension: "output_tokens"}
+		}
+		remaining -= usage.CompletionTokens
+		return nil
+	}
+	eventsErr := client.Stream(probeContext(), request, func(event ports.ModelEvent) error {
 		switch event.Kind {
 		case ports.TextDelta:
 			textSeen = true
@@ -158,6 +179,9 @@ func (service Service) checkProviderWithFactory(ctx context.Context, options Che
 				toolCalls = append(toolCalls, *event.ToolCall)
 			}
 		case ports.UsageEvent:
+			if err := charge(event.Usage); err != nil {
+				return err
+			}
 			result.UsageStreamed = true
 		case ports.Done:
 			stopReason = event.StopReason
@@ -204,13 +228,22 @@ func (service Service) checkProviderWithFactory(ctx context.Context, options Che
 	secondTextSeen := false
 	secondToolCalls := 0
 	secondStopReason := ""
-	secondErr := client.Stream(ctx, secondLeg, func(event ports.ModelEvent) error {
+	if configuration.Budget.MaxOutputTokens > 0 && remaining == 0 {
+		result.Result = ProviderProbeFail
+		result.Error = "provider probe output budget exhausted"
+		result.ToolRoundtrip = ToolRoundtripSecondLegFailed
+		return service.finishProviderProbe(options, result)
+	}
+	secondErr := client.Stream(probeContext(), secondLeg, func(event ports.ModelEvent) error {
 		switch event.Kind {
 		case ports.TextDelta:
 			secondTextSeen = true
 		case ports.ToolCallEvent:
 			secondToolCalls++
 		case ports.UsageEvent:
+			if err := charge(event.Usage); err != nil {
+				return err
+			}
 			result.UsageStreamed = true
 		case ports.Done:
 			if event.StopReason != "" {

@@ -97,7 +97,9 @@ provider_admission.go: ProviderAdmission 将确认绑定到证据与请求画像
 provider_credential.go: ProviderCredential 按受限来源装载密钥。输出不回显凭据值。
 provider_credential_test.go: 回归 ProviderCredential 按受限来源装载密钥。输出不回显凭据值。
 provider_probe.go: ProviderProbe 保存协议探测证据。目录建议不构成能力验证。
-providerfactory.go: ProviderFactory 根据有效协议构造适配器。生成参数保持显式配置。 旧 pilot 的 2048 上限及入口不变；经原审阅的新专属直连高预算工厂仅接受显式固定档，不退回旧路径或扩大执行权限。
+model_send.go: 内置模型普通传输按尝试独占写意图。HTTP 状态只证明收到响应头，不推断计费或运行终态。
+model_send_test.go: 四协议拒绝重复发送、重定向和回执路径冲突。核验输出限额及脱敏。
+providerfactory.go: ProviderFactory 按协议构造适配器。禁重试与跟随重定向。每轮按剩余预算收紧输出。 旧 pilot 的 2048 上限及入口不变；经原审阅的新专属直连高预算工厂仅接受显式固定档，不退回旧路径或扩大执行权限。
 queue.go: Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 queue_test.go: 回归 Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
@@ -188,7 +190,8 @@ task_planner_candidate.go: 基于精确任务版本复核外部规划文本；�
 task_goal_fanout.go: 在不同已准备目标工作区依原锁与本机准入并行运行首个 Worker；下游验证、人审及重试均不自动推进。
 task_goal_prepare.go: 冷定位复用目标首启核验并返回原准备修订，区分待挂接和原清单已挂接但未首派发；显式准备在工作区锁内重验下一项，只读定位不派发。
 task_goal_complete.go: 持锁核对固定清单、前缀与当前项，复用单任务工作流验收，不启动下一项。
-task_goal_worker_memory.go: 明确准备后的单项历史参考，按原批次、来源与目标首启摘要重验；只在显式首次 Worker 绑定时进入已有前情。
+task_goal_worker_memory_replan_test.go: 核对等位末项替换的目标、原前缀和审查来源。
+task_goal_worker_memory.go: 明确准备后的单项历史参考，按原批次、来源与目标首启摘要重验；只在显式首次 Worker 绑定时进入已有前情。 --replanned-from 仅核验最后一项未启动的等位替换，要求已验收前缀及目标标准不变。
 task_goal_memory_lineage.go: 显式核验旧交接完整已验收前缀与尾锚；普通只读审阅与明确准备后的首启参考分门，不扩大授权。
 task_goal_memory_review.go: 显式比较同一目标已验收前驱的本地有效记忆和下一份冻结合同；可按摘要重核并作为准备护栏，不注入模型。 摘要重核后可显式读取精确匹配标准的复验清单。 可显式核对指定标准的差异并限制展示范围。
 task_goal_handoff.go: 从交接文件重核并投影视图，可从同次扫描取得首个可审项的只读准入；打包有界清单和本次重验进度，或按原清单刷新检查点的已验收前缀下限，不移交授权。
@@ -363,8 +366,10 @@ workflow_bounded_operation_grant_v2_darwin.go: Darwin 专属同进程 Host 准�
 workflow_bounded_operation_grant_v2_unsupported.go: 非支持平台明确拒绝原生有界同意及运行入口，不回退通用授权。
 runtime_host_bounded_close_v1.go: 专属原生限定 Host 在已存在物理 dispatch gate 内先核对生命周期取消标记再独占关闭；迟到停止或不可信锁失败关闭，不进入任务/权限。
 runtime_host_resident_v1.go: 居留宿主仅独占登记原准备意图、派发尝试和执行器返回；不发放授权或推断 Task/Goal 终态。
+runtime_host_resident_budget_darwin.go: 驻留准入按请求独占写入发送意图。Worker 与两次准入共用冻结输出预算。
+runtime_host_resident_budget_darwin_test.go: 离线核对预算、断线不重派与意图损坏。
+runtime_host_resident_minimax_probe_darwin_v2.go: 两次准入用量与发送摘要绑定到严格回执。旧回执不授予新执行权限。
 runtime_host_resident_minimax_v1.go / runtime_host_resident_minimax_darwin_v1.go / runtime_host_resident_minimax_transport_darwin_v1.go / _unsupported_v1.go: 独立 Darwin 有界居留试点，私有保留和原始工作区/宿主/Worker 绑定，显式准入与单次发送回执；不自动恢复、重发、推进下游或验收。
-runtime_host_resident_minimax_probe_darwin_v2.go: 专属两腿无副作用探测精确工具、参数、消息与结果语义，严格完成另行持久绑定原领取和准入证据；拒绝旧通用证据与异常重发。
 runtime_host_decision_through_review_bounded_v3.go: 新独立 Host ownership/专属有界授权句柄和实际工作流启动绑定，不注册普通控制或自动启动。
 workflow_worker_decision_through_review_bounded_v3.go: 独立 schema7 双根、决策、固定双槽审批与独立 Reviewer，停待人工验收，不完成 Task/Goal、注入 Memory 或自动派发。
 workflow_worker_decision_through_review_bounded_run_v3.go: 新媒体专属真实 Run 领取绑定和原物理请求回读，保留原派发与资源界限。
