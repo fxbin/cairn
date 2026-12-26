@@ -1,4 +1,4 @@
-// [INPUT]: 仅原生明确选择的非密钥冻结验收包与当前工作区、原审阅和人工选择。
+// [INPUT]: 经 App 读取工作流合同。仅原生明确选择的非密钥冻结验收包与当前工作区、原审阅和人工选择。
 // [OUTPUT]: 专属实际冷核报告与 Task 完成回执，不提供普通运行或其他 Task 的控制。
 // [POS]: 不查默认配置、不扫描状态、不解析凭据、不启动 Host/模型；HTTP 在解析前拒绝。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,8 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -22,10 +20,8 @@ import (
 
 	"github.com/fxbin/cairn/internal/app"
 	"github.com/fxbin/cairn/internal/canonicaljson"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
-	"github.com/fxbin/cairn/internal/runtime/credential"
 )
 
 const (
@@ -75,8 +71,8 @@ type DecisionAcceptanceRef struct {
 type DecisionAcceptanceRunView struct {
 	StepID           string                "json:\"step_id\""
 	RunID            string                "json:\"run_id\""
-	CreationAnchor   workflow.RunAnchor    "json:\"creation_anchor\""
-	RunHead          workflow.RunAnchor    "json:\"run_head\""
+	CreationAnchor   app.WorkflowRunAnchor "json:\"creation_anchor\""
+	RunHead          app.WorkflowRunAnchor "json:\"run_head\""
 	ModelRequests    uint64                "json:\"model_requests\""
 	PhysicalRequests uint64                "json:\"physical_requests\""
 	OutputRef        DecisionAcceptanceRef "json:\"output_ref\""
@@ -168,18 +164,11 @@ func studioDecisionScope(req DecisionAcceptanceBundleRequest) (studioDecisionAcc
 	norm, err := canonicaljson.NormalizeObjectMembers(rawHandoff)
 	if err != nil || !bytes.Equal(norm, rawHandoff) || fmt.Sprintf("sha256:%x", sha256.Sum256(rawHandoff)) != launch.Prepared.HandoffSHA256 ||
 		launch.Version != 2 || !studioDecisionDigest(launch.Digest) || launch.ModelRequestCap != 6 ||
-		!workflow.IsTaskParallelDecisionDeliveryWorkflowIDV2(launch.Prepared.WorkflowID) {
+		!app.IsDecisionReviewWorkflowV2(launch.Prepared.WorkflowID) {
 		return bundle, scope, launch, bad
 	}
 	cfg := bundle.Config
-	u, err := url.Parse(cfg.Provider.BaseURL)
-	// 名称是原凭据引用，而非实际密钥。此处不通过任何凭据/环境装载器访问它。
-	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || net.ParseIP(u.Hostname()) != nil ||
-		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.RawPath != "" || u.Opaque != "" ||
-		credential.ValidateEnvReference(cfg.Provider.APIKeyEnv) != nil || len(cfg.Resolution) != 0 || len(cfg.Modes) != 0 ||
-		cfg.Provider.Use != "" || len(cfg.Provider.Presets) != 0 || cfg.MCP != nil || cfg.Skills != nil ||
-		len(cfg.Policy.EnvAllow) != 0 || len(cfg.Hooks) != 0 || cfg.Prompt != (config.PromptConfig{}) ||
-		config.Validate(cfg) != nil || cfg.Fingerprint() != launch.Provider.ConfigFingerprint ||
+	if !app.ValidDecisionReviewConfig(cfg) || cfg.Fingerprint() != launch.Provider.ConfigFingerprint ||
 		cfg.Fingerprint() != launch.Prepared.Identity.BaseConfigFingerprint ||
 		(launch.Provider.Route != app.TaskParallelModelPilotDirectV1 && launch.Provider.Route != app.TaskParallelDecisionThroughReviewDirectV2) {
 		return bundle, scope, launch, bad
@@ -210,7 +199,7 @@ func studioDecisionReviewView(b studioDecisionAcceptanceBundle, launch app.Worke
 		r.Evidence.WorkflowID != string(r.WorkflowID) || r.RunCount != 5 || len(r.Runs) != 5 || r.ActualModelRequests != 6 {
 		return out, errInvalid("verified task acceptance evidence unavailable")
 	}
-	markerSHA, markerBytes := workflow.TaskParallelDecisionDeliveryExpectedMarkerV2()
+	markerSHA, markerBytes := app.DecisionReviewMarkerV2()
 	ref, ok := studioDecisionRef(r.ReportRef)
 	if !ok || ref.MediaType != "application/json" || ref.Bytes > 64<<10 || r.MarkerSHA256 != markerSHA || r.MarkerBytes != markerBytes {
 		return out, errInvalid("verified task acceptance evidence unavailable")

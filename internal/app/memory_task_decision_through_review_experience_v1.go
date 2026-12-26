@@ -1,4 +1,4 @@
-// [INPUT]: 明确专属已接受来源、原交接及启动选择、独立标准、目标只读分析与确认摘要。
+// [INPUT]: 宿主控制用例提供本机身份核验。明确专属已接受来源、原交接及启动选择、独立标准、目标只读分析与确认摘要。
 // [OUTPUT]: 一条有到期/撤销约束的历史标准制品，及独立无工具 Run 的精确前情引用。
 // [POS]: 不进入通用 Memory、Goal 调度或 Task 验收；不授予工具、执行或任务权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -252,7 +253,7 @@ func decisionExperienceRootV1(scope TaskScope, hash string, create bool) (*os.Ro
 	}
 	defer parent.Close()
 	fi, err := parent.Stat(".")
-	if err != nil || !os.SameFile(fi, physical.stateInfo) {
+	if err != nil || !os.SameFile(fi, hostctrl.StateIdentity(physical)) {
 		return nil, ErrStateCorrupt
 	}
 	name := "decision-experience-v1-" + strings.TrimPrefix(hash, "sha256:")
@@ -436,7 +437,7 @@ func decisionExperienceTargetScopeV1(source TaskScope, target DecisionExperience
 	}
 	for _, a := range []string{source.Workspace, source.StateDir} {
 		for _, b := range []string{scope.Workspace, scope.StateDir} {
-			if runtimeHostControlPathWithin(a, b) || runtimeHostControlPathWithin(b, a) {
+			if hostctrl.PathWithin(a, b) || hostctrl.PathWithin(b, a) {
 				return empty, "", ErrTaskConflict
 			}
 		}

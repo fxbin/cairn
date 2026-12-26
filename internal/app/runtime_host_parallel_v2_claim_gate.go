@@ -1,4 +1,4 @@
-// [INPUT]: 原单任务宿主控制根、精确 V2 计划模式与选择坐标，以及已授权的有界领取消费方。
+// [INPUT]: 宿主控制用例提供本机身份核验。原单任务宿主控制根、精确 V2 计划模式与选择坐标，以及已授权的有界领取消费方。
 // [OUTPUT]: 与原停止请求互斥的领取提交机会及创建来源摘要，不签发任务、Run 或 Provider 权限。
 // [POS]: 无通用执行路由；调用方必须另行验证真实 Task、Goal、冻结定义和唯一持久领取。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
@@ -43,7 +44,7 @@ func OpenRuntimeHostParallelV2ClaimGate(ctx context.Context, workspace, stateDir
 	digest, ok := strings.CutPrefix(selection.Workflow, runtimeHostParallelV2WorkflowPrefix)
 	raw, decodeErr := hex.DecodeString(digest)
 	if root == nil || !ValidRuntimeHostControlID(hostID) || planMode != runtimeHostParallelV2PlanMode ||
-		!validRuntimeHostSelection(selection) || !ok || decodeErr != nil || len(raw) != sha256.Size ||
+		!hostctrl.ValidSelection(selection) || !ok || decodeErr != nil || len(raw) != sha256.Size ||
 		hex.EncodeToString(raw) != digest {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
@@ -51,7 +52,7 @@ func OpenRuntimeHostParallelV2ClaimGate(ctx context.Context, workspace, stateDir
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRuntimeHostParallelV2Control, err)
 	}
-	if filepath.Clean(root.Name()) != filepath.Join(scope.StateDir, scope.dir, hostID) {
+	if filepath.Clean(root.Name()) != hostctrl.ControlPath(scope, hostID) {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	base, err := scope.OpenRuntimeHostControlBase(false)
@@ -67,7 +68,7 @@ func OpenRuntimeHostParallelV2ClaimGate(ctx context.Context, workspace, stateDir
 	if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
-	selectionInfo, err := root.Lstat(runtimeHostSelectionFile)
+	selectionInfo, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
@@ -123,7 +124,7 @@ func (gate *RuntimeHostParallelV2ClaimGate) check(ctx context.Context) error {
 	if !gate.sameControlFiles() {
 		return ErrRuntimeHostParallelV2Control
 	}
-	view, err := readHostServiceObservation(gate.root, gate.hostID)
+	view, err := hostctrl.ReadObservation(gate.root, gate.hostID)
 	if err != nil || view.ScopeRecorded || view.SelectedTask == nil || *view.SelectedTask != gate.selection || !gate.sameControlFiles() {
 		return ErrRuntimeHostParallelV2Control
 	}
@@ -137,7 +138,7 @@ func (gate *RuntimeHostParallelV2ClaimGate) check(ctx context.Context) error {
 }
 
 func (gate *RuntimeHostParallelV2ClaimGate) sameControlFiles() bool {
-	si, err := gate.root.Lstat(runtimeHostSelectionFile)
+	si, err := gate.root.Lstat(hostctrl.SelectionFile)
 	if err != nil || !si.Mode().IsRegular() || si.Mode().Perm() != 0600 || !os.SameFile(gate.selectionInfo, si) ||
 		si.Size() != gate.selectionInfo.Size() || !si.ModTime().Equal(gate.selectionInfo.ModTime()) {
 		return false

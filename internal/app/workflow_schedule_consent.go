@@ -1,4 +1,4 @@
-// [INPUT]: 用户显式确认预览摘要，或查询 / 撤销已有记录。
+// [INPUT]: 用户显式确认 schedule 预览摘要，或查询 / 撤销已有记录。
 // [OUTPUT]: 一次性确认状态与固定执行范围，不启动或派发任务。
 // [POS]: App 通过同工作区排他锁复验当前计划并保存确认事实。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fxbin/cairn/internal/app/schedule"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 )
@@ -45,7 +46,7 @@ func (service Service) AuthorizeWorkflowSchedule(ctx context.Context, scope Task
 	}
 	now := time.Now().UTC()
 	registration := verified.ScheduleRegistration
-	preview, err := buildWorkflowScheduleAuthorizationPreview(registration, expiresAt, now)
+	preview, err := schedule.PreviewAuthorization(registration, expiresAt, now)
 	if err != nil {
 		return WorkflowScheduleConsentView{}, err
 	}
@@ -124,7 +125,7 @@ func (service Service) RevokeWorkflowSchedule(ctx context.Context, scope TaskSco
 
 // projectScheduleConsent 重推导原确认的摘要，区分已记录、已过期和已撤销。
 func projectScheduleConsent(registration workflow.ScheduleRegistration, saved workflowsqlite.ScheduleConsent, now time.Time) (WorkflowScheduleConsentView, error) {
-	original, err := buildWorkflowScheduleAuthorizationPreview(registration, saved.ExpiresAt, saved.ConfirmedAt)
+	original, err := schedule.PreviewAuthorization(registration, saved.ExpiresAt, saved.ConfirmedAt)
 	if err != nil || original.ProposalDigest != saved.Digest {
 		return WorkflowScheduleConsentView{}, fmt.Errorf("%w: invalid schedule confirmation terms", ErrStateCorrupt)
 	}

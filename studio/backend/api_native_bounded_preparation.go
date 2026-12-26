@@ -1,4 +1,4 @@
-// [INPUT]: 明确选中的新 schema7 原已审交接、准入配置与 Task1 定位。
+// [INPUT]: App 限定配置校验。明确选中的新 schema7 原已审交接、准入配置与 Task1 定位。
 // [OUTPUT]: 只读准备审阅、唯一 Task2 CAS、原冻结启动包及冷核回执。
 // [POS]: 原生专属；不请求模型、凭据、Host 或认证，不恢复历史授权。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -77,7 +77,7 @@ func nativeBoundedPreparationScope(req NativeBoundedPreparationRequest) (nativeB
 		p.Version != 3 || p.Workspace != req.Workspace || !studioDecisionPath(p.StateDir) ||
 		filepath.Base(p.Workspace) != "workspace" || filepath.Base(p.StateDir) != "state" || filepath.Dir(p.Workspace) != filepath.Dir(p.StateDir) ||
 		!app.WorkflowDefinitionID(p.TaskID).Valid() || len(p.HandoffJSON) == 0 || len(p.HandoffJSON) > studioDecisionHandoffMax ||
-		!studioNativeBoundedConfigValid(p.Config) {
+		!app.ValidDecisionReviewConfig(p.Config) {
 		return p, app.TaskScope{}, bad
 	}
 	raw := []byte(p.HandoffJSON)

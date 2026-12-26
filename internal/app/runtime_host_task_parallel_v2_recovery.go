@@ -1,4 +1,4 @@
-// [INPUT]: 显式 V2 Task/Goal/Host 锚点、独立状态目录和冻结配置。
+// [INPUT]: 宿主控制用例提供本机身份核验。显式 V2 Task/Goal/Host 锚点、独立状态目录和冻结配置。
 // [OUTPUT]: 两轮一致的原领取、Journal 与控制回执只读观察；不判定宿主活性或推进权限。
 // [POS]: 独立冷查；不装配 Provider、不取得执行租约、不修复或恢复。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"slices"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/domain"
 )
@@ -142,7 +143,7 @@ func (service Service) readTaskParallelRecoveryObservationV2(ctx context.Context
 	if err != nil {
 		return taskParallelRecoveryObservationV2{}, err
 	}
-	_, stateInfo, err := resolveRuntimeHostControlDirectory(state)
+	_, stateInfo, err := hostctrl.ResolveDirectory(state)
 	sameControl := func(a, b os.FileInfo) bool {
 		if a == nil || b == nil {
 			return a == nil && b == nil
@@ -151,7 +152,7 @@ func (service Service) readTaskParallelRecoveryObservationV2(ctx context.Context
 	}
 	matchingControl := sameControl(first.baseInfo, second.baseInfo) && sameControl(first.hostInfo, second.hostInfo)
 	first.baseInfo, first.hostInfo, second.baseInfo, second.hostInfo = nil, nil, nil, nil
-	if err != nil || !os.SameFile(control.stateInfo, stateInfo) || !control.RuntimeHostWorkspaceUnchanged() || !matchingControl || !reflect.DeepEqual(first, second) {
+	if err != nil || !os.SameFile(hostctrl.StateIdentity(control), stateInfo) || !control.RuntimeHostWorkspaceUnchanged() || !matchingControl || !reflect.DeepEqual(first, second) {
 		return taskParallelRecoveryObservationV2{}, ErrTaskParallelRecoveryChangedV2
 	}
 	if err := ctx.Err(); err != nil {

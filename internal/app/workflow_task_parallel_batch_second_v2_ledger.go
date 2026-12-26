@@ -1,4 +1,4 @@
-// [INPUT]: 专属 schema4 原事件与冻结定义/批计划/前序来源/材料四份原字节。
+// [INPUT]: 兼容层认定的工作流世代。专属 schema4 原事件与冻结定义/批计划/前序来源/材料四份原字节。
 // [OUTPUT]: 私有类型分离的声明投影及精确链头和共有绑定、结算、收束的 schema4 CAS 适配。
 // [POS]: 不创建或领取、不决定人门、不证明 Task 已挂接或来源真实；未连接实际运行、恢复或公开状态。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -8,13 +8,12 @@ package app
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"time"
 
+	"github.com/fxbin/cairn/internal/app/internal/parallelcompat"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	workflowsqlite "github.com/fxbin/cairn/internal/capabilities/workflow/storage/sqlite"
 	"github.com/fxbin/cairn/internal/domain"
@@ -58,33 +57,13 @@ func (s *taskParallelExecutionStateV1) validSecondV2() bool {
 	return err == nil && digestErr == nil && wid == v.WorkflowID && digest == v.Created.ExecutionDigest
 }
 
-// taskParallelExecutionLedgerModeV2 先识别第二项保留子域，绝不降级成旧模式或接受混合制品。
+// taskParallelExecutionLedgerModeV2 保留历史损坏与任务冲突两种错误身份。
 func taskParallelExecutionLedgerModeV2(id workflow.ID, a taskParallelBatchSecondArtifactsV2) (string, error) {
-	if len(a.DefinitionJSON) == 0 {
+	mode, err := parallelcompat.Mode(id, a)
+	if errors.Is(err, parallelcompat.ErrArtifacts) {
 		return "", ErrStateCorrupt
 	}
-	if workflow.IsTaskParallelBatchSecondWorkflowIDV2(id) {
-		suffix := strings.TrimPrefix(string(id), workflow.TaskParallelBatchSecondWorkflowIDPrefixV2)
-		raw, err := hex.DecodeString(suffix)
-		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != suffix || suffix == workflow.GenesisHash ||
-			len(a.BatchPlanJSON) == 0 || len(a.SourceReceiptJSON) == 0 || len(a.MaterialJSON) == 0 {
-			return "", ErrStateCorrupt
-		}
-		return workflow.TaskParallelBatchSecondModeV2, nil
-	}
-	if len(a.SourceReceiptJSON) != 0 || len(a.MaterialJSON) != 0 {
-		return "", ErrStateCorrupt
-	}
-	if workflow.IsTaskParallelBatchWorkflowIDV1(id) {
-		if len(a.BatchPlanJSON) == 0 {
-			return "", ErrStateCorrupt
-		}
-		return workflow.TaskParallelBatchModeV1, nil
-	}
-	if !workflow.IsTaskParallelWorkflowIDV2(id) || len(a.BatchPlanJSON) != 0 {
-		return "", ErrTaskConflict
-	}
-	return workflow.TaskParallelPlanMode, nil
+	return mode, err
 }
 
 // readTaskParallelExecutionLedgerV2 是私有显式世代分流；旧模式继续原入口，第二项完整原链由 schema4 Store 核验。

@@ -1,4 +1,4 @@
-// [INPUT]: 显式选中的已保存配方、可选冻结草案、周期规则和精确独立确认。
+// [INPUT]: 经 App 读取工作流合同。显式选中的已保存配方、可选冻结草案、周期规则和精确独立确认。
 // [OUTPUT]: 按原配方查看、准备确认或撤销有限周期，不启动运行。
 // [POS]: 桌面桥复用 App 审阅和持久授权；不拥有独立运行时。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // RecurringScheduleLookup 锚定当前工作区和用户写入的系列 ID。
@@ -59,7 +58,7 @@ type RecurringScheduleDesktopView struct {
 
 // recurringDesktopScope 验证身份并复用桌面工作区解析。
 func recurringDesktopScope(request RecurringScheduleLookup) (app.TaskScope, error) {
-	if !workflow.DefinitionID(request.SeriesID).Valid() || !workflow.DefinitionID(request.TaskID).Valid() {
+	if !app.WorkflowDefinitionID(request.SeriesID).Valid() || !app.WorkflowDefinitionID(request.TaskID).Valid() {
 		return app.TaskScope{}, errInvalid("invalid series_id or task_id")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, request.StateDir)
@@ -137,7 +136,7 @@ func (service *Service) ReadRecurringAutomation(ctx context.Context, request Rec
 		return RecurringScheduleDesktopView{}, err
 	}
 	if view.Terms.TaskID != app.TaskID(request.TaskID) {
-		return RecurringScheduleDesktopView{}, workflow.ErrConflict
+		return RecurringScheduleDesktopView{}, app.ErrWorkflowDefinitionConflict
 	}
 	return recurringDesktopView(view), nil
 }
@@ -145,7 +144,7 @@ func (service *Service) ReadRecurringAutomation(ctx context.Context, request Rec
 // RevokeRecurringAutomation 绑定同一任务与摘要，在 App 中撤销后不会重发。
 func (service *Service) RevokeRecurringAutomation(ctx context.Context, request RecurringScheduleLookup) (RecurringScheduleDesktopView, error) {
 	if request.Digest == "" {
-		return RecurringScheduleDesktopView{}, workflow.ErrConflict
+		return RecurringScheduleDesktopView{}, app.ErrWorkflowDefinitionConflict
 	}
 	if _, err := service.ReadRecurringAutomation(ctx, request); err != nil {
 		return RecurringScheduleDesktopView{}, err

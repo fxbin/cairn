@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fxbin/cairn/internal/app/internal/pilot"
 	"github.com/fxbin/cairn/internal/ports"
 )
 
@@ -47,7 +48,7 @@ func TestResidentProbeDurableBeforeSend(t *testing.T) {
 	}
 	defer root.Close()
 	claim, err := taskParallelPilotProbeClaimBytesV1(review)
-	if err != nil || taskParallelPilotWriteReceiptV1(root, modelPilotProbeClaimFileV1, claim) != nil {
+	if err != nil || pilot.WriteReceipt(root, modelPilotProbeClaimFileV1, claim) != nil {
 		t.Fatal("无法建立测试领取")
 	}
 	const first = `{"model":"MiniMax-M3.1-Flash","max_tokens":16384}`

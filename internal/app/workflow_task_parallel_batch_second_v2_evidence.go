@@ -1,4 +1,4 @@
-// [INPUT]: 原冻结第二项的四制品原字节、独立 schema4 完整事件声明、明确领取节点。
+// [INPUT]: 兼容层的世代合同。原冻结第二项的四制品原字节、独立 schema4 完整事件声明、明确领取节点。
 // [OUTPUT]: 第二项专属预期 RunLink/Program 媒体、唯一 research-a 前序应用和确定任务字节。
 // [POS]: 纯证据合同；不访问物理状态、保存制品、创建 Run/Task、签发权限或派发。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fxbin/cairn/internal/app/internal/parallelcompat"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/contract"
@@ -37,14 +38,8 @@ func isTaskParallelBatchSecondRunMediaV2(media string) bool {
 	return media == taskParallelBatchSecondRunMediaTypeV2 || media == taskParallelBatchSecondProgramMediaTypeV2
 }
 
-// taskParallelBatchSecondArtifactsV2 是由将来显式入口独立读取的原四制品输入。
-// 此纯合同不执行制品 IO，也不将输入的声明视为真实历史或准备授权。
-type taskParallelBatchSecondArtifactsV2 struct {
-	DefinitionJSON    []byte
-	BatchPlanJSON     []byte
-	SourceReceiptJSON []byte
-	MaterialJSON      []byte
-}
+// taskParallelBatchSecondArtifactsV2 使用统一世代选择合同，保持原字段顺序。
+type taskParallelBatchSecondArtifactsV2 = parallelcompat.Artifacts
 
 // TaskParallelBatchSecondResearchApplicationV2 固定唯一直接应用的能力内历史材料及实际应使用的任务字节。
 // 不存第二份材料原文、不授权、不声明 Provider 已经收到请求。
@@ -109,11 +104,9 @@ type TaskParallelBatchSecondStatusV2 struct {
 	ExecutionDigest string                                             `json:"execution_digest"`
 }
 
+// taskParallelBatchSecondIdentityFromCreatedV2 只从原创建事实取身份。
 func taskParallelBatchSecondIdentityFromCreatedV2(s *workflow.TaskParallelBatchSecondSnapshotV2) workflow.TaskParallelBatchSecondIdentityV2 {
-	p, b := s.Created, s.Created.Batch
-	return workflow.TaskParallelBatchSecondIdentityV2{WorkspaceHash: s.WorkspaceHash, TaskID: p.TaskID, AuthorizedRevision: p.AuthorizedRevision,
-		BatchPlanRef: b.BatchPlanRef, BatchPlanDomainDigest: b.BatchPlanDomainDigest, Ordinal: b.Ordinal, ReviewedPlanDigest: p.ReviewedPlanDigest,
-		Definition: p.Definition, ConfigFingerprint: p.BaseConfigFingerprint, TargetPinDigest: b.TargetPinDigest, RowCap: b.RowCap, TotalCap: b.TotalCap, Source: b.Source}
+	return parallelcompat.SecondIdentity(s)
 }
 
 // taskParallelBatchSecondPreparedDefinitionV2 复用唯一纯领域原四制品校验，不产生伪 Created。

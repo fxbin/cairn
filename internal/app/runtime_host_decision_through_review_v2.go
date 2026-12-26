@@ -1,4 +1,4 @@
-// [INPUT]: 显式新 schema6 任务选择、受支持的原本机 Host 控制及固定合成 Program 配置。
+// [INPUT]: 宿主控制用例提供本机身份核验。显式新 schema6 任务选择、受支持的原本机 Host 控制及固定合成 Program 配置。
 // [OUTPUT]: 原 Host 的专属入场门和程序沙箱前置核验；不签发执行、批准或恢复。
 // [POS]: 当前只允许 macOS 原生 Seatbelt 的隔离通过审阅模式，旧 schema1–5 路径不变。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/runtime/tools"
 )
@@ -61,11 +62,11 @@ func OpenRuntimeHostParallelDecisionDeliveryThroughReviewClaimGateV2(ctx context
 	}
 	tail, ok := strings.CutPrefix(selection.Workflow, workflow.TaskParallelDecisionDeliveryWorkflowIDPrefixV2)
 	raw, err := hex.DecodeString(tail)
-	if root == nil || !ValidRuntimeHostControlID(hostID) || !validRuntimeHostSelection(selection) || !ok || err != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
+	if root == nil || !ValidRuntimeHostControlID(hostID) || !hostctrl.ValidSelection(selection) || !ok || err != nil || len(raw) != 32 || hex.EncodeToString(raw) != tail || tail == workflow.GenesisHash {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	scope, err := ResolveRuntimeHostControlScope(workspace, stateDir)
-	if err != nil || filepath.Clean(root.Name()) != filepath.Join(scope.StateDir, scope.dir, hostID) {
+	if err != nil || filepath.Clean(root.Name()) != hostctrl.ControlPath(scope, hostID) {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
 	base, err := scope.OpenRuntimeHostControlBase(false)
@@ -81,7 +82,7 @@ func OpenRuntimeHostParallelDecisionDeliveryThroughReviewClaimGateV2(ctx context
 	if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
 		return nil, ErrRuntimeHostParallelV2Control
 	}
-	selectionInfo, err := root.Lstat(runtimeHostSelectionFile)
+	selectionInfo, err := root.Lstat(hostctrl.SelectionFile)
 	if err != nil {
 		return nil, ErrRuntimeHostParallelV2Control
 	}

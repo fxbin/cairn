@@ -1,4 +1,4 @@
-// [INPUT]: 新明确 roots-only V2 隔离首启的原真实 Task/Goal/Run 和私有控制根。
+// [INPUT]: 宿主控制用例提供本机身份核验。新明确 roots-only V2 隔离首启的原真实 Task/Goal/Run 和私有控制根。
 // [OUTPUT]: 成功研究波次静止与正常回调关闭的两份只读证据；不签发下一波权限。
 // [POS]: 不改变 V2 账本或预算，不恢复、不派发后续节点；证据绝非 Host generation 权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 
+	hostctrl "github.com/fxbin/cairn/internal/app/internal/host"
 	"github.com/fxbin/cairn/internal/canonicaljson"
 	"github.com/fxbin/cairn/internal/capabilities/task"
 	"github.com/fxbin/cairn/internal/capabilities/workflow"
@@ -246,7 +247,7 @@ func writeRuntimeHostV2ClosureReceipt(root *os.Root, name string, value any) ([]
 	if ds != nil || dc != nil {
 		return nil, nil, errors.Join(ds, dc)
 	}
-	actual, err := readHostReceipt(root, name, runtimeHostV2ClosureMaxBytes)
+	actual, err := hostctrl.ReadReceipt(root, name, runtimeHostV2ClosureMaxBytes)
 	live, st := root.Lstat(name)
 	if err != nil || st != nil || !validRuntimeHostV2EvidenceFile(info) || !validRuntimeHostV2EvidenceFile(live) || !os.SameFile(info, live) || !bytes.Equal(raw, actual) {
 		return nil, nil, errors.Join(ErrTaskConflict, err, st)
@@ -260,7 +261,7 @@ func closureReceiptV2[T any](root *os.Root, name string) (T, []byte, error) {
 	if err != nil || !validRuntimeHostV2EvidenceFile(info) {
 		return v, nil, errors.Join(ErrTaskConflict, err)
 	}
-	raw, err := readHostReceipt(root, name, runtimeHostV2ClosureMaxBytes)
+	raw, err := hostctrl.ReadReceipt(root, name, runtimeHostV2ClosureMaxBytes)
 	after, st := root.Lstat(name)
 	if st != nil || !validRuntimeHostV2EvidenceFile(after) || !os.SameFile(info, after) {
 		return v, nil, errors.Join(ErrTaskConflict, st)
@@ -353,7 +354,7 @@ func checkRuntimeHostV2ClosedIdentity(gate *RuntimeHostParallelV2ClaimGate) erro
 	if err != nil || !os.SameFile(own, ri) {
 		return ErrRuntimeHostParallelV2Control
 	}
-	obs, err := readHostServiceObservation(gate.root, gate.hostID)
+	obs, err := hostctrl.ReadObservation(gate.root, gate.hostID)
 	if err != nil || obs.SelectedTask == nil || *obs.SelectedTask != gate.selection || obs.ScopeRecorded || !obs.CloseRecorded || obs.StopRequestRecorded || !gate.sameControlFiles() {
 		return errors.Join(ErrRuntimeHostParallelV2Control, err)
 	}

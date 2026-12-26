@@ -1,4 +1,4 @@
-// [INPUT]: 原限定 schema7 冻结包、宿主标识与当前实际专属人工审阅摘要。
+// [INPUT]: 经 App 读取工作流合同。原限定 schema7 冻结包、宿主标识与当前实际专属人工审阅摘要。
 // [OUTPUT]: 冷核逐标准报告与独立 Task4 接受回执；保留 Goal 和 Workflow 未推进。
 // [POS]: 只接专属 App CAS，不接通用验收、运行或 Memory；未知提交不重发。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/contract"
 )
 
@@ -63,7 +62,7 @@ type studioBoundedAcceptanceAnchor struct {
 // boundedAcceptanceView 只在 App 已冷核真实报告、五个 Run 和原关闭宿主后投影。
 func boundedAcceptanceView(req NativeBoundedRunReadRequest, launch app.WorkerDecisionThroughReviewBoundedLaunchReviewV3, r app.WorkerDecisionThroughReviewBoundedAcceptanceReviewV3) (NativeBoundedAcceptanceView, error) {
 	var zero NativeBoundedAcceptanceView
-	expected := workflow.HostLaunchRecordV1{LaunchSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-host-launch-v1:"+req.HostID))), PreparedRevision: 2}
+	expected := app.HostLaunchRecordV1{LaunchSHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("cairn-host-launch-v1:"+req.HostID))), PreparedRevision: 2}
 	ref, ok := studioDecisionRef(r.ReportRef)
 	if r.Version != 3 || r.VisibleStatus != "waiting_human" || r.TaskRevision != 3 || r.GoalRevision != 1 ||
 		string(r.TaskID) != launch.Prepared.Identity.TaskID || string(r.GoalID) != launch.Prepared.Identity.GoalID || r.WorkflowID != launch.Prepared.WorkflowID ||

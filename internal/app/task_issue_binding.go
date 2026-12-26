@@ -13,7 +13,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"strings"
+
+	"github.com/fxbin/cairn/internal/app/review"
+	"github.com/fxbin/cairn/internal/contract"
 )
 
 // TaskIssueAnchor 由调用者独立选定，不从 PR 快照、任务正文或 Git 地址推断。
@@ -50,10 +52,8 @@ type TaskIssueObservation struct {
 	Status        string `json:"status"`
 }
 
-// validIssueDigest 拒绝不规范或全零的摘要，不解析任意文本。
-func validIssueDigest(value string) bool {
-	return prAuditDigest.MatchString(value) && strings.Trim(strings.TrimPrefix(value, "sha256:"), "0") != ""
-}
+// validIssueDigest 复用任务交付的非零摘要判定。
+func validIssueDigest(value string) bool { return contract.ValidEvidenceDigest(value) }
 
 // CheckTaskIssueBinding 重新采样严格本地交付证据；expected 为空时只生成待独立留存的候选。
 func (service Service) CheckTaskIssueBinding(ctx context.Context, scope TaskScope, id TaskID, head string, seq uint64, anchor TaskIssueAnchor, expected string) (TaskIssueObservation, error) {
@@ -63,9 +63,9 @@ func (service Service) CheckTaskIssueBinding(ctx context.Context, scope TaskScop
 // checkTaskIssueBinding 可额外要求已审任务的完整来源摘要；缺省只保留原有离线候选语义。
 func (service Service) checkTaskIssueBinding(ctx context.Context, scope TaskScope, id TaskID, head string, seq uint64, anchor TaskIssueAnchor, expected, requiredSourceDigest string) (TaskIssueObservation, error) {
 	var empty TaskIssueObservation
-	if anchor.Repository != prAuditProject || anchor.Issue == 0 || anchor.TaskRevision == 0 ||
+	if anchor.Repository != review.Repository || anchor.Issue == 0 || anchor.TaskRevision == 0 ||
 		!validIssueDigest(anchor.IssueRevision) || !validIssueDigest(anchor.ReviewedPlanDigest) ||
-		(expected != "" && !validIssueDigest(expected)) || !validPRAuditObject(head) || seq == 0 || id == "" {
+		(expected != "" && !validIssueDigest(expected)) || !review.ValidGitObject(head) || seq == 0 || id == "" {
 		return empty, errors.New("invalid_issue_binding_anchor")
 	}
 	local, err := service.checkTaskDelivery(ctx, scope, id, head, "", seq, &anchor)
@@ -78,7 +78,7 @@ func (service Service) checkTaskIssueBinding(ctx context.Context, scope TaskScop
 		local.Projection != "" || local.Omitted != 0 || local.RecurringSeriesID != "" || local.RecurringSlotIndex != 0 || local.ReworkAttemptsUsed != 0 {
 		return empty, errors.New("issue_task_evidence_mismatch")
 	}
-	taskDigest, err := PRTaskDigest(local)
+	taskDigest, err := review.PRTaskDigest(local)
 	if err != nil {
 		return empty, err
 	}

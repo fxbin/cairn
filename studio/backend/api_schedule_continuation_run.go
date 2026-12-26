@@ -1,4 +1,4 @@
-// [INPUT]: 操作者另行点击续跑，提交所选登记与已确认的独立摘要。
+// [INPUT]: 经 App 读取工作流合同。操作者另行点击续跑，提交所选登记与已确认的独立摘要。
 // [OUTPUT]: 既有桌面运行事件和工作流事实，不代替人工验收。
 // [POS]: 复用桌面控制器，实际执行仅调用 App 的有界续跑，不连接等待器。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -10,7 +10,6 @@ import (
 	"context"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // RunScheduleContinuation 仅受显式动作触发；独立回执、链头与启动范围由 App 再次复核。
@@ -18,7 +17,7 @@ func (service *Service) RunScheduleContinuation(ctx context.Context, request Sch
 	if err := ctx.Err(); err != nil {
 		return WorkflowControlAck{}, err
 	}
-	if !workflow.DefinitionID(request.ScheduleID).Valid() || request.Digest == "" {
+	if !app.WorkflowDefinitionID(request.ScheduleID).Valid() || request.Digest == "" {
 		return WorkflowControlAck{}, errInvalid("valid schedule_id and continuation digest are required")
 	}
 	scope, origin, err := desktopWorkflowScope(request.Workspace, request.StateDir)
@@ -31,7 +30,7 @@ func (service *Service) RunScheduleContinuation(ctx context.Context, request Sch
 		return WorkflowControlAck{}, err
 	}
 	if receipt.State != "confirmed" || receipt.ProposalDigest != request.Digest {
-		return WorkflowControlAck{}, workflow.ErrConflict
+		return WorkflowControlAck{}, app.ErrWorkflowDefinitionConflict
 	}
 	id := string(receipt.Terms.WorkflowID)
 	view, err := api.service.WorkflowStatus(ctx, scope.Workspace, scope.StateDir, scope.Config, app.WorkflowID(id))

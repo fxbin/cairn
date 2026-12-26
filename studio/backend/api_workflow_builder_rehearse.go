@@ -1,4 +1,4 @@
-// [INPUT]: 精确排期预览、显式虚拟时间、逐非人工步骤假结果。
+// [INPUT]: 经 App 读取工作流合同。精确排期预览、显式虚拟时间、逐非人工步骤假结果。
 // [OUTPUT]: 所选时间窗口内的模拟状态，不返回领取键。
 // [POS]: 只调用 App 演练，不调用工作流执行或审批。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
+	"github.com/fxbin/cairn/internal/app"
 )
 
 // builderRehearsalOutcomeLimit 限定最多八个步骤的草案中非人工步骤的数量。
@@ -38,8 +38,8 @@ type BuilderRehearsalRequest struct {
 
 // BuilderRehearsalView 只暴露可见时隙编号和演练结果。
 type BuilderRehearsalView struct {
-	SlotIndex int                    `json:"slot_index"`
-	Graph     workflow.BuilderDryRun `json:"graph"`
+	SlotIndex int               `json:"slot_index"`
+	Graph     app.BuilderDryRun `json:"graph"`
 }
 
 // RehearseWorkflowBuilderTiming 在虚拟窗口中投影模拟传播；人工节点由 App 拒绝注入。
@@ -57,7 +57,7 @@ func (service *Service) RehearseWorkflowBuilderTiming(ctx context.Context, reque
 		return BuilderRehearsalView{}, errInvalid("invalid rehearsal time or outcomes")
 	}
 	for _, result := range request.Results {
-		if !workflow.DefinitionID(result.NodeID).Valid() || (result.Outcome != "passed" && result.Outcome != "failed") {
+		if !app.WorkflowDefinitionID(result.NodeID).Valid() || (result.Outcome != "passed" && result.Outcome != "failed") {
 			return BuilderRehearsalView{}, errInvalid("invalid rehearsal outcome")
 		}
 	}
@@ -70,7 +70,7 @@ func (service *Service) RehearseWorkflowBuilderTiming(ctx context.Context, reque
 		return BuilderRehearsalView{}, err
 	}
 	if view.Window.Next.Slot == nil {
-		return BuilderRehearsalView{}, workflow.ErrConflict
+		return BuilderRehearsalView{}, app.ErrWorkflowDefinitionConflict
 	}
 	return BuilderRehearsalView{SlotIndex: view.Window.Next.Slot.Index, Graph: view.Graph}, nil
 }

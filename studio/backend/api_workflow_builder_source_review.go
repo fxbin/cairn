@@ -1,4 +1,4 @@
-// [INPUT]: 宿主单独注入的模型、目的地及用户显式填写的目标。
+// [INPUT]: 经 App 读取工作流合同。宿主单独注入的模型、目的地及用户显式填写的目标。
 // [OUTPUT]: 无副作用的发送范围预览，确认后返回只读候选。
 // [POS]: 默认宿主不注入候选源；此处不构建连接、不启动或保存。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/ports"
 )
 
@@ -48,8 +47,8 @@ type BuilderSourceGenerateRequest struct {
 
 // BuilderSourceGenerateView 提供只读图和可供既有显式保存入口复核的规范候选。
 type BuilderSourceGenerateView struct {
-	Review   workflow.ReviewedBuilderDraft `json:"review"`
-	Proposal string                        `json:"proposal"`
+	Review   app.ReviewedBuilderDraft `json:"review"`
+	Proposal string                   `json:"proposal"`
 }
 
 // NewServiceWithWorkflowDraftSource 仅为明确接入的宿主添加来源；默认 NewService 不启用。
@@ -77,9 +76,9 @@ func NewServiceWithNamedWorkflowDraftSource(api *API, preset string) *Service {
 func (service *Service) builderSourceReview(request BuilderSourceReviewRequest) (BuilderSourceReviewView, app.WorkflowScope, error) {
 	source := service.workflowDraftSource
 	if (source == nil && service.namedWorkflowDraftSource == "") || strings.TrimSpace(request.Workspace) == "" {
-		return BuilderSourceReviewView{}, app.WorkflowScope{}, workflow.ErrConflict
+		return BuilderSourceReviewView{}, app.WorkflowScope{}, app.ErrWorkflowDefinitionConflict
 	}
-	intent, err := workflow.ValidateBuilderIntent(request.Intent)
+	intent, err := app.ValidateBuilderIntent(request.Intent)
 	if err != nil {
 		return BuilderSourceReviewView{}, app.WorkflowScope{}, err
 	}
@@ -124,9 +123,9 @@ func (service *Service) GenerateWorkflowBuilderSource(ctx context.Context, reque
 		return BuilderSourceGenerateView{}, err
 	}
 	if request.ConfirmedDigest != view.Digest {
-		return BuilderSourceGenerateView{}, workflow.ErrConflict
+		return BuilderSourceGenerateView{}, app.ErrWorkflowDefinitionConflict
 	}
-	var review workflow.ReviewedBuilderDraft
+	var review app.ReviewedBuilderDraft
 	if source := service.workflowDraftSource; source != nil {
 		review, err = service.api.service.DraftWorkflowBuilderWithProvider(ctx, scope, view.Intent, source.Provider, view.Model)
 	} else {
@@ -144,7 +143,7 @@ func (service *Service) GenerateWorkflowBuilderSource(ctx context.Context, reque
 	// 确保规范候选可交回既有保存入口，摘要不变。
 	resolved, err := service.api.service.PreviewWorkflowBuilder(ctx, scope, view.Intent, raw)
 	if err != nil || resolved.Digest != review.Digest {
-		return BuilderSourceGenerateView{}, workflow.ErrConflict
+		return BuilderSourceGenerateView{}, app.ErrWorkflowDefinitionConflict
 	}
 	return BuilderSourceGenerateView{Review: review, Proposal: string(raw)}, nil
 }

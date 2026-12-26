@@ -1,4 +1,4 @@
-// [INPUT]: Studio 当前工作区与用户已选中的持久 Run 标识。
+// [INPUT]: 经 App 读取工作流合同。Studio 当前工作区与用户已选中的持久 Run 标识。
 // [OUTPUT]: App 的窄观察结果，区分持久运行证据和同进程操作观察。
 // [POS]: 不接收状态目录、命令或 PID，不派发或接管。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 )
@@ -30,7 +29,7 @@ type RuntimeHostObservationView struct {
 
 // InspectRuntimeHost 在用户请求时读取同工作区 Run，不推断独立 Host 是否仍在运行。
 func (service *Service) InspectRuntimeHost(ctx context.Context, request RuntimeHostObservationRequest) (RuntimeHostObservationView, error) {
-	if !filepath.IsAbs(request.Workspace) || !workflow.DefinitionID(request.RunID).Valid() {
+	if !filepath.IsAbs(request.Workspace) || !app.WorkflowDefinitionID(request.RunID).Valid() {
 		return RuntimeHostObservationView{}, errInvalid("explicit workspace and valid run identity are required")
 	}
 	scope, _, err := desktopWorkflowScope(request.Workspace, "")

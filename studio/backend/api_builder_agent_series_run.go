@@ -1,4 +1,4 @@
-// [INPUT]: 冻结 Agent 图、独立原生命名预设、有限周期和确切审阅摘要。
+// [INPUT]: 经 App 读取工作流合同。冻结 Agent 图、独立原生命名预设、有限周期和确切审阅摘要。
 // [OUTPUT]: 脱敏的周期预览与同进程控制状态；只返回 App 已核验的每槽结果。
 // [POS]: 绑定桌面进程生命周期，不启用后台常驻、自动重试或扩大工具权限。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // BuilderAgentSeriesRunRequest 固定草案与有限的未来时间窗口。
@@ -75,7 +74,7 @@ type builderAgentSeriesControl struct {
 
 // studioBuilderAgentSeriesOptions 以与单轮相同的方式校验来源，并限定时间和时隙数。
 func (service *Service) studioBuilderAgentSeriesOptions(request BuilderAgentSeriesRunRequest) (app.BuilderAgentSeriesOptions, error) {
-	if service.namedBuilderAgentSource == "" || !workflow.DefinitionID(request.SeriesID).Valid() || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 ||
+	if service.namedBuilderAgentSource == "" || !app.WorkflowDefinitionID(request.SeriesID).Valid() || request.IntervalMinutes < 1 || request.IntervalMinutes > 1440 ||
 		request.WindowMinutes < 1 || request.WindowMinutes > request.IntervalMinutes || request.Count < 2 || request.Count > 8 {
 		return app.BuilderAgentSeriesOptions{}, errInvalid("invalid Agent series range")
 	}
@@ -131,7 +130,7 @@ func (service *Service) StartStudioBuilderAgentSeries(ctx context.Context, reque
 		return BuilderAgentSeriesControlView{}, err
 	}
 	if preview.Digest != request.ConfirmedDigest {
-		return BuilderAgentSeriesControlView{}, workflow.ErrConflict
+		return BuilderAgentSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 	}
 
 	state := &service.builderAgentSeries
@@ -141,11 +140,11 @@ func (service *Service) StartStudioBuilderAgentSeries(ctx context.Context, reque
 		return BuilderAgentSeriesControlView{}, errInvalid("one Agent series already active in this process")
 	}
 	if state.workspace == scope.Workspace && state.view.SeriesID == options.ID {
-		return BuilderAgentSeriesControlView{}, workflow.ErrConflict
+		return BuilderAgentSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 	}
 	controller := service.api.controller
 	if controller == nil {
-		return BuilderAgentSeriesControlView{}, workflow.ErrConflict
+		return BuilderAgentSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 	}
 	runCtx, cancel, err := controller.runContext()
 	if err != nil {
@@ -202,7 +201,7 @@ func (service *Service) controlStudioBuilderAgentSeries(ctx context.Context, wor
 	if service.namedBuilderAgentSource == "" {
 		return BuilderAgentSeriesControlView{State: "disabled"}, nil
 	}
-	if workspace == "" || (stop && !workflow.DefinitionID(seriesID).Valid()) {
+	if workspace == "" || (stop && !app.WorkflowDefinitionID(seriesID).Valid()) {
 		return BuilderAgentSeriesControlView{}, errInvalid("workspace and valid cancellation identity required")
 	}
 	if err := ctx.Err(); err != nil {
@@ -224,7 +223,7 @@ func (service *Service) controlStudioBuilderAgentSeries(ctx context.Context, wor
 	}
 	if stop {
 		if seriesID != state.view.SeriesID || digest == "" || digest != state.view.Digest {
-			return BuilderAgentSeriesControlView{}, workflow.ErrConflict
+			return BuilderAgentSeriesControlView{}, app.ErrWorkflowDefinitionConflict
 		}
 		if state.cancel != nil {
 			state.view.State = "cancel_requested"

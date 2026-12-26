@@ -1,4 +1,4 @@
-// [INPUT]: 原生 App 已冻结的准确本机同意范围及显示坐标。
+// [INPUT]: 经 App 读取工作流合同。原生 App 已冻结的准确本机同意范围及显示坐标。
 // [OUTPUT]: 仅格式化完整原生人读清单及摘要；不认证或签发。
 // [POS]: 不接受 WebView 的审批值、创建 Host、签发 Grant 或调用模型。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,12 +17,11 @@ import (
 	"strings"
 
 	"github.com/fxbin/cairn/internal/app"
-	"github.com/fxbin/cairn/internal/capabilities/workflow"
 )
 
 // boundedNativePresentation 只承载完整的审阅显示输入，不表示用户已同意或取得认证。
 type boundedNativePresentation struct {
-	Scope        workflow.BoundedWorkflowOperationGrantScopeV2
+	Scope        app.BoundedWorkflowOperationGrantScopeV2
 	ReviewDigest string
 	ChallengeID  string
 	HostID       string
@@ -44,15 +43,9 @@ func boundedNativeReviewText(review boundedNativePresentation) (string, string, 
 		strings.ContainsRune(review.Workspace, 0) || (review.Intent != "grant" && review.Intent != "revoke") {
 		return "", "", false, fail
 	}
-	w, err := workflow.WorkerDecisionDeliveryPatchArgumentsV2()
-	p, pe := workflow.WorkerDecisionDeliveryProgramArgumentsV2()
-	if err != nil || pe != nil {
+	w, p, ok := app.BoundedReviewArguments(review.Scope)
+	if !ok {
 		return "", "", false, fail
-	}
-	for i, raw := range [][]byte{w, p} {
-		if fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) != review.Scope.Slots[i].ArgumentsSHA256 || int64(len(raw)) != review.Scope.Slots[i].ArgumentsBytes {
-			return "", "", false, fail
-		}
 	}
 	exact, err := json.MarshalIndent(review.Scope, "", "  ")
 	if err != nil {

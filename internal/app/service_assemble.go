@@ -1,4 +1,4 @@
-// [INPUT]: 应用配置、组合工具视图与能力实例。
+// [INPUT]: 编码工作台角色、应用配置、组合工具视图与能力实例。
 // [OUTPUT]: 装配禁止重发未知模型尝试的执行循环、历史投影、释放参与者和 Core 端口。
 // [POS]: 运行与恢复共用的 Loop 接线，缺失能力源失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -22,6 +22,7 @@ import (
 	"github.com/fxbin/cairn/internal/adapters/journal/sqlite"
 	"github.com/fxbin/cairn/internal/capabilities/mcp"
 	"github.com/fxbin/cairn/internal/capabilities/skills"
+	"github.com/fxbin/cairn/internal/capabilities/workbench/coding"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/core/agent"
@@ -238,7 +239,7 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		VerificationAutoAfterPatch:     configuration.Verification.AutoAfterPatch,
 		Verification:                   verification, VerificationWorkspace: bootWorkspace.ObservationView(configuration.Verification.VolatilePaths),
 		Artifacts: artifactPort, OnEvent: agent.EventSink(onEvent),
-		SystemPrompt: configuration.Prompt.Resolved,
+		SystemPrompt: coding.SystemPrompt(configuration.Prompt.Resolved),
 		// 异步委派语义由配置显式开启；停靠与交付所需的子完成信号登记表由
 		// service.Run 在装配委派回调时注入。
 		AsyncDelegateEnabled: configuration.Tools.DelegateAsync,
