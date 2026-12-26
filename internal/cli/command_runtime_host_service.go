@@ -35,6 +35,10 @@ const (
 func (command Command) runtimeHostService(ctx context.Context, args []string) int {
 	if len(args) != 0 {
 		switch args[0] {
+		case "start":
+			return command.runtimeHostResidentStart(ctx, args[1:])
+		case "resident-child-v1":
+			return command.runtimeHostResidentChild(ctx, args[1:])
 		case "run":
 			return command.runtimeHostRun(ctx, args[1:], true)
 		case "run-goal":
@@ -49,7 +53,7 @@ func (command Command) runtimeHostService(ctx context.Context, args []string) in
 			return command.runtimeHostServiceStop(ctx, args[1:])
 		}
 	}
-	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {run|run-goal|supervise|stop|status|wait} ...")
+	fmt.Fprintln(command.Stderr, "Usage: cairn runtime-host service {start|run|run-goal|supervise|stop|status|wait} ...")
 	return ExitUsage
 }
 

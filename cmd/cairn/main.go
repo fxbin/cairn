@@ -1,5 +1,5 @@
 // Package main 提供 Cairn CLI 进程入口：建立可取消根上下文，并将两次中断
-// 分别映射为优雅取消和强制退出；只读公开观察与离线检出核对不加载本地凭据。
+// 分别映射为优雅取消和强制退出；只读观察、离线核对及居留握手入口不预加载本地凭据。
 //
 // Author: fxbin
 package main
@@ -19,7 +19,7 @@ func main() {
 	if handled, code := app.LaunchTrustedEvaluationChild(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	// 公开观察与本机冷查不加载凭据，其余保持原顺序。
+	// 公开观察、本机冷查与居留握手前不加载凭据，其余保持原顺序。
 	if !credentialFreeCommand(os.Args[1:]) {
 		app.LoadLocalCredentials()
 	}
@@ -51,6 +51,9 @@ func credentialFreeCommand(args []string) bool {
 		case "builder-agent-root-pair", "builder-agent-join-target-preview", "builder-agent-role-inspect", "project-verify":
 			return true
 		}
+	}
+	if len(args) >= 3 && args[0] == "runtime-host" && args[1] == "service" && (args[2] == "start" || args[2] == "resident-child-v1") {
+		return true
 	}
 	if len(args) >= 3 && args[0] == "runtime-host" && (args[1] == "service" || args[1] == "recovery") && args[2] == "status" {
 		return true

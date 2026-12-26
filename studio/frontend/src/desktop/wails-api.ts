@@ -66,6 +66,12 @@ import type {
   DecisionAcceptanceCommitRequest,
   DecisionAcceptanceView,
   BoundedConsentView,
+  NativeBoundedAcceptanceRequest,
+  NativeBoundedAcceptanceView,
+  NativeBoundedRunReadRequest,
+  NativeBoundedRunStartRequest,
+  NativeBoundedRunAck,
+  NativeBoundedRunView,
   NativeBoundedConsentBundleRequest,
   NativeBoundedConsentChoiceRequest,
   TaskDetail,
@@ -293,6 +299,11 @@ interface DesktopBindings {
   DecisionAcceptanceAvailable(): Promise<boolean>;
   ReadDecisionAcceptance(request: DecisionAcceptanceBundleRequest): Promise<DecisionAcceptanceView>;
   AcceptDecisionAndComplete(request: DecisionAcceptanceCommitRequest): Promise<DecisionAcceptanceView>;
+  ReadNativeBoundedAcceptance(request: NativeBoundedRunReadRequest): Promise<NativeBoundedAcceptanceView>;
+  AcceptNativeBoundedTask(request: NativeBoundedAcceptanceRequest): Promise<NativeBoundedAcceptanceView>;
+  ReadNativeBoundedRun(request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunView>;
+  StartNativeBoundedRun(request: NativeBoundedRunStartRequest): Promise<NativeBoundedRunAck>;
+  StopNativeBoundedRun(request: NativeBoundedRunReadRequest): Promise<NativeBoundedRunAck>;
   NativeBoundedConsentAvailable(): Promise<boolean>;
   ReadNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;
   PrepareNativeBoundedConsent(request: NativeBoundedConsentBundleRequest): Promise<BoundedConsentView>;
