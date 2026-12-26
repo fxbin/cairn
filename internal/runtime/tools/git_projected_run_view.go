@@ -35,7 +35,13 @@ type ProjectedRunView struct {
 func (view *ProjectedRunView) Path() string { return view.path }
 
 // Close 先撤销未消费的读取绑定，再按目录身份清理；清理失败仍可重试删除。
-func (view *ProjectedRunView) Close() error {
+func (view *ProjectedRunView) Close() error { return view.close(false) }
+
+// CloseAndDiscard 尝试一次按身份清理；即使删除失败也终止句柄所有权，不再允许重试。
+func (view *ProjectedRunView) CloseAndDiscard() error { return view.close(true) }
+
+// close 在持锁时撤销读取绑定，并按调用者是否保留所有权处理清理失败。
+func (view *ProjectedRunView) close(discard bool) error {
 	view.mu.Lock()
 	defer view.mu.Unlock()
 	view.readPin = nil
@@ -49,6 +55,10 @@ func (view *ProjectedRunView) Close() error {
 		return errProjectedViewCleanup
 	}
 	if err := view.parent.RemoveAll(view.name); err != nil {
+		if discard {
+			_ = view.parent.Close()
+			view.parent = nil
+		}
 		return errProjectedViewCleanup
 	}
 	err = view.parent.Close()

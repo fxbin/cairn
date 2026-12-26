@@ -338,7 +338,7 @@ workflow_verification_report.go: 用 verification 计算范围和验收结论。
 workflow_verification_report_test.go: 回归缺失证据和独立发现不会产生错误通过。
 
 task_projected_run_view.go: 纯核对初始投影视图元数据、审阅计划和独立代次，不接入执行。
-task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。
+task_projected_preview.go: 使用既有锁，临时核对冻结副本，清理后只返回绑定摘要；不接入执行。 仅显式批准的身份可额外核对单个可见文件，结果不包含路径或正文。
 task_projected_receipts.go: 核对投影阶段的独立前后观测及冻结锚，纯离线且不验证来源或授权。
 
 task_projected_event_ref.go: 仅离线核对绑定独立事件位置及视图的六份投影回执引用，不注册或写入事件。
