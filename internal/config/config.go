@@ -1,5 +1,5 @@
 // [INPUT]: 工作区配置字段与安全默认值。
-// [OUTPUT]: Provider、Policy、隔离预设和运行时定义。
+// [OUTPUT]: Provider、Policy、隔离预设、运行时定义及显式只读授权。
 // [POS]: App 使用同一配置合同冻结各类运行。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -31,6 +31,9 @@ const (
 
 // Config 汇集一次 Cairn 运行的全部非敏感配置。
 type Config struct {
+	// AssistantAccess 只取自本次显式操作。定义和连接配置不能自行授权。
+	AssistantAccess []contract.AgentCapability `yaml:"-" json:"-"`
+
 	// Agent 仅由独立助手入口绑定。工作区 YAML 无法选择此定义。
 	Agent     *contract.AgentDefinition `yaml:"-" json:"-"`
 	Version   int                       `yaml:"version"`

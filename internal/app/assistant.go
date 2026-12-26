@@ -1,4 +1,4 @@
-// [INPUT]: 独立助手配置、显式会话选择和用户消息。
+// [INPUT]: 独立配置、会话选择、本次只读授权和用户消息。
 // [OUTPUT]: 个人助手的准入、单轮问答和中断收尾。
 // [POS]: 只绑定私有状态根。与其他宿主共用 Boot、准入和事件写入。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -17,7 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/fxbin/cairn/internal/capabilities/workbench/assistant"
 	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/domain"
 )
@@ -172,7 +171,17 @@ func (service Service) AskAssistant(ctx context.Context, s AssistantScope, messa
 		options.PrevRunID = last.RunID
 		options.RequireSessionTail = true
 	}
-	options.PriorContext = assistant.Context(*cfg.Agent, history, time.Now())
+	now := time.Now()
+	options.PriorContext, err = s.assistantContext(history, now)
+	if err != nil {
+		return RunResult{}, err
+	}
+	if len(cfg.AssistantAccess) > 0 {
+		service.personalRegistry, err = s.personalRegistry(now)
+		if err != nil {
+			return RunResult{}, err
+		}
+	}
 	return service.Run(ctx, options)
 }
 

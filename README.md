@@ -51,9 +51,119 @@ provider:
 
 续聊默认会向配置的模型提供本地日期和本会话最近 8 轮已完成问答，问答合计最多 24 KiB。模型、角色或预算等执行指纹变化时，请恢复原配置或开始新会话。若进程意外中断，先查阅历史并确认原进程已经退出，再用 `./cairn assistant abort --session <会话编号> --run <运行编号>` 收尾。该操作保留历史，不重发旧请求。
 
+### 角色与授权
+
+`./cairn assistant agents` 离线列出内置和用户角色。用 `--agent <名称>` 选择角色。换角色时开始新会话。原会话需要相同的角色定义、模型、预算和授权范围。
+
+| 角色 | 用途 | 可单独授权的资料 |
+| --- | --- | --- |
+| `personal-assistant` | 默认问答，保留既有会话兼容性 | 无 |
+| `organizer` | 检查工作承诺，找出今天需要处理的事项 | `memory,todo,calendar,reminder` |
+| `explorer` | 根据意愿、约束、案例和信号设计验证 | `memory`，不召回职业背景 |
+
+本地资料命令默认使用 `organizer`。每个角色的完整定义摘要决定其资料分区。修改角色文件会切换分区，恢复原定义可读原资料。资料按类别存放在 `assistant-v1/` 下的私有 JSON 文件中，未加密。不要输入隐私密钥。
+
+### 今日清单
+
+以下命令可以离线使用。时间必须带时区。事件、待办和提醒各自返回记录编号。
+
+```bash
+./cairn assistant todo add --text "确认下一次访谈时间"
+./cairn assistant calendar add --text "访谈" --at 2027-01-08T09:00:00+08:00 --until 2027-01-08T09:30:00+08:00
+./cairn assistant reminder add --text "整理访谈记录" --at 2027-01-08T10:00:00+08:00
+./cairn assistant today
+```
+
+`today` 按本地时间显示今天未结束的日历事件、无日期或今天之前及今天到期的待办、已到期未确认的提醒。它按需查询本地记录，不同步外部日历，也不后台推送。用 `todo done`、`calendar cancel`、`reminder dismiss` 加 `--id <编号>` 收尾。各类 `list` 查看全部未关闭项目，`list --all` 含已关闭项，`remove --id <编号>` 移除记录。
+
+### 跨会话记忆与探索
+
+只有用户明确录入的条目进入个人记忆。可选类型为意愿 `intent`、约束 `constraint`、偏好 `preference`、背景 `background`、案例 `case`、信号 `signal` 和反例 `counterexample`。案例、信号和反例须写明 `--source`。来源由用户提供，系统不会自动查证。
+
+```bash
+./cairn assistant memory add --agent explorer --kind intent --text "探索不依赖开发软件的生意"
+./cairn assistant memory add --agent explorer --kind constraint --text "第一轮验证只投入一个下午" --ttl 168h
+./cairn assistant memory list --agent explorer
+./cairn assistant memory forget --agent explorer --id <编号>
+```
+
+每条记忆默认有效 30 天，最长 90 天。到期停止召回，同分区下次新增时清理。`memory list --all` 可查看仍保留的过期条目。`forget` 移除本地记忆，不改写已经产生的会话、制品或模型回复。若曾在旧对话中提及该内容，请用新会话避免历史引用。
+
+### 给模型只读权限
+
+问答默认不开放个人记录。下列命令会调用已配置的模型。仅授权本次命令所需的类别。交互模式的授权覆盖本次进程的多轮问答。下次续聊、收尾时再次指定相同的 `--agent` 和 `--allow`。
+
+```bash
+./cairn assistant ask --agent organizer --allow todo,calendar,reminder "今天有哪些承诺和冲突？"
+./cairn assistant ask --agent explorer --allow memory "从已有线索提出一个可证伪的假设，写明证据缺口和停止条件。"
+```
+
+`memory` 在发问时注入最多 8 条有效记忆。意愿和约束优先。日程授权只开放对应的本轮只读工具，每类最多返回 12 项并标明截断。总调用次数受授权工具种类数和配置预算共同限制。模型无法写入、关闭或删除事项。未授权、未查询或资料为空，都不能证明外部事务正常。
+
+### 工作接续与只读委托
+
+`brief` 离线查看工作接续。它显示待办、已到期的提醒、今天尚未结束的活动、冲突编号以及一项优先处理建议。默认检查 `organizer` 的三类日程。用 `--allow` 缩小范围。查看已有任务时，传入 `--goal <任务编号> --workspace <原目录>`。只指定任务时，不附带个人日程。任务视图可呈现关联工作流的审批、对账和启动记录，不推断宿主仍在运行。
+
+```bash
+./cairn assistant brief
+./cairn assistant brief --allow todo,reminder --json
+./cairn assistant mandate create --title "跟进访谈承诺" --allow todo,reminder --every 24h --for 168h --checks 7
+./cairn assistant mandate list
+```
+
+标题说明职责，实际读取范围由类别和指定任务决定。上例授权读取这两类全部本地记录。创建时可同时绑定一个目标任务。首次检查立即到期，创建本身不开始值守。下列命令中的编号和修订来自创建结果、`list` 或 `status`。若绑定任务，`tick` 和 `watch` 还要传入原 `--workspace`。
+
+```bash
+./cairn assistant mandate tick --id <委托编号>
+./cairn assistant mandate status --id <委托编号> --json
+./cairn assistant mandate watch --id <委托编号> --duration 1h
+./cairn assistant mandate pause --id <委托编号> --revision <当前修订>
+./cairn assistant mandate resume --id <委托编号> --revision <当前修订>
+./cairn assistant mandate revoke --id <委托编号> --revision <当前修订>
+```
+
+- `tick` 到期时检查一次。未到期不扣次数，错过多个周期只查当前情况。检查和控制都会推进修订。暂停后可恢复，撤销不可恢复。
+- `watch` 只在前台运行，首份观察及结果变化时输出。关闭进程即停止。单次值守最多 24 小时，委托最多有效 90 天、512 次检查。检查间隔从 1 秒到 30 天。只读检查不会调用模型、启动宿主、执行任务或安装定时服务。
+- 来源分别标记为 `checked`、`missing`、`unavailable`、`not_requested`。缺失或不可用时返回 `unknown`，仍展示已知事项。只有已核对的范围内没有需处理项才返回 `clear`。过期、撤销、未检查或已错过下次检查时间都不能拿旧结论当现状。
+- 委托检查只保存时间、结果、数量与摘要。用 `status --json` 核对历史。委托不会复制被删除的日程正文。需要重新查看当前事项时运行 `brief`。
+
+### 从案例和反例到一项可执行的实验
+
+探索有三个步骤。先在本地核对材料，再明确允许模型提出和审查方案，最后由用户决定是否立项。所有命令使用同一 `--state-dir`。如果未指定，则都使用默认状态根。
+
+**1. 离线核对材料。** 先录入上文的意愿和约束。再把以下占位文字替换为自己的观察和出处。请在出处中写明观察日期。系统记录的是录入时间，无法自动核实原始内容。
+
+```bash
+./cairn assistant memory add --agent explorer --kind case --text "实际交付了什么，谁为它付费" --source "对标账号、原帖和观察日期"
+./cairn assistant memory add --agent explorer --kind signal --text "买家反复提到的一个具体问题" --source "讨论链接和观察日期"
+./cairn assistant memory add --agent explorer --kind counterexample --text "一个不愿意付费的相反案例" --source "访谈编号和日期"
+./cairn assistant discover preview --trial week1
+```
+
+每类只选最近一条未过期记录。五类资料不全时只列缺口。预览不加载模型配置，不引入履历、偏好或历史对话。确认材料中没有不应交给模型的内容后，复制材料摘要。
+
+**2. 显式启动两次独立运行。** 此步骤使用已准入的同一模型，可能产生费用。程序为两个角色分别建立无工具会话。第一个角色提出两项有不同假设和实验动作的方案。第二个角色核对原材料和提案，逐项指出反例、证据缺口及 `test` 或 `hold` 建议。每个角色限一轮，输入、输出和已配置的费用上限分别均分，受总时长约束。
+
+```bash
+./cairn assistant discover run --trial week1 --allow memory --confirm <材料摘要>
+./cairn assistant discover report --id <探索编号> --json
+```
+
+引用错误、结构不全、材料撤销或过期时，后续动作停止。重复使用同一份材料和试验名不会再次派发。中断后先用 `report` 查看阶段，不能把未确认结果当成失败后可重试。确需另做一次试验时使用新试验名并重新预览。审查只代表第二个模型会话的意见，仍须核实真实需求。
+
+**3. 选择一项小试。** 仅对 `test` 项明确选择序号 1 或 2。使用报告摘要，不能使用材料摘要。工作区要与状态目录隔离。该动作把选定方案、成功与停止条件、反例和证据缺口写入目标工作区的任务库，返回任务编号和工作流计划预览。一份报告至多立项一次。创建任务不会自动保存或执行工作流，也不会对外联系用户。
+
+```bash
+./cairn assistant discover adopt --id <探索编号> --pick 1 --confirm <报告摘要> --workspace <目标目录>
+./cairn assistant brief --goal <任务编号> --workspace <目标目录>
+./cairn assistant mandate create --title "跟进实验" --goal <任务编号> --workspace <目标目录> --every 24h --for 168h --checks 7
+```
+
 ### 自定义角色
 
-将下面的定义保存为 `planner.yaml`，用 `./cairn assistant describe --definition planner.yaml` 离线校验。用 `./cairn assistant --definition planner.yaml` 启动。版本 1 支持两项可选能力，空列表表示只看本轮问题。移除历史能力后仍可在本机查看问答。
+将下面的定义保存为 `planner.yaml`，用 `./cairn assistant describe --definition planner.yaml` 离线校验。用 `./cairn assistant --definition planner.yaml` 启动。要通过名称选择角色，把定义保存到 `~/.cairn/agents/daily-planner.yaml`。仅发现第一层普通 YAML 文件，文件名须与 ID 一致，不能覆盖内置角色。
+
+角色可声明 `conversation_history`、`local_date` 和上述四类个人资料。后四项仍需用户显式授权。空列表表示只看本轮问题。移除历史能力后仍可在本机查看问答。
 
 ```yaml
 version: 1

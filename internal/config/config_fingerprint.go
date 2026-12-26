@@ -1,4 +1,4 @@
-// [INPUT]: 有效配置和已解析助手定义。
+// [INPUT]: 有效配置、助手定义和本次只读授权。
 // [OUTPUT]: 运行身份摘要。
 // [POS]: 缺少定义时保留旧指纹。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,11 +14,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/runtime/provider"
 )
 
 // fingerprintView 固定执行配置的编码顺序。
 type fingerprintView struct {
+	AssistantAccess []contract.AgentCapability `json:"assistant_access,omitempty"`
+
 	AgentDigest  string                       `json:"agent_digest,omitempty"`
 	Version      int                          `json:"version"`
 	Profile      string                       `json:"profile"`
@@ -73,6 +76,8 @@ func (config Config) Fingerprint() string {
 		profile = ProfileDefault
 	}
 	view := fingerprintView{
+		AssistantAccess: config.AssistantAccess,
+
 		Version:      config.Version,
 		Profile:      profile,
 		Preset:       config.Preset,

@@ -184,7 +184,7 @@ func contextMainRun(events []domain.Event, stateDir, hash string, id domain.RunI
 		return domain.RunProjection{}, fmt.Errorf("%w: verify context configuration: %w", ErrStateCorrupt, err)
 	}
 	var configView contract.FrozenRunConfig
-	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || config.ToolFreePreset(configView.Projection.Preset) {
+	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || config.IsolatedPreset(configView.Projection.Preset) {
 		return domain.RunProjection{}, fmt.Errorf("%w: context operations require an ordinary session with a supported frozen configuration", ErrSessionContinuation)
 	}
 	return projection, nil

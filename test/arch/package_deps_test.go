@@ -1,6 +1,6 @@
 // [INPUT]: go list 生产依赖、Studio 全平台源码导入与精确层级登记。
 // [OUTPUT]: 提供生产依赖与能力单元守卫。
-// [POS]: 编码和个人助手工作台独立。存储叶子仅依赖本能力。
+// [POS]: 编码、个人助手工作台与个人资料能力独立。存储叶子仅依赖本能力。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package arch_test 提供 Cairn 的包依赖守卫：按生产 import 边检查，
@@ -84,6 +84,7 @@ var packageLayers = map[string]packageLayer{
 	// Core。
 	"internal/core/agent": layerCore,
 	// 显式可选能力。
+	"internal/capabilities/personal":                layerCapability,
 	"internal/capabilities/decision":                layerCapability,
 	"internal/capabilities/telemetry":               layerCapability,
 	"internal/capabilities/skills":                  layerCapability,

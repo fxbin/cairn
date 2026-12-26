@@ -1,6 +1,6 @@
 // [INPUT]: 依赖配置、记忆及遥测能力与只读环境探测。
 // [OUTPUT]: 提供 Doctor 报告和预设工具组合。测试与语言诊断共用已装配的执行配置。
-// [POS]: 应用装配门面，保持工具规格顺序、助手与旁路空工具面和只读诊断。
+// [POS]: 应用装配门面，保持工具规格顺序、隔离宿主禁用工作区工具和只读诊断。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package app 装配面向 CLI 的 Cairn 运行、恢复与诊断用例。
@@ -395,7 +395,7 @@ func presetToolsWithWeb(workspace tools.Workspace, execTool tools.ExecCommand, p
 
 // presetToolsWithCallbacks 显式装配实例回调并保持工具规格与注册顺序；最小组合不引用回调。
 func presetToolsWithCallbacks(workspace tools.Workspace, execTool tools.ExecCommand, preset string, options config.ToolsConfig, explain memory.MemoryExplainFunc, deliver tools.MessageDeliverFunc) []tools.Tool {
-	if config.ToolFreePreset(preset) {
+	if config.IsolatedPreset(preset) {
 		return nil
 	}
 	if preset == config.PresetMinimal {

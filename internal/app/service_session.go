@@ -96,7 +96,7 @@ func validateSessionLink(ctx context.Context, journal sessionHistoryReader, stat
 		return fmt.Errorf("%w: fork_source is mutually exclusive with prev_run_id", ErrSessionContinuation)
 	}
 	if options.ForkSource != nil {
-		if config.ToolFreePreset(options.Config.Preset) {
+		if config.IsolatedPreset(options.Config.Preset) {
 			return fmt.Errorf("%w: a side session cannot fork a run", ErrSessionContinuation)
 		}
 		return validateSessionForkSource(ctx, journal, stateDir, workspaceHash, options)

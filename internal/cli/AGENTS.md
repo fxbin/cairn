@@ -95,7 +95,12 @@ render.go: CLI 输出渲染与退出码映射。
 review_regression_test.go: 回归模型筛选、内容模板与Preset安全写入。
 root.go: 分发编码和助手入口，统一追踪输出错误。
 usage.go: 根帮助集中列出子命令、作用域和退出码。
-assistant.go: 解析助手专用选项，分派对话、历史、定义、准入和中断收尾。
+assistant.go: 解析角色及本次授权，分派问答、历史、准入和收尾。
+assistant_mandate.go: 分派离线简报、委托调整和有限值守。JSON 按变化逐行输出。
+assistant_discovery.go: 区分离线预览、模型调用、报告冷读与用户立项。
+assistant_continuity_test.go: 核对缺口、修订控制和撤销时的公开输出。
+assistant_personal.go: 不加载模型。提供角色发现、个人资料维护和今日清单。
+assistant_personal_test.go: 核对用户目录、重名拒绝、记录隔离和命令退出码。
 assistant_test.go: 回归用户配置隔离、角色校验、交互续聊和脚本输出。
 root_test.go: 根命令、NDJSON、诊断与显式记忆评测入口回归。
 session.go: 会话查询、分叉与续链命令。context 预览默认前情，未显式传入 --config 时不加载当前模型配置；snapshot 只读读取安全点。
