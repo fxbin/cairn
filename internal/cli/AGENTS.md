@@ -40,7 +40,7 @@ command_task.go: 持久任务分页、分配与自主推进；complete 可用交
 command_task_plan.go: 一次性结构化任务的 `plan` 与 `save-plan` 可选同一 `--max-model-requests N`；上限纳入模板修订和审阅摘要，只适用于这一次前台任务，不作为调度配方。显式指定同一 `--projected-base SHA` 可预览和冻结投影范围，但不能执行。`plan-ready --projected-status` 仅对已保存投影计划核对本地锚点、配置及范围，不核验远端身份或运行副本，不改变默认输出。
 command_task_reviewed_execution.go: 按精确审阅身份预检、准备或启动。Worker 与独立审查共用上述逻辑请求上限，不自动返工、不代验收，启动和恢复不能改额。
 command_task_goal_start.go: 显式首启已准备的目标当前项，复用既有执行结果和退出码。
-command_task_goal_worker_memory.go: 显式审阅已准备目标的单条历史参考摘要及材料摘要；另以原目标首启参数、选定标准和精确参考摘要发起单次首启，不读取正文、不代替原准备或审批。
+command_task_goal_worker_memory.go: 显式审阅已准备目标的单条历史参考摘要及材料摘要；另以原目标首启参数、选定标准和精确参考摘要发起单次首启，不读取正文、不代替原准备或审批。 --replanned-from 仅核验最后一项未启动的等位替换，要求已验收前缀及目标标准不变。
 command_task_goal_prepare.go: 将单一确切目标、清单、计划与配置的显式确认交给应用层，不运行。
 目标下一项复核可显式读取前驱记忆，摘要可选作为既有准备路径的附加护栏；关闭时不读取记忆。 摘要重核后可显式读取精确匹配标准的复验清单。 可显式核对指定标准的差异并限制展示范围。
 command_task_goal_fanout.go: 本地多路目标入口只核验明确列出的配置与已准备交接，不执行 Worker 或取得其他权限。
