@@ -58,7 +58,7 @@ package_sync_test.go: 验证内容包同步的根句柄与有界嵌套遍历。
 parallel_readonly.go: ReadonlyToolNames 只分类固定只读工具。动态目录不自动加入并行集合。
 parallel_readonly_test.go: 回归 ReadonlyToolNames 只分类固定只读工具。动态目录不自动加入并行集合。
 projected_program.go: 核对冻结的单条投影声明及显式双命令声明；旧单条声明匹配仍不支持执行，双条纯核对不授权。
-projected_program_pair.go: 复用原有独立 Git-free 视图与 Docker 只读隔离骨架，显式本机身份下每个命令先创建、核对后启动，未知失败关闭。
+projected_program_pair.go: 核对独立视图并控制单次投影命令的启动、观察与收尾。
 projected_program_pair_test.go: 纯回归离线双命令、容器实际观察形状及旧不支持边界，不启动 Docker。
 projected_worker_fixture.go: 在冻结的 Git-free 单文件合成视图中完成固定读写，只返回清理后的诊断摘要。
 projected_visible_read.go: 从当前冻结库存绑定一个已独立选定的文件，只在对应私有视图内尝试一次有界摘要读取。
@@ -107,5 +107,9 @@ workspace_read_file_unix_test.go: 验证 FIFO 在打开前被拒绝，避免无�
 workspace_test.go: 回归 Workspace 统一路径解析和观察摘要。忽略规则不缩小 verifier 视图。
 workspace_trust.go: WorkspaceTrust 保存显式信任标记。不可信目录禁止敏感写入。
 workspace_trust_test.go: 回归 WorkspaceTrust 保存显式信任标记。不可信目录禁止敏感写入。
+projected_pair_docker.go: 核对本机 Docker、私有配置目录、服务和固定镜像。
+projected_pair_container.go: 核对挂载、进程约束、容器状态及归属后再回收。
+
+process_windows.go: Windows 通过 Job Object 回收已纳入的进程树。调用方等待并确认终止。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

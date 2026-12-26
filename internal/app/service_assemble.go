@@ -1,4 +1,4 @@
-// [INPUT]: 编码工作台角色、应用配置、组合工具视图与能力实例。
+// [INPUT]: 宿主角色、应用配置、组合工具视图与能力实例。
 // [OUTPUT]: 装配禁止重发未知模型尝试的执行循环、历史投影、释放参与者和 Core 端口。
 // [POS]: 运行与恢复共用的 Loop 接线，缺失能力源失败关闭。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -214,36 +214,19 @@ func verificationCommands(configuration config.VerificationConfig) ([]agent.Veri
 // artifacts 为具体存储；nil 时不注入端口。minimal 只注入基础工具方法集，
 // 其余组合沿用可选能力识别；Hooks 由 Boot 注入已校验的冻结投影。
 func configuredLoop(journal ports.Journal, provider ports.Provider, registry assembledToolRegistry, gate agent.Authorizer, verification []agent.VerificationCommand, artifacts *artifact.Store, configuration config.Config, onEvent EventSink, bootWorkspace tools.Workspace, skillTool *skills.Skill) agent.Loop {
+	if configuration.Preset == config.PresetSideSession {
+		return configuredEngine(journal, provider, agent.TextEnvironment(sideSessionObservation{}), configuration.Prompt.Resolved, artifacts, configuration, onEvent)
+	}
 	var registryPort agent.ToolRegistry = registry
 	if configuration.Preset == config.PresetMinimal {
 		registryPort = minimalToolRegistry{ToolRegistry: registry}
 	}
-	var artifactPort agent.ArtifactStore
-	if artifacts != nil {
-		artifactPort = artifacts
-	}
-	loop := agent.Loop{
-		NoReplayOnInterrupt: true,
-		Journal:             journal, Provider: provider, Tools: registryPort, Gate: gate,
-		Model: configuration.Provider.Model, ConfigFingerprint: configuration.Fingerprint(),
-		ProviderKind: providerKindForProtocol(configuration.Provider.Protocol),
-		MaxTurns:     configuration.Budget.MaxTurns, MaxToolCalls: configuration.Budget.MaxToolCalls,
-		MaxInputTokens: configuration.Budget.MaxInputTokens, MaxOutputTokens: configuration.Budget.MaxOutputTokens,
-		MaxCostUSD: configuration.Budget.MaxCostUSD, InputTokenUSD: configuration.Pricing.InputTokenUSD,
-		OutputTokenUSD:     configuration.Pricing.OutputTokenUSD,
-		ContextAutoCompact: configuration.Context.AutoCompact, ContextMaxPromptTokens: configuration.Context.MaxPromptTokens,
-		ContextAdaptiveProtectedPrefix: configuration.Context.AdaptiveProtectedPrefix,
-		ContextMaxSummaryBytes:         configuration.Context.MaxSummaryBytes,
-		ContextInventoryBudgetPercent:  configuration.Context.InventoryBudgetPercent,
-		ContextThresholdReservePercent: configuration.Context.ThresholdReservePercent,
-		VerificationAutoAfterPatch:     configuration.Verification.AutoAfterPatch,
-		Verification:                   verification, VerificationWorkspace: bootWorkspace.ObservationView(configuration.Verification.VolatilePaths),
-		Artifacts: artifactPort, OnEvent: agent.EventSink(onEvent),
-		SystemPrompt: coding.SystemPrompt(configuration.Prompt.Resolved),
-		// 异步委派语义由配置显式开启；停靠与交付所需的子完成信号登记表由
-		// service.Run 在装配委派回调时注入。
-		AsyncDelegateEnabled: configuration.Tools.DelegateAsync,
-	}
+	env := agent.Environment{Tools: registryPort, Gate: gate, Observer: bootWorkspace.ObservationView(configuration.Verification.VolatilePaths)}
+	loop := configuredEngine(journal, provider, env, coding.SystemPrompt(configuration.Prompt.Resolved), artifacts, configuration, onEvent)
+	loop.ContextCheckpointPrefix = coding.ContextCheckpointPrefix
+	loop.Verification = verification
+	loop.VerificationAutoAfterPatch = configuration.Verification.AutoAfterPatch
+	loop.AsyncDelegateEnabled = configuration.Tools.DelegateAsync
 	if configuration.Preset != config.PresetMinimal && configuration.Skills != nil && configuration.Skills.Enabled {
 		var contextSource skills.SnapshotSource
 		var historySource skills.HistorySource
@@ -264,21 +247,41 @@ func configuredLoop(journal ports.Journal, provider ports.Provider, registry ass
 		loop.ResultObservers = append(loop.ResultObservers, mcp.NewHistory(historySource))
 		loop.LifecycleParticipants = []agent.LifecycleParticipant{mcp.NewLifecycle(resourceSource)}
 	}
-	if configuration.Preset == config.PresetSideSession {
-		loop.VerificationWorkspace = sideSessionObservation{}
-	}
-	if guard := configuration.Guard; guard != nil {
-		loop.GuardConsecutiveFailures = guard.ConsecutiveOperationFailures
-		loop.GuardPeriodicWindow = guard.PeriodicTurnWindow
-		loop.GuardNoProgressLimit = guard.NoProgressTurnLimit
-	}
 	if checkpoint := configuration.Context.DecisionCheckpoint; checkpoint != nil && checkpoint.Enabled {
-		loop.DecisionCheckpointEnabled = true
+		loop.DecisionCheckpoint = coding.DecisionCheckpoint()
 		minTurns := checkpoint.MinTurns
 		if minTurns <= 0 {
 			minTurns = config.DecisionCheckpointMinTurns
 		}
 		loop.DecisionCheckpointMinTurns = minTurns
+	}
+	return loop
+}
+
+// configuredEngine 统一预算、上下文与模型请求保护，不选择文件、工具或产品角色。
+func configuredEngine(journal ports.Journal, provider ports.Provider, env agent.Environment, prompt string, artifacts *artifact.Store, configuration config.Config, onEvent EventSink) agent.Loop {
+	loop := agent.NewLoop(journal, provider, configuration.Provider.Model, prompt, env)
+	if artifacts != nil {
+		loop.Artifacts = artifacts
+	}
+	loop.OnEvent = agent.EventSink(onEvent)
+	loop.ConfigFingerprint = configuration.Fingerprint()
+	loop.ProviderKind = providerKindForProtocol(configuration.Provider.Protocol)
+	budget := configuration.Budget
+	loop.MaxTurns, loop.MaxToolCalls = budget.MaxTurns, budget.MaxToolCalls
+	loop.MaxInputTokens, loop.MaxOutputTokens = budget.MaxInputTokens, budget.MaxOutputTokens
+	loop.MaxCostUSD = budget.MaxCostUSD
+	loop.InputTokenUSD, loop.OutputTokenUSD = configuration.Pricing.InputTokenUSD, configuration.Pricing.OutputTokenUSD
+	limits := configuration.Context
+	loop.ContextAutoCompact, loop.ContextMaxPromptTokens = limits.AutoCompact, limits.MaxPromptTokens
+	loop.ContextAdaptiveProtectedPrefix = limits.AdaptiveProtectedPrefix
+	loop.ContextMaxSummaryBytes = limits.MaxSummaryBytes
+	loop.ContextInventoryBudgetPercent = limits.InventoryBudgetPercent
+	loop.ContextThresholdReservePercent = limits.ThresholdReservePercent
+	if guard := configuration.Guard; guard != nil {
+		loop.GuardConsecutiveFailures = guard.ConsecutiveOperationFailures
+		loop.GuardPeriodicWindow = guard.PeriodicTurnWindow
+		loop.GuardNoProgressLimit = guard.NoProgressTurnLimit
 	}
 	return loop
 }

@@ -101,6 +101,9 @@ var packageLayers = map[string]packageLayer{
 	"internal/app/delivery":                layerApplication,
 	"internal/app/schedule":                layerApplication,
 	"internal/app/review":                  layerApplication,
+	"internal/app/internal/goal":           layerApplication,
+	"internal/app/internal/taskplan":       layerApplication,
+	"internal/app/internal/verification":   layerApplication,
 	"internal/app/internal/host":           layerApplication,
 	"internal/app/internal/pilot":          layerApplication,
 	"internal/app/internal/parallelcompat": layerApplication,
@@ -197,8 +200,17 @@ func forbiddenEdge(importer, imported packageLayer) bool {
 // forbiddenPackageEdge 将能力内部依赖限制在同一能力单元。
 // 只有已登记的能力包适用；跨能力仍按原层级规则拒绝。
 func forbiddenPackageEdge(importer, imported string, importerLayer, importedLayer packageLayer) bool {
+	// 目标清单只复用任务锚点与输入限制，验收只读合同和领域事实。
+	switch importer {
+	case "internal/app/internal/verification":
+		return importedLayer != layerContract
+	case "internal/app/internal/goal", "internal/app/internal/taskplan":
+		if importer == "internal/app/internal/goal" && imported == "internal/app/internal/taskplan" {
+			return false
+		}
+		return importedLayer != layerContract && imported != "internal/capabilities/task"
+	}
 	if importerLayer == layerApplication && importedLayer == layerApplication && importer != "internal/app" {
-		// 审阅用例只共享冻结交付合同。各子包不从根包取服务，也不调度其他用例。
 		return !(importer == "internal/app/review" && imported == "internal/app/delivery")
 	}
 	if importerLayer == layerCapability && importedLayer == layerCapability {
@@ -407,6 +419,11 @@ func TestCapabilityUnitBoundary(t *testing.T) {
 		from, to                 packageLayer
 		forbidden                bool
 	}{
+		{"goal_to_anchor", "internal/app/internal/goal", "internal/app/internal/taskplan", layerApplication, layerApplication, false},
+		{"anchor_to_goal", "internal/app/internal/taskplan", "internal/app/internal/goal", layerApplication, layerApplication, true},
+		{"goal_to_store", "internal/app/internal/goal", "internal/capabilities/task/sqlite", layerApplication, layerCapability, true},
+		{"evidence_to_runtime", "internal/app/internal/verification", "internal/runtime/artifact", layerApplication, layerRuntime, true},
+		{"evidence_to_domain", "internal/app/internal/verification", "internal/domain", layerApplication, layerContract, false},
 		{"usecase_to_root", "internal/app/review", "internal/app", layerApplication, layerApplication, true},
 		{"review_to_delivery", "internal/app/review", "internal/app/delivery", layerApplication, layerApplication, false},
 		{"host_to_pilot", "internal/app/internal/host", "internal/app/internal/pilot", layerApplication, layerApplication, true},

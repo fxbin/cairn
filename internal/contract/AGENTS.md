@@ -50,5 +50,6 @@ coverage_manifest_test.go: 核对覆盖清单中的分母、复用与失效。
 evidence_digest.go: 检查小写十六进制及固定前缀，不验证内容或授权。
 finding_test.go: 回归发现的复核约束与阻塞判定。
 verification_scope_test.go: 验证范围冻结、摘要和必需性推导。
+decision_checkpoint.go: 声明触发证据、停止工具和固定提示。历史前缀用于回放去重。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

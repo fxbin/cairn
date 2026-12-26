@@ -2612,7 +2612,7 @@ func TestSummarizeMessagesExcludesCheckpointPrefixedTask(t *testing.T) {
 		{Role: "user", Content: task},
 		{Role: "assistant", Content: "已完成历史步骤"},
 	}
-	summary := summarizeMessagesWithInventoryBudgetFrom(messages, 1024, 25, 3)
+	summary := (&Loop{}).summarizeHistory(messages, 1024, 25, 3)
 	if strings.Contains(summary, task) {
 		t.Fatalf("摘要不应包含固定任务: %q", summary)
 	}

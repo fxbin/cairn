@@ -1,4 +1,4 @@
-// [INPUT]: 通用状态工具、Journal 和观察器探针。
+// [INPUT]: 显式验证视图、通用状态工具、Journal 和观察器探针。
 // [OUTPUT]: 验证唯一所有者与未知成功失败关闭。
 // [POS]: Core 能力投影的安全合同回归。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -73,7 +73,7 @@ func newResultObserverLoop(t *testing.T, parallel bool) (*Loop, *resultObserverP
 	provider := &scriptedProvider{scripts: [][]ports.ModelEvent{calls, {{Kind: ports.TextDelta, Text: "done"}, {Kind: ports.Done}}}}
 	registry := &projectingRegistryFixture{}
 	probe := &resultObserverProbe{journal: journal, runID: input.RunID}
-	loop := &Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, Model: "fake", MaxTurns: 3, ResultObservers: []ToolResultObserver{probe}}
+	loop := &Loop{Journal: journal, Provider: provider, Tools: registry, Gate: gate, VerificationWorkspace: workspace.ObservationView(nil), Model: "fake", MaxTurns: 3, ResultObservers: []ToolResultObserver{probe}}
 	return loop, probe, registry, input
 }
 
