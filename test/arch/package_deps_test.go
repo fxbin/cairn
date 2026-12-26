@@ -1,6 +1,6 @@
 // [INPUT]: go list 生产依赖、Studio 全平台源码导入与精确层级登记。
 // [OUTPUT]: 提供生产依赖与能力单元守卫。
-// [POS]: 存储叶子仅依赖本能力，反向和跨能力依赖仍拒绝。
+// [POS]: 编码和个人助手工作台独立。存储叶子仅依赖本能力。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Package arch_test 提供 Cairn 的包依赖守卫：按生产 import 边检查，
@@ -96,6 +96,7 @@ var packageLayers = map[string]packageLayer{
 	"internal/capabilities/workflow":                layerCapability,
 	"internal/capabilities/workflow/storage/sqlite": layerCapability,
 	"internal/capabilities/workbench/coding":        layerCapability,
+	"internal/capabilities/workbench/assistant":     layerCapability,
 	// Application。
 	"internal/app":                         layerApplication,
 	"internal/app/delivery":                layerApplication,
@@ -222,13 +223,17 @@ func forbiddenPackageEdge(importer, imported string, importerLayer, importedLaye
 	return forbiddenEdge(importerLayer, importedLayer)
 }
 
-// capabilityUnit 提取 capabilities 下的首级能力名，不混淆前缀相似的能力。
+// capabilityUnit 按能力名隔离依赖。每个工作台都是独立能力。
 func capabilityUnit(path string) string {
 	const prefix = "internal/capabilities/"
 	if !strings.HasPrefix(path, prefix) {
 		return ""
 	}
-	return strings.SplitN(strings.TrimPrefix(path, prefix), "/", 2)[0]
+	unit := strings.TrimPrefix(path, prefix)
+	if name, ok := strings.CutPrefix(unit, "workbench/"); ok {
+		return "workbench/" + strings.SplitN(name, "/", 2)[0]
+	}
+	return strings.SplitN(unit, "/", 2)[0]
 }
 
 // toolsRegistryLeak 判断 Runtime 内部是否绕过端口直接依赖工具注册表。
@@ -432,6 +437,8 @@ func TestCapabilityUnitBoundary(t *testing.T) {
 		{"storage_to_contract", "internal/capabilities/workflow/storage/sqlite", "internal/capabilities/workflow", layerCapability, layerCapability, false},
 		{"parent_to_leaf", "internal/capabilities/workflow", "internal/capabilities/workflow/storage/sqlite", layerCapability, layerCapability, false},
 		{"sibling", "internal/capabilities/workflow/storage/sqlite", "internal/capabilities/workflow/other", layerCapability, layerCapability, false},
+		{"assistant_to_coding", "internal/capabilities/workbench/assistant", "internal/capabilities/workbench/coding", layerCapability, layerCapability, true},
+		{"coding_to_assistant", "internal/capabilities/workbench/coding", "internal/capabilities/workbench/assistant", layerCapability, layerCapability, true},
 		{"cross_capability", "internal/capabilities/workflow", "internal/capabilities/mcp", layerCapability, layerCapability, true},
 		{"similar_prefix", "internal/capabilities/workflow", "internal/capabilities/workflow_extra", layerCapability, layerCapability, true},
 		{"runtime_to_capability", "internal/runtime/tools", "internal/capabilities/workflow", layerRuntime, layerCapability, true},

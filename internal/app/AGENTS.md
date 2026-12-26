@@ -11,10 +11,15 @@ App 根装配运行、恢复和跨能力用例。子包不得反向引用根包�
 [review/](review/AGENTS.md) 只读核对 GitHub 证据，依赖 delivery。
 [schedule/](schedule/AGENTS.md) 只演练调度与计算一次授权摘要。
 [internal/](internal/AGENTS.md) 隔离规划、目标进度、验收、宿主控制、试点回执和历史协议。
-编码产品注入工作台角色和检查点。旁路使用 TextEnvironment。两者共用同一运行和恢复循环。
+编码工作台注入角色和检查点。个人助手和旁路共用无工具环境。助手只读取独立会话。旁路须提供来源快照。
 试点仅经显式入口装配。合成传输夹具只参与测试构建。
 
 ## 成员
+
+agent_definition.go: 将工作台定义映射到执行配置。助手凭据限于环境和用户文件。
+assistant.go: 以私有状态根绑定模型准入。按会话隔离日志、锁和制品。只收尾指定中断轮次。
+assistant_history.go: 在同一只读快照核验日志和冻结制品，按前驱排列对话。
+assistant_test.go: 验证能力拒绝、配置漂移、独立续问、损坏检测和中断收尾。
 
 runtime_host_parallel_batch_second_v2_admission.go: B 新宿主原声明、严格配置及原定义/批计划/来源/材料字节，复用 schema4 唯一制品校验和派生 WID；仅纯声明，不核真实绑定或授权。
 runtime_host_parallel_batch_second_v2_claim_gate.go: 专属 B 原选择与来源/配置/WID 声明、现时 A 标记和私有新 Host 控制身份；原 stop 与一次 schema4 领取 CAS 互斥，独立真实租约/来源/Task 验证由调用方持有；不注册路由、不授权执行或恢复。
@@ -37,9 +42,9 @@ workflow_isolated_candidate_state.go: 有界读取已落盘的合成状态，私
 workflow_isolated_rehearsal_series.go: 复用有限时隙合同和一次性登记，逐次确认离线合成排练。
 workflow_isolated_rehearsal_series_status.go: 按冻结周期和槽回执冷读留存工作流，不扫描、不补跑。
 workflow_isolated_rehearsal_retained.go: 私有合成排练冷查、精确人审和仅补终态的显式收尾，不重放副作用。
-boot.go: 统一资源所有权。无工具旁路不创建命令、补丁策略、进程观察或扩展实例。保留工作区身份、锁及 Journal。
+boot.go: 统一资源所有权。助手与旁路不创建命令、补丁策略、进程观察或扩展实例。保留工作区身份、锁及 Journal。
 boot_test.go: 回归 Boot 唯一装配模型、工具、授权和存储。资源所有权覆盖运行与恢复。
-boot_tool_callbacks.go: 在本次 Journal 绑定工具回调。旁路不装配工具。
+boot_tool_callbacks.go: 在本次 Journal 绑定工具回调。助手与旁路不装配工具。
 boot_tool_callbacks_test.go: 回归 Boot 回调绑定本次记忆与消息资源。最小组合不构造可选回调。
 hooks.go: 纯校验执行配置并转换冻结规则。工作流与运行入口共用。
 hooks_test.go: 真实运行与Workflow入口拒绝非法规则。冻结投影和Doctor口径回归。
@@ -53,20 +58,20 @@ context_recall.go: 有界检索脱敏任务与可见答复；单 Run 与前驱�
 context_recall_chain.go: 只读检索同一会话的有限前驱链，不跟随分叉或旁路。
 context_inspector.go: 汇总历史用量、检查点、活动 Pin 和手动压缩请求及结果锚点，无正文或模型装配。
 
-context_pin.go: 通过目标 Journal CAS 固定与撤销有界正文；目录只读投影。 Pin、压缩、Inspector 与 Recall 共用冻结普通会话校验；不以 Pin 正文完整作为撤销条件。
+context_pin.go: 排除无工具会话。通过目标 Journal CAS 固定与撤销有界正文；目录只读投影。 Pin、压缩、Inspector 与 Recall 共用冻结普通会话校验；不以 Pin 正文完整作为撤销条件。
 context_turns.go: 从运行日志列出关闭的模型轮次与来源锚点，不读取对话正文。
-side_session.go: 旁路从快照启动。每个旁路使用独立日志、制品与运行锁；只读详情在同一 Journal 快照校验归属与输出；续问读取已核验的同侧根制品。
+side_session.go: 提供无工具宿主的预算和准入根校验。旁路从快照启动。每个旁路使用独立日志、制品与运行锁；只读详情在同一 Journal 快照校验归属与输出；续问读取已核验的同侧根制品。
 context_provider_test.go: 验证显式技能配置与历史正文投影装配。
-contract.go: FrozenRunConfig 绑定运行清单与历史配置。恢复沿用同一序列化合同。
+contract.go: FrozenRunConfig 绑定运行清单、助手定义摘要与历史配置。恢复沿用同一序列化合同。
 delegate_async.go: AsyncDelegateRuntime 跟踪子运行生命周期。父运行返回前回收进程内任务。
 delegate_async_test.go: 回归 AsyncDelegateRuntime 跟踪子运行生命周期。父运行返回前回收进程内任务。
 delegate_run.go: Delegator 在父 Journal 写入委派事实。子预算与工具权限从父运行收窄。
 delegate_run_test.go: 回归 Delegator 在父 Journal 写入委派事实。子预算与工具权限从父运行收窄。
 deliver_run_message.go: RunMessage 将正文存为制品并追加 steering 事实。投递绑定目标 Journal。
-diagnostics.go: Doctor 只读投影配置、Provider 和沙箱就绪状态。工具组合将执行配置传给测试与语言诊断。不宣称真实调用成功。host 收紧档位下只做规则推导，提前给出命令会被启动前拒绝的稳定原因码，不改变就绪判定。
+diagnostics.go: 助手与旁路的工具目录为空。Doctor 只读投影配置、Provider 和沙箱就绪状态。工具组合将执行配置传给测试与语言诊断。不宣称真实调用成功。host 收紧档位下只做规则推导，提前给出命令会被启动前拒绝的稳定原因码，不改变就绪判定。
 diagnostics_confinement_test.go: 验证 Doctor 提前给出沙箱规则无法生成的原因码，报告里不带路径。
 diagnostics_telemetry_test.go: 验证构建身份与可选观测状态的只读投影。
-diagnostics_test.go: 回归 Doctor 只读投影配置、Provider 和沙箱就绪状态。不宣称真实调用成功。
+diagnostics_test.go: 回归 助手与旁路的工具目录为空。Doctor 只读投影配置、Provider 和沙箱就绪状态。不宣称真实调用成功。
 frozen_registry.go: FrozenToolRegistryFingerprint 与 Boot 共用工具选择。冻结身份不创建运行。
 latest_subagent_regression_test.go: 验证子运行恢复、取消及身份与预算准入。
 mcp.go: MCPStatus 只读配置与凭据存在性。登录和退出由显式用例触发。
@@ -94,24 +99,24 @@ provider_credential_test.go: 回归 ProviderCredential 按受限来源装载密�
 provider_probe.go: ProviderProbe 保存协议探测证据。目录建议不构成能力验证。
 model_send.go: 内置模型普通传输按尝试独占写意图。HTTP 状态只证明收到响应头，不推断计费或运行终态。
 model_send_test.go: 四协议拒绝重复发送、重定向和回执路径冲突。核验输出限额及脱敏。
-providerfactory.go: ProviderFactory 按协议构造适配器。禁重试与跟随重定向。每轮按剩余预算收紧输出。 旧 pilot 的 2048 上限及入口不变；经原审阅的新专属直连高预算工厂仅接受显式固定档，不退回旧路径或扩大执行权限。
+providerfactory.go: ProviderFactory 按协议构造适配器。助手只解析用户凭据。禁重试与跟随重定向。每轮按剩余预算收紧输出。 旧 pilot 的 2048 上限及入口不变；经原审阅的新专属直连高预算工厂仅接受显式固定档，不退回旧路径或扩大执行权限。
 queue.go: Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 queue_test.go: 回归 Queue 将输入持久化为待处理、关联或取消状态。锁竞争有界失败。
 rewind.go: Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
 rewind_test.go: 回归 Rewind 从无损 before 制品生成回退计划。每次文件写入走完整授权链。
-service.go: Service.Run 校验钩子并驱动 Boot。创建事件绑定冻结验收合同和任务分配；续链从持锁核验的唯一链尾绑定会话。
+service.go: Service.Run 校验钩子并驱动 Boot。无工具宿主跳过规约和委派。创建事件绑定冻结验收合同和任务分配；续链从持锁核验的唯一链尾绑定会话。
 service_admission.go: AdmissionGate 统一运行和诊断的准入检查。过期证据失败关闭。
 service_artifacts.go: 核验制品引用、摘要与任务验收合同；终止路径不读取旁路合并正文。
-service_assemble.go: configuredEngine 统一模型准入身份、预算和上下文。configuredLoop 选择环境并注入编码专属规则。
+service_assemble.go: configuredEngine 统一模型准入身份、预算和上下文。configuredLoop 按定义选择环境。仅工作区启用编码规则。
 service_control.go: 恢复与继续对账先核验冻结合同。对账锁占用时返回稳定错误。应急终止不激活钩子。
 service_query.go: RunQuery 只读投影运行与证据。Inspect 在同一读视图复用目标事件，同时核对工作区全部制品。缺失账本不生成虚构记录。
-service_session.go: 运行目录仅用已重放创建事件的第一/第二项批次专属媒体附负向只读标记，不另读制品或授予权限。SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。第二项专属 Run/Program 创建媒体在实际分支和分支前情预览前均拒绝，不打开来源制品或隐式传播材料；旧模式显式分支不变。 校验普通运行与旁路隔离。 决策交付媒体仅附负向只读标记；通用会话来源及祖先同时拒专属领取和媒体。 两版本专属 Run/Program 媒体和未创建 Journal 的专属领取均拒普通续链、会话恢复和历史来源。
+service_session.go: 拒绝助手、旁路与普通运行跨入口续链。运行目录仅用已重放创建事件的第一/第二项批次专属媒体附负向只读标记，不另读制品或授予权限。SessionAncestry 校验会话来源和工作区身份。循环与损坏链失败关闭。默认分支前情预览复用来源校验及同一事件快照，不创建运行或制品。第二项专属 Run/Program 创建媒体在实际分支和分支前情预览前均拒绝，不打开来源制品或隐式传播材料；旧模式显式分支不变。 校验普通运行与旁路隔离。 决策交付媒体仅附负向只读标记；通用会话来源及祖先同时拒专属领取和媒体。 两版本专属 Run/Program 媒体和未创建 Journal 的专属领取均拒普通续链、会话恢复和历史来源。
 service_session_validation_reader.go: 在一次持锁续链校验内有界复用已终态事件，维持原验证与只读边界。
 service_test.go: 回归 Service.Run 校验冻结身份并驱动 Boot。运行事实来自 Journal。
 service_wall_budget_test.go: 验证服务层墙钟预算与取消收尾。
-session.go: PriorContextCard 从历史事件生成前情。缺失字段如实标记。
+session.go: 助手前情只由工作台提供。普通运行从事件生成前情卡。缺失字段如实标记。
 session_fork_test.go: 验证会话分叉来源、原链保留及损坏拒绝。
-session_test.go: 回归 PriorContextCard 从历史事件生成前情。缺失字段如实标记。
+session_test.go: 回归 助手前情只由工作台提供。普通运行从事件生成前情卡。缺失字段如实标记。
 session_title.go: SessionTitle 选择标题模型并清理输出。标题不参与运行身份。
 session_title_test.go: 回归 SessionTitle 选择标题模型并清理输出。标题不参与运行身份。
 setup.go: SetupService 校验配置与探测结果后保存设置。凭据使用独立存储。

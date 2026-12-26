@@ -1,4 +1,4 @@
-// [INPUT]: 工作区、主 Run 和用户明确固定的文本或撤销标识。
+// [INPUT]: 普通工作区、主 Run 和用户明确固定的文本或撤销标识。
 // [OUTPUT]: 已持久化的上下文 Pin 元数据；正文经有界制品存储。
 // [POS]: App 绑定归属并以 Journal CAS 写入，不在请求中执行用户文字。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -184,7 +184,7 @@ func contextMainRun(events []domain.Event, stateDir, hash string, id domain.RunI
 		return domain.RunProjection{}, fmt.Errorf("%w: verify context configuration: %w", ErrStateCorrupt, err)
 	}
 	var configView contract.FrozenRunConfig
-	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || configView.Projection.Preset == config.PresetSideSession {
+	if len(frozen) == 0 || json.Unmarshal(frozen, &configView) != nil || config.ToolFreePreset(configView.Projection.Preset) {
 		return domain.RunProjection{}, fmt.Errorf("%w: context operations require an ordinary session with a supported frozen configuration", ErrSessionContinuation)
 	}
 	return projection, nil

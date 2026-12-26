@@ -1,3 +1,8 @@
+// [INPUT]: 已校验的运行前驱和显式前情。
+// [OUTPUT]: 会话身份和内容寻址的前情引用。
+// [POS]: 个人助手只使用明确装配的对话材料。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // session.go 实现会话前情卡的确定性投影与自动装配（ADR-0018）：由上一
 // run 的已持久化事件生成可复现、可审计的前情文本，内容寻址落制品库并随
 // 创建事件引用。投影不调用模型、不含密钥与任务正文以外的敏感内容。
@@ -13,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fxbin/cairn/internal/config"
 	"github.com/fxbin/cairn/internal/contract"
 	"github.com/fxbin/cairn/internal/domain"
 	"github.com/fxbin/cairn/internal/ports"
@@ -206,7 +212,7 @@ func (service Service) resolveSessionContext(ctx context.Context, journal ports.
 	if sessionID == "" {
 		sessionID = domain.NewID("session")
 	}
-	if priorContext == "" {
+	if priorContext == "" && options.Config.Preset != config.PresetAssistant {
 		card := PriorContextCard(previous)
 		if strings.TrimSpace(card) == "" {
 			return "", "", nil, fmt.Errorf("prior run %s projects an empty context card", sourceRunID)

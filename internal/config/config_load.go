@@ -1,3 +1,8 @@
+// [INPUT]: 显式配置、环境变量和命令覆盖。
+// [OUTPUT]: 有效配置与来源。
+// [POS]: 助手只加载用户连接，不解引用工作区角色文件。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // YAML 配置装载。
 // Author: fxbin
 package config
@@ -14,7 +19,27 @@ import (
 	yaml "gopkg.in/yaml.v3"
 )
 
+// Load 合并常规运行配置并展开显式角色文件。
 func Load(path string, overrides Overrides) (Config, error) {
+	return loadConfiguration(path, overrides, false)
+}
+
+// LoadAssistantBase 只从用户配置或显式文件选择连接。角色由独立定义提供。
+func LoadAssistantBase(path string) (Config, error) {
+	if path == "" {
+		userPath, err := UserConfigPath()
+		if err != nil {
+			return Config{}, err
+		}
+		path = userPath
+	} else if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return Config{}, errors.New("assistant configuration file unavailable")
+	}
+	return loadConfiguration(path, Overrides{}, true)
+}
+
+// loadConfiguration 共用连接选择和预算优先级。角色文件只为普通运行展开。
+func loadConfiguration(path string, overrides Overrides, assistant bool) (Config, error) {
 	config := Defaults()
 	config.Profile = ProfileDefault
 	recorder := &resolutionRecorder{}
@@ -132,7 +157,9 @@ func Load(path string, overrides Overrides) (Config, error) {
 	if err := ApplyPermissionMode(&config.Policy); err != nil {
 		return Config{}, err
 	}
-	if err := resolvePromptFile(&config); err != nil {
+	if assistant {
+		config.Prompt = PromptConfig{}
+	} else if err := resolvePromptFile(&config); err != nil {
 		return Config{}, err
 	}
 	// 语义观测抽样比例未声明（0）时按默认值归一，使配置视图与生效行为一致。
