@@ -1,5 +1,5 @@
 // [INPUT]: 历史 Journal、授权端口与工具执行绑定。
-// [OUTPUT]: 恢复已知状态并拒绝未对账副作用重发。
+// [OUTPUT]: 恢复已知状态，真实模型未确认的尝试不重发。
 // [POS]: Core 恢复入口，不解释传输身份。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -129,6 +129,19 @@ func (loop *Loop) resume(ctx context.Context, input RunInput, approval ports.App
 		}
 		input.Task = projection.Task
 		return loop.run(ctx, input)
+	}
+	if loop.NoReplayOnInterrupt && projection.PendingApproval == nil {
+		if attempt, turn, open := incompleteModelAttempt(events); open {
+			if projection.CurrentTurn == nil || turn != *projection.CurrentTurn {
+				return Result{}, errors.New("unmatched pending model attempt")
+			}
+			const reason = "model request outcome unknown after interruption; no automatic resend"
+			const class = "model_outcome_unknown"
+			if err := loop.append(ctx, &projection, domain.EventDraft{RunID: input.RunID, WorkspaceHash: input.WorkspaceHash, Type: domain.EventModelRequestFailed, TurnID: &turn, AttemptID: &attempt, Payload: mustJSON(modelRequestFailedPayload{Error: reason, ErrorClass: class})}); err != nil {
+				return Result{RunID: input.RunID}, err
+			}
+			return loop.persistRunFailure(ctx, &projection, input, &turn, runFailurePayload{Error: reason, ErrorClass: class}, errors.New(reason))
+		}
 	}
 	if projection.PendingApproval == nil {
 		if err := loop.appendResume(ctx, &projection, &input); err != nil {

@@ -1,6 +1,6 @@
 //go:build darwin
 
-// [INPUT]: 原 Worker 运行事实、固定 MiniMax 配置、确切宿主首启及一次性传输。
+// [INPUT]: 双程用量、原 Worker 运行事实、固定 MiniMax 配置、确切宿主首启及一次性传输。
 // [OUTPUT]: 独占发送意图、物理收口与语义结果；未确认结果绝不重发。
 // [POS]: 专属合成试点的单次 Provider 包装；不改变普通 Provider。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -148,6 +148,10 @@ func (p *residentMiniMaxRuntimeV1) RoundTrip(req *http.Request) (*http.Response,
 	if count != 1 || last.Type != domain.EventModelRequestStarted {
 		return nil, ErrTaskConflict
 	}
+	proof, spent, err := readResidentMiniMaxStrictProbeV2(p.scope, p.review.Provider, p.review.AdmissionEvidence)
+	if err != nil || proof != p.review.ProbeReceiptSHA256 || spent != p.review.ProbeOutputTokens || !residentWorkerFits(spent, wire.MaxTokens) {
+		return nil, ErrTaskConflict
+	}
 	send := residentMiniMaxSendReceiptV1{*p.worker, last.EventHash, residentDigest(raw), len(raw)}
 	if err := p.record(residentMiniMaxSendV1, send); err != nil {
 		return nil, ErrTaskConflict
@@ -187,7 +191,7 @@ func (s residentMiniMaxProviderV1) Stream(ctx context.Context, req ports.ModelRe
 			return ErrTaskConflict
 		}
 	}
-	// Never forward environment-derived system prompt or tool descriptions.
+	// 固定合成提示，不外发环境信息或工具描述。
 	req.Messages = []ports.Message{{Role: "system", Content: residentMiniMaxSystemV1}, {Role: "user", Content: p.prompt}}
 	req.Tools = nil
 	var answer string
@@ -204,7 +208,7 @@ func (s residentMiniMaxProviderV1) Stream(ctx context.Context, req ports.ModelRe
 			}
 			answer += e.Text
 		case ports.UsageEvent:
-			if usage != nil || e.Usage == nil || e.Usage.CompletionTokens <= 0 || e.Usage.CompletionTokens > p.review.Provider.MaxOutputTokens || e.Usage.PromptTokens < 0 {
+			if usage != nil || e.Usage == nil || e.Usage.CompletionTokens <= 0 || e.Usage.CompletionTokens > p.review.Provider.MaxOutputTokens || e.Usage.PromptTokens <= 0 || e.Usage.TotalTokens-e.Usage.CompletionTokens != e.Usage.PromptTokens {
 				return ErrTaskConflict
 			}
 			copy := *e.Usage

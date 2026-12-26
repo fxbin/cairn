@@ -1,5 +1,5 @@
 // [INPUT]: 有效配置、固定注册表与显式能力包装。
-// [OUTPUT]: 提供统一 Boot 和同实例的授权、历史及资源所有权。
+// [OUTPUT]: 按状态目录绑定普通模型发送回执，提供统一 Boot 和同实例的授权、历史及资源所有权。
 // [POS]: 唯一组合根；钩子校验先于运行资源创建。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -170,7 +170,7 @@ func (service Service) assembleBootWithWaveScope(workspacePath, stateDir string,
 	// 从不启动命令的装配不创建目录。普通命令与诊断共用此 Home。MCP
 	// 拿到此前复制的 execTool 值。
 	boot.ExecTool.Home = tools.NewCommandHome(workspace.Root)
-	provider, err := service.provider(cfg, workspace.Root)
+	provider, err := service.withModelState(stateDir).provider(cfg, workspace.Root)
 	if err != nil {
 		return nil, bootAssemblyFailure(boot, err)
 	}

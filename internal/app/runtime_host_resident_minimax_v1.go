@@ -1,5 +1,5 @@
 // [INPUT]: 专属居留试点冻结选择、Provider 审阅、准入及私有状态。
-// [OUTPUT]: 单次非授权证据、普通控制的失败关闭边界。
+// [OUTPUT]: 含准入用量绑定的单次非授权证据、普通控制的失败关闭边界。
 // [POS]: 仅版本化试点，普通 Provider 与历史工作流默认行为不变。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -44,6 +44,8 @@ type ResidentMiniMaxPilotReviewV1 struct {
 	StateIdentity        string                                 `json:"state_identity"`
 	CredentialPathSHA256 string                                 `json:"credential_path_sha256"`
 	CredentialIdentity   string                                 `json:"credential_identity"`
+	ProbeReceiptSHA256   string                                 `json:"probe_receipt_sha256"`
+	ProbeOutputTokens    int                                    `json:"probe_output_tokens"`
 	BusinessRequestCap   uint64                                 `json:"business_request_cap"`
 	Digest               string                                 `json:"digest"`
 }

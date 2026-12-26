@@ -1,7 +1,7 @@
 //go:build darwin
 
 // [INPUT]: 两腿物理探测及其既有唯一持久保留，固定无副作用的 contract_probe 消息。
-// [OUTPUT]: 专属严格探测证据；不匹配立即停，旧通用完成不能借作入场。
+// [OUTPUT]: 逐请求独占发送意图和含输出用量的严格探测证据；不匹配立即停，旧通用完成不能借作入场。
 // [POS]: Darwin Resident MiniMax 试点的私有 probe wrapper；普通 Provider probe 合同不变。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	residentMiniMaxStrictProbeReceiptV2 = "resident-minimax-probe-strict-v2.json"
+	residentMiniMaxStrictProbeReceiptV3 = "resident-minimax-probe-strict-v3.json"
 	residentMiniMaxProbePromptV2        = "Call the contract_probe tool once with value set to 7, then reply with the single word: ok."
+	residentProbeSystem                 = "This is a protocol conformance check. First response: emit the contract_probe tool call with value 7 only, with zero visible text before or after the call. After the tool result, output exactly ok (lowercase, no punctuation, no whitespace). Never include explanations or markdown."
 	residentMiniMaxProbeSchemaV2        = `{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}`
 	residentMiniMaxProbeDescriptionV2   = "No-op probe tool used by Cairn to verify the function-call round trip."
 )
@@ -34,6 +35,8 @@ type residentMiniMaxStrictProbeProviderV2 struct {
 	mu        sync.Mutex
 	attempted int
 	first     *ports.ToolCall
+	outputs   [2]int
+	rejection string
 }
 
 // residentMiniMaxProbeExactJSONV2 只接受指定 JSON，包括唯一字段和整数；允许无意义空白，不接受重复键。
@@ -94,6 +97,7 @@ func (p *residentMiniMaxStrictProbeProviderV2) Stream(ctx context.Context, req p
 	defer p.mu.Unlock()
 	p.attempted++
 	leg := p.attempted
+	p.rejection = "request"
 	if leg > 2 || !p.requestOK(req, leg) || ctx.Err() != nil {
 		return ErrTaskConflict
 	}
@@ -105,17 +109,23 @@ func (p *residentMiniMaxStrictProbeProviderV2) Stream(ctx context.Context, req p
 	if leg == 2 {
 		expectedStop = "end_turn"
 	}
+	// 先核对原始请求，再向两次独立发送添加相同的固定输出约束。
+	req.Messages = append([]ports.Message{{Role: "system", Content: residentProbeSystem}}, req.Messages...)
+	p.rejection = "transport_or_protocol"
 	err := p.client.Stream(ctx, req, func(e ports.ModelEvent) error {
+		p.rejection = "unexpected_event"
 		if done || len(e.ProtocolBlocks) != 0 {
 			return ErrTaskConflict
 		}
 		switch e.Kind {
 		case ports.TextDelta:
+			p.rejection = "text"
 			if leg == 1 && strings.TrimSpace(e.Text) != "" || len(text)+len(e.Text) > 16 {
 				return ErrTaskConflict
 			}
 			text += e.Text
 		case ports.ToolCallEvent:
+			p.rejection = "tool_call"
 			if leg != 1 || call != nil || !residentMiniMaxProbeCallV2(e.ToolCall) {
 				return ErrTaskConflict
 			}
@@ -123,12 +133,14 @@ func (p *residentMiniMaxStrictProbeProviderV2) Stream(ctx context.Context, req p
 			c.Arguments = append(json.RawMessage(nil), c.Arguments...)
 			call = &c
 		case ports.UsageEvent:
+			p.rejection = "usage"
 			if usage != nil || e.Usage == nil || e.Usage.PromptTokens <= 0 || e.Usage.CompletionTokens <= 0 || e.Usage.CompletionTokens > p.maxOutput || e.Usage.TotalTokens-e.Usage.CompletionTokens != e.Usage.PromptTokens {
 				return ErrTaskConflict
 			}
 			u := *e.Usage
 			usage = &u
 		case ports.Done:
+			p.rejection = "stop_reason"
 			if e.StopReason != expectedStop {
 				return ErrTaskConflict
 			}
@@ -136,11 +148,17 @@ func (p *residentMiniMaxStrictProbeProviderV2) Stream(ctx context.Context, req p
 		default:
 			return ErrTaskConflict
 		}
+		p.rejection = "transport_or_protocol"
 		return nil
 	})
+	if err == nil {
+		p.rejection = "incomplete_response"
+	}
 	if err != nil || ctx.Err() != nil || !done || usage == nil || leg == 1 && (call == nil || strings.TrimSpace(text) != "") || leg == 2 && (call != nil || text != "ok") {
 		return ErrTaskConflict
 	}
+	p.rejection = "replay"
+	p.outputs[leg-1] = usage.CompletionTokens
 	if leg == 1 {
 		p.first = call
 		if err := emit(ports.ModelEvent{Kind: ports.ToolCallEvent, ToolCall: call}); err != nil {
@@ -163,15 +181,48 @@ type residentMiniMaxStrictProbeEvidenceV2 struct {
 	ReviewDigest        string    `json:"review_digest"`
 	ClaimSHA256         string    `json:"claim_sha256"`
 	EvidenceFingerprint string    `json:"evidence_fingerprint"`
+	Outputs             [2]int    `json:"output_tokens"`
 	LegBodySHA256       [2]string `json:"leg_body_sha256"`
+}
+
+// recordResidentProbeFailure 只记录原领取下的脱敏诊断。写入失败不恢复发送权。
+func recordResidentProbeFailure(scope TaskScope, review TaskParallelModelPilotProviderReviewV1, reason string, requests []TaskParallelModelPilotPhysicalRequestV1) {
+	if len(requests) == 0 {
+		return
+	}
+	root, err := os.OpenRoot(scope.StateDir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	if !taskParallelPilotProbeRootCurrentV1(root, scope) || !residentProbeClaimMatches(root, review) {
+		return
+	}
+	row := struct {
+		Review   string                                    `json:"review_digest"`
+		Reason   string                                    `json:"reason"`
+		Requests []TaskParallelModelPilotPhysicalRequestV1 `json:"requests"`
+	}{review.Digest, reason, requests}
+	if raw, err := json.Marshal(row); err == nil && len(raw) <= residentMiniMaxReceiptMaxV1 {
+		_ = writeResidentReceipt(root, "resident-minimax-probe-failed-v3.json", raw)
+	}
 }
 
 // probeResidentMiniMaxStrictV2 使用原 transport / O_EXCL claim，但仅严格回合成功才写独立入场收据。
 func (service Service) probeResidentMiniMaxStrictV2(ctx context.Context, scope TaskScope, review TaskParallelModelPilotProviderReviewV1, digest string) (TaskParallelModelPilotProbeV1, error) {
-	result, err := service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, digest, true, func(client ports.Provider) ports.Provider {
-		return &residentMiniMaxStrictProbeProviderV2{client: client, model: review.Model, maxOutput: review.MaxOutputTokens}
+	probe := &residentMiniMaxStrictProbeProviderV2{model: review.Model, maxOutput: review.MaxOutputTokens}
+	result, err := service.checkTaskParallelModelPilotProviderSelectedV1(ctx, scope, review, digest, true, func(client ports.Provider, root *os.Root, audit *taskParallelPilotAuditV1) ports.Provider {
+		probe.client = client
+		audit.beforeSend = func(ordinal uint64, body []byte) error {
+			if ordinal != uint64(probe.attempted) {
+				return ErrTaskConflict
+			}
+			return reserveResidentProbeSend(root, scope, review, ordinal, probe.outputs, body)
+		}
+		return probe
 	})
 	if err != nil {
+		recordResidentProbeFailure(scope, review, probe.rejection, result.PhysicalRequests)
 		return result, err
 	}
 	if len(result.PhysicalRequests) != 2 || ctx.Err() != nil {
@@ -194,37 +245,38 @@ func (service Service) probeResidentMiniMaxStrictV2(ctx context.Context, scope T
 	if err != nil {
 		return result, ErrTaskConflict
 	}
-	row := residentMiniMaxStrictProbeEvidenceV2{2, review.Digest, residentDigest(claim), evidence, [2]string{result.PhysicalRequests[0].BodySHA256, result.PhysicalRequests[1].BodySHA256}}
+	row := residentMiniMaxStrictProbeEvidenceV2{residentProbeVersion, review.Digest, residentDigest(claim), evidence, probe.outputs, [2]string{result.PhysicalRequests[0].BodySHA256, result.PhysicalRequests[1].BodySHA256}}
 	raw, err := json.Marshal(row)
-	if err != nil || writeResidentReceipt(root, residentMiniMaxStrictProbeReceiptV2, raw) != nil || readResidentMiniMaxStrictProbeV2(scope, review, evidence) != nil {
+	if err != nil || writeResidentReceipt(root, residentMiniMaxStrictProbeReceiptV3, raw) != nil {
 		return result, ErrTaskConflict
 	}
-	return result, nil
+	_, _, err = readResidentMiniMaxStrictProbeV2(scope, review, evidence)
+	return result, err
 }
 
 // readResidentMiniMaxStrictProbeV2 拒绝旧通用完成、缺失和不明记录；只读原私有根和精确规范摘要。
-func readResidentMiniMaxStrictProbeV2(scope TaskScope, review TaskParallelModelPilotProviderReviewV1, evidence string) error {
+func readResidentMiniMaxStrictProbeV2(scope TaskScope, review TaskParallelModelPilotProviderReviewV1, evidence string) (string, int, error) {
 	root, err := os.OpenRoot(scope.StateDir)
 	if err != nil {
-		return ErrTaskConflict
+		return "", 0, ErrTaskConflict
 	}
 	defer root.Close()
 	if !taskParallelPilotProbeRootCurrentV1(root, scope) {
-		return ErrTaskConflict
+		return "", 0, ErrTaskConflict
 	}
 	claim, err := taskParallelPilotReadReceiptV1(root, modelPilotProbeClaimFileV1)
 	expected, expectedErr := taskParallelPilotProbeClaimBytesV1(review)
 	if err != nil || expectedErr != nil || !bytes.Equal(claim, expected) {
-		return ErrTaskConflict
+		return "", 0, ErrTaskConflict
 	}
-	raw, err := residentMiniMaxPrivateReceiptV1(root, residentMiniMaxStrictProbeReceiptV2)
+	raw, err := residentMiniMaxPrivateReceiptV1(root, residentMiniMaxStrictProbeReceiptV3)
 	var proof residentMiniMaxStrictProbeEvidenceV2
-	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Version != 2 || proof.ReviewDigest != review.Digest || proof.ClaimSHA256 != residentDigest(claim) || proof.EvidenceFingerprint != evidence || !validResidentDigest(evidence) || !validResidentDigest(proof.LegBodySHA256[0]) || !validResidentDigest(proof.LegBodySHA256[1]) || proof.LegBodySHA256[0] == proof.LegBodySHA256[1] {
-		return ErrTaskConflict
+	if err != nil || json.Unmarshal(raw, &proof) != nil || proof.Version != residentProbeVersion || proof.ReviewDigest != review.Digest || proof.ClaimSHA256 != residentDigest(claim) || proof.EvidenceFingerprint != evidence || !validResidentDigest(evidence) || !validResidentDigest(proof.LegBodySHA256[0]) || !validResidentDigest(proof.LegBodySHA256[1]) || proof.LegBodySHA256[0] == proof.LegBodySHA256[1] {
+		return "", 0, ErrTaskConflict
 	}
 	canonical, err := json.Marshal(proof)
-	if err != nil || !bytes.Equal(raw, canonical) || !taskParallelPilotProbeRootCurrentV1(root, scope) {
-		return ErrTaskConflict
+	if err != nil || !bytes.Equal(raw, canonical) || verifyResidentProbeSends(root, review, proof) != nil || !taskParallelPilotProbeRootCurrentV1(root, scope) {
+		return "", 0, ErrTaskConflict
 	}
-	return nil
+	return residentDigest(raw), proof.Outputs[0] + proof.Outputs[1], nil
 }

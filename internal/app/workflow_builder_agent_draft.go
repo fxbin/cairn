@@ -1,4 +1,4 @@
-// [INPUT]: 明确目标及本地模板，或已准入的当前预设与精确发送确认。
+// [INPUT]: 模型发送回执目录、明确目标及本地模板，或已准入的当前预设与精确发送确认。
 // [OUTPUT]: 适用于现有受限 Agent 编排的待审阅候选及保存入口可复核的摘要。
 // [POS]: 只通过有界无工具候选端；不读取工作区正文、不保存、不排期、不启动 Worker。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -85,7 +85,7 @@ func (service Service) GenerateBuilderAgentDraftCandidate(ctx context.Context, s
 	if err := ctx.Err(); err != nil {
 		return BuilderAgentDraftCandidate{}, err
 	}
-	provider, err := service.providerWithSendPolicy(scope.Config, v.Workspace, refuseBuilderRedirect, true)
+	provider, err := service.withModelState(scope.StateDir).providerWithSendPolicy(scope.Config, v.Workspace, refuseBuilderRedirect, true)
 	if err != nil {
 		return BuilderAgentDraftCandidate{}, workflow.ErrConflict
 	}

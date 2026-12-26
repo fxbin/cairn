@@ -1,4 +1,4 @@
-// [INPUT]: 显式指定并有效准入的工作区预设及当前发送确认。
+// [INPUT]: 模型发送回执目录、显式指定并有效准入的工作区预设及当前发送确认。
 // [OUTPUT]: 只读的可审阅草案，不保存、不启动。
 // [POS]: 默认不选预设；不发探测，不跟随 HTTP 重定向。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -56,7 +56,7 @@ func (service Service) DraftWorkflowBuilderFromNamedSource(ctx context.Context, 
 	if err != nil || source != expected {
 		return workflow.ReviewedBuilderDraft{}, workflow.ErrConflict
 	}
-	client, err := service.providerWithRedirectCheck(scope.Config, scope.Workspace, refuseBuilderRedirect)
+	client, err := service.withModelState(scope.StateDir).providerWithRedirectCheck(scope.Config, scope.Workspace, refuseBuilderRedirect)
 	if err != nil {
 		return workflow.ReviewedBuilderDraft{}, workflow.ErrConflict
 	}
