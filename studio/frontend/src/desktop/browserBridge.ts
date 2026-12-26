@@ -1,6 +1,8 @@
 /**
- * 浏览器验收桥：在无 Wails WebView 时提供可点击验证的后端替身。
- * 仅用于开发/验收；桌面正式包走真实 bindings。
+ * [INPUT]: 显式演示入口和合成工作区。
+ * [OUTPUT]: 浏览器验收的模拟会话、状态及事件。
+ * [POS]: 不访问本机项目。原生桌面使用真实绑定。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
  */
 import type {
@@ -38,18 +40,19 @@ interface CallLog {
 const log: CallLog[] = [];
 const handlers: Array<(event: StreamEvent) => void> = [];
 
+const demoRoot = "/workspaces/cairn-demo";
 const workspace: WorkspaceStatus = {
-  path: "/workspaces/cairn-demo",
+  path: demoRoot,
   exists: true,
   is_workspace: true,
   has_agent_dir: true,
   has_config: true,
   dirty: true,
   state_dir: "~/Library/Application Support/Cairn",
-  config_path: "/workspaces/cairn-demo/.agent/config.yaml",
+  config_path: demoRoot + "/.agent/config.yaml",
   config_loaded: true,
   branch: "main",
-  git_root: "/workspaces/cairn-demo",
+  git_root: demoRoot,
   config_fingerprint: "demo",
 };
 

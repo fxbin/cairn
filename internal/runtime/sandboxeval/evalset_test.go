@@ -1,3 +1,8 @@
+// [INPUT]: 合成任务、请求画像及冻结合同。
+// [OUTPUT]: 核对任务顺序、版本和预算校验。
+// [POS]: 用无业务数据的测试集验证评测准入。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package sandboxeval
 
 import (

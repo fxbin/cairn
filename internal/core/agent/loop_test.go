@@ -1,4 +1,4 @@
-// [INPUT]: 脚本模型、工具端口与事件记录。
+// [INPUT]: 脚本模型、合成探索目标、工具端口与事件记录。
 // [OUTPUT]: 验证执行循环和无业务角色时的通用提示。
 // [POS]: 内核回归。编码产品的默认角色由工作台单独验证。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md

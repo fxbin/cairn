@@ -1,4 +1,7 @@
-# Cairn 持续集成：基础门禁 + 扩展验证矩阵。
+# [INPUT]: 检出版本、事件类型和构建环境。
+# [OUTPUT]: 公开内容、核心、前端、桌面和隔离环境的检查结果。
+# [POS]: 常规检查在 PR 和主线运行，扩展检查按计划或手工触发。
+# [PROTOCOL]: Update this header on change, then check AGENTS.md
 #
 # 边界约定：
 # - gate 在 push/PR 上运行 AGENTS.md 验证矩阵的可自动化子集，只跑默认标签测试。
@@ -14,9 +17,6 @@
 #   远端抓不到。本 job 在 macos runner 上先生成前端绑定并构建前端产物，再编译、vet
 #   并运行桌面壳包既有测试，作为远端兜底；不覆盖 Linux/Windows 桌面壳，
 #   也不含真机 E2E（后者依赖带 GUI 权限的桌面会话，见本地 smoke 清单）。
-# - 恢复/审批场景矩阵与三级证据分层的完整文档在本地 docs/ci-verification-baseline.md，
-#   桌面端最小 smoke 与手动签收清单在本地 docs/desktop-smoke-checklist.md
-#   （按仓库约定不提交）；本文件的注释即上述边界的可提交表述。
 name: CI
 
 on:
@@ -46,6 +46,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: 检查公开内容边界
+        run: bash .github/scripts/check-public-tree.sh
       # 仅为本仓库指向 main 的 PR 记录检出时点；不读取PR 正文、代码、密钥或日志。
       # 浅克隆的 rev-list 会隐藏父提交，故直接核对提交对象头。不要执行候选分支的采集脚本。
       - &checkout_identity

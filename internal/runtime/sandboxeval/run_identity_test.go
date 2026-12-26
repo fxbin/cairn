@@ -1,3 +1,8 @@
+// [INPUT]: 合成任务标识和尝试序号。
+// [OUTPUT]: 验证同一输入稳定、不同输入分离。
+// [POS]: 不访问外部任务或真实评测资料。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package sandboxeval
 
 import "testing"

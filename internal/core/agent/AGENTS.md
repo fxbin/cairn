@@ -38,7 +38,7 @@ loop_delegate.go: Delegator 受控启动子运行。回调返回后重载父 Jou
 loop_delegate_test.go: 回归 Delegator 受控启动子运行。回调返回后重载父 Journal 投影。
 loop_events.go: EventSink 只广播成功追加的事件。消息重建配对历史提议和回执。
 loop_exec_feedback_test.go: 验证失败进程的事件、反馈和摘要一致脱敏。
-loop_guard.go: LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
+loop_guard.go: LoopGuard 从事件提取重复失败与进展。命令与只读工具按调用内容去重。内部清理不构成业务进展。
 loop_guard_test.go: 回归 LoopGuard 从事件提取重复失败与进展。内部清理不构成业务进展。
 loop_model.go: 合并宿主角色和冻结规约。Provider 请求冻结工具规格并收集完整响应。连续性制品与用量独立校验；明确 token/上下文截断且无正文或工具调用时不认作有结果。
 loop_parallel.go: ReadonlyGroup 并发执行已授权调用。事件与结果按固定顺序落盘。

@@ -1,3 +1,8 @@
+// [INPUT]: 嵌套值、固定示例和非法输入。
+// [OUTPUT]: 核对规范编码、数组顺序及域隔离。
+// [POS]: 只使用合成标识验证指纹的确定性。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package canonicaljson
 
 import (

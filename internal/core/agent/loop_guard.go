@@ -1,4 +1,4 @@
-// [INPUT]: 业务事件、工作区观察与内部操作分类。
+// [INPUT]: 业务事件、工具调用及参数、工作区观察与内部操作分类。
 // [OUTPUT]: 生成业务失败、周期和进展熔断判定。
 // [POS]: 释放成功不伪造业务进展，也不重置连续失败。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md

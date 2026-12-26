@@ -38,6 +38,6 @@ sandbox_precheck.go: 启动前核对身份、租约、凭据和冻结任务。
 sandbox_recovery.go: 恢复记录、套件结论重算与原子结果提交。
 sandbox_schedule.go: 交错调度、单次运行、证据提取与租约计账。
 sandbox_suite.go: 闭合变体展开与离线比较预筛。
-sandbox_suite_test.go: 变体范围、臂交错顺序与比较器回归。
+sandbox_suite_test.go: 用合成标识核对变体范围、臂交错顺序和比较器。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

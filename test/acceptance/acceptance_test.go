@@ -1,5 +1,10 @@
 //go:build acceptance
 
+// [INPUT]: 显式验收标签、临时工作区与本地 Docker 镜像。
+// [OUTPUT]: 核对取消收尾、拒绝和恢复。
+// [POS]: 验收镜像可通过 CAIRN_ACCEPTANCE_IMAGE 指定。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 // 发布前验收：Docker 取消清理、审批/拒绝、取消链、TUI 审批接线。
 // go test -tags=acceptance ./test/acceptance
 //
@@ -92,7 +97,10 @@ func requireDocker(t *testing.T) string {
 	if err != nil {
 		t.Skip("docker not available")
 	}
-	image := "cairn-acceptance:test"
+	image := os.Getenv("CAIRN_ACCEPTANCE_IMAGE")
+	if image == "" {
+		image = "cairn-acceptance:test"
+	}
 	if err := exec.Command(path, "image", "inspect", image).Run(); err != nil {
 		t.Skip("acceptance docker image missing")
 	}
