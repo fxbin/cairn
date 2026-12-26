@@ -1,4 +1,4 @@
-// [INPUT]: 明确的已准备目标、上一批交接、选定标准、独立历史参考摘要和原首启确认。
+// [INPUT]: 明确的已准备目标、完整上一批或只重排末项前的交接、选定标准、独立历史参考摘要和原首启确认。
 // [OUTPUT]: 非授权参考审阅摘要；一项实际首启 Worker 的内容寻址历史参考。
 // [POS]: 旧准备及首启均保留原门，绑定前与 Run 创建时重验；不新增记忆、审批、执行权限或自动续用。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -59,6 +59,7 @@ type goalWorkerMemoryMaterial struct {
 // goalWorkerMemoryRequest 仅在本次显式首启的 Service 值副本中传递操作者的精确选择。
 type goalWorkerMemoryRequest struct {
 	handoff, previous              []byte
+	replanned                      bool
 	criterion, digest, materialSHA string
 	taskID                         TaskID
 	workflowID                     workflow.ID
@@ -66,12 +67,18 @@ type goalWorkerMemoryRequest struct {
 
 // ReviewPreparedGoalWorkerMemory 只核验尚未首次挂接的原准备实例及明确选中的历史参考。
 func (service Service) ReviewPreparedGoalWorkerMemory(ctx context.Context, scope TaskScope, handoff, previous []byte, criterionID string) (GoalWorkerMemoryApplicationReview, error) {
-	review, _, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, handoff, previous, criterionID, false)
+	review, _, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, handoff, previous, criterionID, false, false)
+	return review, err
+}
+
+// ReviewReplannedGoalWorkerMemory 只审阅单个末项替换前已验收的最近标准。
+func (service Service) ReviewReplannedGoalWorkerMemory(ctx context.Context, scope TaskScope, handoff, previous []byte, criterionID string) (GoalWorkerMemoryApplicationReview, error) {
+	review, _, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, handoff, previous, criterionID, false, true)
 	return review, err
 }
 
 // reviewPreparedGoalWorkerMemory 在严格的准备身份和原批次前缀上重建一条精确参考；attached 仅供本次首启内的创建阶段重验。
-func (service Service) reviewPreparedGoalWorkerMemory(ctx context.Context, input TaskScope, handoff, previous []byte, criterionID string, attached bool) (GoalWorkerMemoryApplicationReview, string, error) {
+func (service Service) reviewPreparedGoalWorkerMemory(ctx context.Context, input TaskScope, handoff, previous []byte, criterionID string, attached, replanned bool) (GoalWorkerMemoryApplicationReview, string, error) {
 	var zero GoalWorkerMemoryApplicationReview
 	if !contract.ValidAcceptanceIdentifier(criterionID) || len(previous) == 0 {
 		return zero, "", fmt.Errorf("%w: explicit historical criterion and previous handoff required", ErrTaskConflict)
@@ -94,7 +101,16 @@ func (service Service) reviewPreparedGoalWorkerMemory(ctx context.Context, input
 		return zero, "", ErrTaskConflict
 	}
 	// 此处已独立验证原准备或本次刚挂接的首派发入口，原只读 review_required 合同不变。
-	lineage, err := service.verifyGoalMemoryLineageAtStatus(ctx, scope, scan, previous, goalNextBlocked)
+	var lineage GoalMemoryLineage
+	if replanned {
+		old, readErr := service.scanGoalHandoff(ctx, scope, previous)
+		if readErr != nil {
+			return zero, "", readErr
+		}
+		lineage, err = goalReplannedMemoryLineage(old, scan)
+	} else {
+		lineage, err = service.verifyGoalMemoryLineageAtStatus(ctx, scope, scan, previous, goalNextBlocked)
+	}
 	if err != nil {
 		return zero, "", err
 	}
@@ -164,10 +180,20 @@ func (service Service) reviewPreparedGoalWorkerMemory(ctx context.Context, input
 
 // StartGoalNextTaskWorkflowWithMemoryReference 显式选择一条已经复核的准备实例参考，再走原目标首启门；不允许事后给已挂接实例补添引用。
 func (service Service) StartGoalNextTaskWorkflowWithMemoryReference(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff, previous []byte, sequenceDigest, criterionID, expected string) (TaskView, error) {
+	return service.startGoalWorkerWithReference(ctx, scope, id, options, handoff, previous, sequenceDigest, criterionID, expected, false)
+}
+
+// StartReplannedGoalWorkerWithMemory 仅向已确认的替代末项首启注入一条参考。
+func (service Service) StartReplannedGoalWorkerWithMemory(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff, previous []byte, sequenceDigest, criterionID, expected string) (TaskView, error) {
+	return service.startGoalWorkerWithReference(ctx, scope, id, options, handoff, previous, sequenceDigest, criterionID, expected, true)
+}
+
+// startGoalWorkerWithReference 在同一次挂接及 Run 创建时重新核对相同来源类型。
+func (service Service) startGoalWorkerWithReference(ctx context.Context, scope TaskScope, id TaskID, options PreparedTaskFirstStartOptions, handoff, previous []byte, sequenceDigest, criterionID, expected string, replanned bool) (TaskView, error) {
 	if !validIssueDigest(expected) || !validIssueDigest(sequenceDigest) {
 		return TaskView{}, ErrTaskConflict
 	}
-	review, _, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, handoff, previous, criterionID, false)
+	review, _, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, handoff, previous, criterionID, false, replanned)
 	if err != nil {
 		return TaskView{}, err
 	}
@@ -176,7 +202,7 @@ func (service Service) StartGoalNextTaskWorkflowWithMemoryReference(ctx context.
 		r.TargetPlan.DefinitionRevision != options.DefinitionRevision || r.Lineage.CurrentSequenceDigest != sequenceDigest {
 		return TaskView{}, fmt.Errorf("%w: historical reference or original prepared start scope changed", ErrTaskConflict)
 	}
-	service.goalWorkerMemory = &goalWorkerMemoryRequest{handoff: bytes.Clone(handoff), previous: bytes.Clone(previous), criterion: criterionID, digest: expected, materialSHA: review.MaterialSHA256, taskID: id, workflowID: options.WorkflowID}
+	service.goalWorkerMemory = &goalWorkerMemoryRequest{replanned: replanned, handoff: bytes.Clone(handoff), previous: bytes.Clone(previous), criterion: criterionID, digest: expected, materialSHA: review.MaterialSHA256, taskID: id, workflowID: options.WorkflowID}
 	return service.StartGoalNextTaskWorkflow(ctx, scope, id, options, handoff, sequenceDigest)
 }
 
@@ -186,7 +212,7 @@ func (service Service) recheckGoalWorkerMemory(ctx context.Context, scope TaskSc
 	if request == nil || request.taskID != id || request.workflowID != wid {
 		return "", ErrTaskConflict
 	}
-	review, material, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, request.handoff, request.previous, request.criterion, attached)
+	review, material, err := service.reviewPreparedGoalWorkerMemory(ctx, scope, request.handoff, request.previous, request.criterion, attached, request.replanned)
 	if err != nil {
 		return "", err
 	}
@@ -194,4 +220,26 @@ func (service Service) recheckGoalWorkerMemory(ctx context.Context, scope TaskSc
 		return "", fmt.Errorf("%w: historical reference changed before worker creation", ErrTaskConflict)
 	}
 	return material, nil
+}
+
+// goalReplannedMemoryLineage 只接受同一目标、同一标准的末项替换。
+// 旧末项仍须可首启。前缀逐项相同，并从两次扫描核对原验收证据。
+func goalReplannedMemoryLineage(old, current goalSequenceScan) (GoalMemoryLineage, error) {
+	p, c := old.preview, current.preview
+	i := p.AcceptedPrefix
+	if p.Status != goalNextReview || c.Status != goalNextBlocked || i < 1 || i != c.AcceptedPrefix ||
+		p.Total != i+1 || c.Total != p.Total || len(old.candidates) != p.Total || len(current.candidates) != p.Total ||
+		p.GoalTaskID != c.GoalTaskID || p.GoalRevision != c.GoalRevision || p.SequenceDigest == c.SequenceDigest ||
+		p.TaskID == c.TaskID || p.CriterionID != c.CriterionID || !slices.Equal(old.candidates[:i], current.candidates[:i]) {
+		return GoalMemoryLineage{}, ErrTaskConflict
+	}
+	prior, err := goalMemoryLineageTail(old.predecessor, p.SequenceDigest)
+	if err != nil {
+		return GoalMemoryLineage{}, err
+	}
+	actual, err := goalMemoryLineageTail(current.predecessor, p.SequenceDigest)
+	if err != nil || actual != prior || prior.TaskID != old.candidates[i-1].TaskID {
+		return GoalMemoryLineage{}, ErrTaskConflict
+	}
+	return GoalMemoryLineage{PreviousSequenceDigest: p.SequenceDigest, CurrentSequenceDigest: c.SequenceDigest, AcceptedPrefix: i, Predecessor: prior}, nil
 }
