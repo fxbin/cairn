@@ -17,6 +17,12 @@ App 根装配运行、恢复和跨能力用例。子包不得反向引用根包�
 ## 成员
 
 agent_definition.go: 按已授权工具数与用户预算装配。助手凭据限于环境和用户文件。
+assistant_attention.go: 汇总今日事项、宿主与经回放核对的机会。单份损坏单独报告。
+assistant_attention_test.go: 覆盖前台暂停退出、撤销、导入去重、只读投影与值守互斥。
+assistant_source.go: 绑定摘录、类别、来源和角色。确认后一条写入探索资料。
+assistant_host.go: 按委托持有独占锁，登记起止和控制代次，沿用检查额度。
+assistant_host_unix.go: 只探测既有私有锁。锁状态不替代检查结果。
+assistant_host_unsupported.go: 缺少既有锁探测时拒绝推断。
 assistant_state.go: 共用私有文件、原子替换和检查点摘要。只有写操作取得独占锁。
 assistant_brief.go: 核对工作接续来源和指定任务。工作流与宿主只投影已记录事实。
 assistant_mandate.go: 按委托独占检查。重核范围、版本和时限，变化才报告。

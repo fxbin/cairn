@@ -1,6 +1,6 @@
 // [INPUT]: 只读委托、有限检查窗口、明确来源和工作区身份。
 // [OUTPUT]: 可冷读的委托修订、限额、逐次摘要与仅在变化时发出的简报。
-// [POS]: 前台值守使用同一锁内检查。无模型、系统定时任务或外部通知。
+// [POS]: 前后台共用锁内检查及授权代次。无模型、系统定时任务或外部通知。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 // Author: fxbin
@@ -15,6 +15,7 @@ import (
 
 	"github.com/fxbin/cairn/internal/capabilities/personal"
 	"github.com/fxbin/cairn/internal/config"
+	"github.com/fxbin/cairn/internal/runtime/lock"
 )
 
 // AssistantMandateSpec 不包含写入权。目标身份在创建时绑定。
@@ -81,6 +82,7 @@ type MandateCommand struct {
 	ID        string
 	Action    string
 	Revision  uint64
+	control   uint64
 }
 
 // RunMandate 执行一次控制或条件检查。只读状态不会消耗预算。
@@ -116,6 +118,9 @@ func (service Service) runMandate(ctx context.Context, cmd MandateCommand, clock
 			}
 			view = mandateView(m, now)
 		case "tick":
+			if cmd.control != 0 && cmd.control != mandateControl(m) {
+				return errMandateChanged
+			}
 			if view.Phase != "due" {
 				return nil
 			}
@@ -123,14 +128,8 @@ func (service Service) runMandate(ctx context.Context, cmd MandateCommand, clock
 			if err != nil || d.Fingerprint() != m.AgentDigest {
 				return ErrConfigDrift
 			}
-			if m.Spec.GoalID != "" {
-				if cmd.Workspace == "" {
-					return errors.New("目标委托需要原 --workspace")
-				}
-				hash, err := WorkspaceHash(cmd.Workspace, config.Defaults())
-				if err != nil || hash != m.Spec.WorkspaceHash {
-					return ErrConfigDrift
-				}
+			if err = checkMandateWorkspace(cmd, m); err != nil {
+				return err
 			}
 			b, err := service.briefAt(ctx, BriefScope{StateDir: cmd.StateDir, Workspace: cmd.Workspace, GoalID: m.Spec.GoalID, Sources: m.Spec.Sources}, d, now)
 			if err != nil {
@@ -184,12 +183,21 @@ func (service Service) ListMandates(ctx context.Context, state string) ([]Mandat
 	return views, nil
 }
 
-// WatchMandate 仅在前台限时运行。每次复核授权，检查之间释放锁。没有变化时静默等待。
+// WatchMandate 仅在前台限时运行。每次复核授权，检查之间释放锁。没有变化时静默等待。用户控制导致的停止正常退出。
 func (service Service) WatchMandate(ctx context.Context, cmd MandateCommand, duration time.Duration, emit func(MandateView) error) error {
 	const maxWatch = 24 * time.Hour
 	if duration <= 0 || duration > maxWatch || emit == nil {
 		return errors.New("值守时长应在 0 到 24 小时之间")
 	}
+	err := service.watchMandate(ctx, cmd, duration, emit)
+	if errors.Is(err, errMandateChanged) {
+		return ctx.Err()
+	}
+	return err
+}
+
+// watchMandate 复用同一检查路径。等待期间定期复核撤销，锁竞争不消耗次数。
+func (service Service) watchMandate(ctx context.Context, cmd MandateCommand, duration time.Duration, emit func(MandateView) error) error {
 	watch, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
 	cmd.Action = "tick"
@@ -198,8 +206,19 @@ func (service Service) WatchMandate(ctx context.Context, cmd MandateCommand, dur
 			return ctx.Err()
 		}
 		v, err := service.RunMandate(watch, cmd)
+		if errors.Is(err, lock.ErrHeld) {
+			select {
+			case <-watch.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+				continue
+			}
+		}
 		if err != nil {
 			return err
+		}
+		if cmd.control == 0 {
+			cmd.control = mandateControl(v.Mandate)
 		}
 		if v.Change != nil {
 			if err = emit(v); err != nil {

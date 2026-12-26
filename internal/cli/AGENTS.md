@@ -96,8 +96,10 @@ review_regression_test.go: 回归模型筛选、内容模板与Preset安全写�
 root.go: 分发编码和助手入口，统一追踪输出错误。
 usage.go: 根帮助集中列出子命令、作用域和退出码。
 assistant.go: 解析角色及本次授权，分派问答、历史、准入和收尾。
-assistant_mandate.go: 分派离线简报、委托调整和有限值守。JSON 按变化逐行输出。
-assistant_discovery.go: 区分离线预览、模型调用、报告冷读与用户立项。
+assistant_mandate.go: 分派简报、委托控制、前台检查和后台值守回执。
+assistant_host_unix.go: 仅启动当前程序的独立会话。通过管道核对值守响应。
+assistant_host_unsupported.go: 不支持独立会话时拒绝后台启动。
+assistant_discovery.go: 区分公开取材、导出确认、离线预览、模型调用、报告冷读与用户立项。
 assistant_continuity_test.go: 核对缺口、修订控制和撤销时的公开输出。
 assistant_personal.go: 不加载模型。提供角色发现、个人资料维护和今日清单。
 assistant_personal_test.go: 核对用户目录、重名拒绝、记录隔离和命令退出码。

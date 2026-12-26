@@ -1,5 +1,5 @@
 // [INPUT]: 命令行指定的只读来源、任务、委托期限和检查限额。
-// [OUTPUT]: 带来源的简报、委托控制与限时前台变化流。
+// [OUTPUT]: 带来源的简报、委托控制与前台变化流和独立宿主回执。
 // [POS]: 不读取模型配置。工作区只用于定位明确选择的持久任务。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -25,9 +25,12 @@ const mandateUsage = `工作接续与长期委托（离线）
   cairn assistant mandate list
   cairn assistant mandate status|tick --id <委托编号>
   cairn assistant mandate pause|resume|revoke --id <委托编号> --revision <当前修订>
+  cairn assistant mandate start --id <委托编号> --revision <当前修订>
+  cairn assistant mandate host --id <委托编号>
   cairn assistant mandate watch --id <委托编号> --duration 1h
 
-create 也可用 --goal <任务编号> --workspace <目录> 绑定任务。tick、watch 需再次指定原工作区。
+create 也可用 --goal <任务编号> --workspace <目录> 绑定任务。tick、watch、start 需再次指定原工作区。
+start 在 macOS 或 Linux 独立值守到原期限或额度用完。pause / revoke 停止值守，恢复后需重新 start。
 每次到期只检查一次，额度用完、暂停、撤销或过期后停止。watch 限时前台运行，仅在观察发生变化时输出。
 所有命令支持 --state-dir <目录> 和 --json。
 `
@@ -68,9 +71,12 @@ func (command Command) assistantMandate(ctx context.Context, args []string) int 
 			flags.IntVar(&spec.Checks, "checks", 0, "最多检查次数")
 		}
 	case "list":
-	case "status", "pause", "resume", "revoke", "watch", "tick":
+	case "host", "start", "serve", "status", "pause", "resume", "revoke", "watch", "tick":
 		flags.StringVar(&cmd.ID, "id", "", "委托编号")
 		switch action {
+		case "start", "serve":
+			flags.StringVar(&cmd.Workspace, "workspace", "", "原目标工作区")
+			flags.Uint64Var(&cmd.Revision, "revision", 0, "所见修订")
 		case "pause", "resume", "revoke":
 			flags.Uint64Var(&cmd.Revision, "revision", 0, "所见修订")
 		case "watch", "tick":
@@ -154,6 +160,38 @@ func (command Command) assistantMandate(ctx context.Context, args []string) int 
 			if e = emit(v); e != nil {
 				return command.assistantError(e)
 			}
+		}
+		return ExitOK
+	case "host", "start", "serve":
+		emitHost := func(host app.MandateHost) error {
+			if *jsonOut {
+				return writeJSONChecked(command.Stdout, host)
+			}
+			_, e := fmt.Fprintf(command.Stdout, "%s  宿主 %s  %s  启动修订 %d\n", host.ID, host.State, host.Session, host.Revision)
+			return e
+		}
+		if action == "serve" {
+			err = command.Service.ServeMandate(ctx, cmd, emitHost)
+		} else {
+			cmd.Action = "status"
+			var v app.MandateView
+			v, err = command.Service.RunMandate(ctx, cmd)
+			var host app.MandateHost
+			if err == nil {
+				if action == "host" {
+					host, err = command.Service.HostStatus(ctx, cmd.StateDir, cmd.ID)
+				} else if v.Revision != cmd.Revision || (v.Phase != "due" && v.Phase != "waiting") {
+					err = errors.New("请核对委托修订、状态和检查额度")
+				} else {
+					host, err = startMandateHost(ctx, cmd)
+				}
+				if err == nil {
+					err = emitHost(host)
+				}
+			}
+		}
+		if err != nil {
+			return command.assistantError(err)
 		}
 		return ExitOK
 	case "watch":

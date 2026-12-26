@@ -1,6 +1,6 @@
 /**
- * [INPUT]: desktop 配置、工作流实例与 Run Journal 投影。
- * [OUTPUT]: 工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享；祖先正文缓存限定于工作区代际。
+ * [INPUT]: 原生就绪通知、desktop 配置、工作流实例与 Run Journal 投影。
+ * [OUTPUT]: 原生关注首页、工作区、Task Center、对话、旁路讨论、工作流控制和证据导航。审批提交状态跨视图共享；祖先正文缓存限定于工作区代际。
  * [POS]: Studio 主工作台入口。流程状态由 App 提供；并行记录仅读，不调用独立证据试点。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  * Author: fxbin
@@ -45,6 +45,7 @@ import SidecarWorkbench, {
 } from "./workbench/SidecarWorkbench";
 import WorkflowsView from "./workbench/WorkflowsView";
 import { createSideQuestionDrafts } from "./workbench/sideQuestionDrafts";
+import AttentionHome from "./workbench/AttentionHome";
 import TaskCenter from "./workbench/TaskCenter";
 import ScheduleCatalog from "./workbench/ScheduleCatalog";
 import WorkflowBuilderReview from "./workbench/WorkflowBuilderReview";
@@ -110,7 +111,7 @@ import type {
 } from "./desktop/types";
 
 type Panel = "closed" | SidecarTabKind;
-type Page = "home" | "tasks" | "workflow" | "settings";
+type Page = "attention" | "home" | "tasks" | "workflow" | "settings";
 type HeroPopover = "none" | "workspace" | "model";
 type ActivityTab = "heatmap" | "overview";
 type OpenLocationItem = {
@@ -1051,7 +1052,25 @@ export default function App() {
   const [readOnly, setReadOnly] = useState(false);
   const [colorScheme, setColorScheme] = useState<ColorSchemeMode>(readSavedColorScheme);
   const [fontSize, setFontSize] = useState(readSavedFontSize);
-  const [page, setPage] = useState<Page>("home");
+  const [page, setPage] = useState<Page>(() => bridgeMode() === "wails" ? "attention" : "home");
+  // 原生标记可晚于首帧。用户开始操作后，不再切换默认页。
+  useEffect(() => {
+    const stop = () => {
+      window.removeEventListener("cairn:host-ready", ready);
+      window.removeEventListener("pointerdown", stop, true);
+      window.removeEventListener("keydown", stop, true);
+    };
+    const ready = () => {
+      if (bridgeMode() !== "wails") return;
+      stop();
+      setPage((current) => current === "home" ? "attention" : current);
+    };
+    window.addEventListener("cairn:host-ready", ready);
+    window.addEventListener("pointerdown", stop, true);
+    window.addEventListener("keydown", stop, true);
+    ready();
+    return stop;
+  }, []);
   const [panel, setPanel] = useState<Panel>("closed");
   const [sidecarTabs, setSidecarTabs] = useState<SidecarTab[]>(() => [
     buildBuiltinSidecarTab("workbench"),
@@ -1500,7 +1519,7 @@ export default function App() {
       .then((items) => {
         if (!alive) return;
         setRecent(items);
-        if (items.length && !projectRef.current) void switchProject(items[0].path);
+        if (items.length && !projectRef.current) void switchProject(items[0].path, { preservePage: true });
       })
       .catch((err) => {
         if (alive) setNotice(textError(err));
@@ -4222,6 +4241,22 @@ export default function App() {
           </div>
         </div>
         <nav className="wb-nav">
+          {currentBridgeMode === "wails" && (
+            <button type="button" className={page === "attention" ? "active" : ""}
+              aria-current={page === "attention" ? "page" : undefined}
+              onClick={() => {
+                setPage("attention");
+                setPanel("closed");
+                setExpandedDiff(false);
+                closeSmallNav();
+              }}>
+              <svg className="wb-nav-icon" width="16" height="16" viewBox="0 0 16 16"
+                fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.7" /><path d="m10.4 5.6-1.3 3.5-3.5 1.3 1.3-3.5z" />
+              </svg>
+              <span>今日关注</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="new-session"
@@ -4463,9 +4498,9 @@ export default function App() {
                   </span>
                 )}
               </span>
-              {(runId || page === "workflow" || page === "tasks") && <span className="wb-divider">/</span>}
+              {(runId || page === "workflow" || page === "tasks" || page === "attention") && <span className="wb-divider">/</span>}
               <strong id="wb-current-run-title">
-                {page === "tasks" ? "任务中心" : page === "workflow"
+                {page === "attention" ? "今日关注" : page === "tasks" ? "任务中心" : page === "workflow"
                   ? "工作流"
                   : runId
                     ? selected?.title || "当前会话"
@@ -5043,6 +5078,21 @@ export default function App() {
                 <div className="wb-session-composer">{compose}</div>
               </div>
             ))}
+          {page === "attention" && currentBridgeMode === "wails" && (
+            <AttentionHome key={workspace} workspace={workspace}
+              runs={runs.filter((r) => runNeedsAttention(r) || (!r.archived && r.state === "failed"))}
+              instances={workflowInstances} workflowError={Boolean(workflowHistoryError || (workspace && !workspaceStatus))}
+              onRun={selectRun} onWorkflow={(id) => {
+                setFocusedWorkflowId(id);
+                openWorkflow();
+              }}
+              onRefresh={async () => {
+                if (!workspace) return;
+                const generation = generationRef.current;
+                await Promise.all([refreshRuns(workspace, generation), refreshWorkflowInstances(workspace, generation)]);
+              }}
+            />
+          )}
           {page === "tasks" && (
             <section className="wb-content-page">
               <div className="wb-page-head"><h1>任务中心</h1></div>
